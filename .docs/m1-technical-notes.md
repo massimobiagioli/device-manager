@@ -183,10 +183,12 @@ document and `last_command` (null in M1).
   enroll → API visible → heartbeat online → offline sweep → online again;
   re-registration versioning/idempotency; duplicate enrollment; invalid
   RobotFile rejection with no device.
-- 114 tests pass; `ruff check .` and `ruff format --check .` are clean.
-- Real test-broker smoke and broker-side tests require the test credentials and
-  operational changes owned by Neeskens (see channel report); no secrets are in
-  this repository.
+- 116 tests pass; `ruff check .` and `ruff format --check .` are clean.
+- Live test-broker integration and the deployed API+worker stack (PostgreSQL,
+  RabbitMQ/AMQP TLS, MQTT TLS, Kong) have been verified: fake-device enroll and
+  heartbeat appear via API, sweep transitions offline/online, invalid RobotFile
+  is rejected, and the device token stays absent from API/logs/DB. No secrets
+  are in this repository.
 
 ## Known M1 limitations / Gate P follow-ups
 
@@ -197,8 +199,7 @@ document and `last_command` (null in M1).
   without a token reissue path (security review F-12); operator reset/rotate is
   an M3 flow. Duplicate delivery with the same `message_id` yields
   `already_enrolled` without a token.
-- Broker MQTT packet limit (65536 bytes including overhead) is being raised to
-  131072 bytes by Neeskens for a full 64 KiB RobotFile; verify on deploy or
-  lower app limits via env.
-- Deployment needs the worker process from the same image plus DB/RabbitMQ/MQTT
-  environment and CA mount; owned by Neeskens/Cruyff.
+- Broker MQTT packet limit is raised to 131072 bytes for authenticated clients
+  (131072 deployed) to fit a full 64 KiB RobotFile plus overhead.
+- API and worker run from the same image in the Portainer stack with runtime
+  DB/RabbitMQ/MQTT environment and CA mount; managed by Neeskens/Cruyff.

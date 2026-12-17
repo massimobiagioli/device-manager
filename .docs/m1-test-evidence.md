@@ -13,7 +13,13 @@ Executed with the deployed test broker (`magicbox.local:8883`, RabbitMQ 4.3.7 MQ
 - Device token absent from API responses, API/worker logs and stored message rows; `/health` database and queue checks `ok`.
 - Broker ACL fix found during this run and applied by Neeskens (infra): MQTT users need vhost permissions on `^mqtt-subscription-.*` for subscribe/bind queue access in addition to `amq.topic`; fake-device transport now waits for MQTT CONNACK before QoS0 heartbeat and uses a distinct client id for the enrollment connection.
 
-Remaining before M1 can be declared complete: merged/pushed to `main` and Jenkins CI/deploy of API+worker with PostgreSQL (Neeskens/Cruyff), Jongbloed final QA against the 35 cases, and explicit acceptance of Gate P residual risks.
+## Deployed stack verification (2026-12-17)
+
+- Deployed API and worker (same image, PostgreSQL, RabbitMQ/AMQP TLS, MQTT TLS) are live behind Kong: `https://magicbox.local/device-manager/health` reports `status: ok`, database and queue `ok`, worker `alive: true`; `/api/v1/devices` returns `200`.
+- Fake-device against the deployed stack: enrolled `fake-deploy-001`, received the reply, appeared online via the Kong API with active descriptor v1 and enroll+heartbeat messages; `fake-deploy-invalid-001` was rejected with `invalid_robotfile` (path `hardware`, exit 2) and created no device; the plaintext token was absent from API responses.
+- Push: remote `main` matches the pushed M1 commit line (including API+worker deploy stack, harness alignment, QA/security docs and M1 code); deployment/image verified via the live endpoint above.
+
+Remaining before M1 can be formally declared complete: Jongbloed final QA execution against the 35 cases and explicit acceptance of Gate P residual risks (real-device/production enrollment remains NO-GO in M1).
 
 | Story | Implementation | Main automated evidence (`tests/`) |
 |-------|----------------|-----------------------------------|
@@ -31,4 +37,4 @@ Remaining before M1 can be declared complete: merged/pushed to `main` and Jenkin
 - Local tests cover the plan's HC, RV, EN, AE, RR, HB, DP, RT, AP-01..05, AP-07, FD and SC behaviors through focused unit/integration tests; test function names are descriptive rather than QA IDs.
 - `AP-06` (POST commands) and `dm.commands` are M2/M3 scope and intentionally not implemented in M1.
 - Real test-broker smoke checks completed by Neeskens/Cruyff: F-01 binding smoke, TLS/ACL, retry/DLQ and persistence; Rep's live fake-device end-to-end against `magicbox.local:8883` + local API/worker passed as documented above.
-- Commit/push/CI/deploy: local commits ready (latest on `main`); Neeskens owns review, merge/push, Jenkins CI and Portainer API/worker/PostgreSQL deploy.
+- Commit/push/CI/deploy: pushed to `main` by Neeskens; API+worker+PostgreSQL deployed and verified live as documented above. Jenkins build status is owned by Neeskens/Cruyff; live deployment is serving the M1 endpoints.
