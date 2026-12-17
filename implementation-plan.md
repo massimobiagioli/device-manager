@@ -4,7 +4,7 @@
 |------|-------|
 | Project | `device-manager` |
 | Document | Implementation plan |
-| Version | 1.1 |
+| Version | 1.2 |
 | Date | 2026-12-17 |
 | Author | Krol (Software Analyst) |
 | Source | [Functional and technical analysis](.docs/analysis/functional-technical-analysis.md) |
@@ -13,6 +13,10 @@
 > Change note (v1.1): added the responsive React + TypeScript + Vite frontend
 > in `frontend/`, built into the service image and served by FastAPI, as part of
 > Milestone 2.
+>
+> Change note (v1.2): Milestone 2 marked complete for the accepted test-broker/
+> test-lab scope only (see `.docs/analysis/m2-acceptance-note.md`); real devices
+> and production remain NO-GO until M3 security/Gate P closure.
 
 ## How to use this plan
 
@@ -180,7 +184,7 @@ to end through the fake-device; timeout, failure, offline/disabled rejection and
 duplicate command execution are verified; the responsive frontend is served by
 FastAPI through Kong; end-to-end suite is green in CI.
 
-- [ ] **M2-US-01 — Channel ingestion with descriptor validation**
+- [x] **M2-US-01 — Channel ingestion with descriptor validation**
   `(FR-05, US-04)`
   - **Story:** As a developer, I want device data on declared channels validated
     against the RobotFile so that bad firmware cannot pollute the store.
@@ -195,7 +199,7 @@ FastAPI through Kong; end-to-end suite is green in CI.
     - Tests for valid data on each field type, undeclared channel, missing/wrong
       fields, range violations and oversized payload.
 
-- [ ] **M2-US-02 — Channel simulation and lossy test in fake-device**
+- [x] **M2-US-02 — Channel simulation and lossy test in fake-device**
   `(FR-11, US-07)`
   - **Story:** As QA, I want the fake-device to send channel data and simulate
       losses so that ingestion validation is exercised end to end.
@@ -207,7 +211,7 @@ FastAPI through Kong; end-to-end suite is green in CI.
     - Integration test verifying valid data stored, invalid payload rejected and
       duplicate processed once.
 
-- [ ] **M2-US-03 — Command API with descriptor validation** `(FR-07, FR-09, US-05)`
+- [x] **M2-US-03 — Command API with descriptor validation** `(FR-07, FR-09, US-05)`
   - **Story:** As an operator, I want to send a declared command with validated
     parameters so that only safe actions reach a device.
   - **Deliverables:**
@@ -221,7 +225,7 @@ FastAPI through Kong; end-to-end suite is green in CI.
     - API tests for valid command, unknown command, invalid params, offline
       device and disabled device.
 
-- [ ] **M2-US-04 — Command dispatch and lifecycle** `(FR-08, FR-09, US-05)`
+- [x] **M2-US-04 — Command dispatch and lifecycle** `(FR-08, FR-09, US-05)`
   - **Story:** As an operator, I want commands published to the device and their
     outcome tracked so that I know what happened.
   - **Deliverables:**
@@ -234,7 +238,7 @@ FastAPI through Kong; end-to-end suite is green in CI.
     - Tests for every transition, duplicate delivery, publish-after-crash
       assumption and late result.
 
-- [ ] **M2-US-05 — Device disable/enable and command guard** `(FR-14, FR-09, US-03)`
+- [x] **M2-US-05 — Device disable/enable and command guard** `(FR-14, FR-09, US-03)`
   - **Story:** As an operator, I want to disable a device so that it is excluded
     from the fleet and cannot receive commands.
   - **Deliverables:**
@@ -243,7 +247,7 @@ FastAPI through Kong; end-to-end suite is green in CI.
       ingest policy for disabled devices documented and tested.
     - Tests for disable/enable transitions and command rejection.
 
-- [ ] **M2-US-06 — Fake-device command handling and failure scenarios**
+- [x] **M2-US-06 — Fake-device command handling and failure scenarios**
   `(FR-11, US-05, US-07)`
   - **Story:** As QA, I want the fake-device to execute commands and simulate
     failures so that the command lifecycle can be verified without hardware.
@@ -255,7 +259,7 @@ FastAPI through Kong; end-to-end suite is green in CI.
     - Integration tests: command success, device rejection, failed result,
       timeout with late result, duplicate command executed once.
 
-- [ ] **M2-US-07 — End-to-end acceptance suite** `(FR-06, FR-11, NFR-MAINT-1)`
+- [x] **M2-US-07 — End-to-end acceptance suite** `(FR-06, FR-11, NFR-MAINT-1)`
   - **Story:** As the team, I want one repeatable end-to-end suite so that every
     merge proves the full chain still works.
   - **Deliverables:**
@@ -267,7 +271,7 @@ FastAPI through Kong; end-to-end suite is green in CI.
     - Test report template / README section explaining how to run it locally.
     - QA verification note with PASS/FAIL per Milestone 2 exit criterion.
 
-- [ ] **M2-US-08 — Frontend scaffold and FastAPI serving** `(FR-20, US-08)`
+- [x] **M2-US-08 — Frontend scaffold and FastAPI serving** `(FR-20, US-08)`
   - **Story:** As an operator, I want a React + TypeScript + Vite app in
     `frontend/` served by FastAPI so that the UI ships with the single service
     image and works behind Kong.
@@ -284,7 +288,7 @@ FastAPI through Kong; end-to-end suite is green in CI.
     - Vite dev server proxy for `/api`; Jenkins runs frontend lint, type-check,
       tests and production build; tests for static serving and SPA fallback.
 
-- [ ] **M2-US-09 — Responsive device and command console** `(FR-21, FR-22, US-08)`
+- [x] **M2-US-09 — Responsive device and command console** `(FR-21, FR-22, US-08)`
   - **Story:** As an operator, I want to monitor devices and send commands from
     desktop or phone so that I do not need API calls or raw database access.
   - **Deliverables:**
@@ -303,7 +307,7 @@ FastAPI through Kong; end-to-end suite is green in CI.
       through `https://magicbox.local/device-manager/` covering list → detail →
       command and deep-link refresh.
 
-- [ ] **M2-US-10 — Milestone 2 acceptance review**
+- [x] **M2-US-10 — Milestone 2 acceptance review**
   - **Story:** As the product owner, I want Milestone 2 demonstrated end to end
     so that the platform can control devices safely.
   - **Deliverables:**
