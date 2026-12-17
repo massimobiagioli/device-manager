@@ -1,0 +1,376 @@
+"""Device read API: list, detail, descriptors and recent messages."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.api.errors import ProblemException
+from app.api.schemas import (
+    CommandSummary,
+    DescriptorDetail,
+    DescriptorListResponse,
+    DescriptorMetadata,
+    DeviceDetail,
+    DeviceListItem,
+    DeviceListResponse,
+    MessageItem,
+    MessageListResponse,
+)
+from app.clock import Clock, ensure_utc
+from app.config import Settings
+from app.descriptor.parser import HARDWARE_VALUES
+from app.messaging.envelope import (
+    CHANNEL_NAME_RE,
+    MESSAGE_TYPES,
+    parse_rfc3339_timestamp,
+)
+from app.messaging.errors import EnvelopeError
+from app.persistence.models import (
+    Command,
+    Device,
+    DeviceState,
+    Message,
+    RobotFileVersion,
+)
+from app.state.service import compute_online, heartbeat_interval_for
+
+router = APIRouter(prefix="/api/v1", tags=["devices"])
+
+
+def get_session(request: Request):
+    session_factory = request.app.state.session_factory
+    with session_factory() as session:
+        yield session
+
+
+def get_settings(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+def get_clock(request: Request) -> Clock:
+    return request.app.state.clock
+
+
+SessionDep = Annotated[Session, Depends(get_session)]
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+ClockDep = Annotated[Clock, Depends(get_clock)]
+
+
+def _pagination(settings: Settings, limit: int | None, offset: int) -> tuple[int, int]:
+    effective_limit = settings.api_page_default if limit is None else limit
+    if effective_limit < 1 or effective_limit > settings.api_page_max:
+        raise ProblemException(
+            422,
+            "Invalid pagination",
+            f"limit must be between 1 and {settings.api_page_max}.",
+            "invalid_query",
+        )
+    if offset < 0:
+        raise ProblemException(422, "Invalid pagination", "offset must be >= 0.", "invalid_query")
+    return effective_limit, offset
+
+
+def _descriptor_metadata(
+    descriptor: RobotFileVersion, *, active_id: uuid.UUID | None
+) -> DescriptorMetadata:
+    return DescriptorMetadata(
+        id=descriptor.id,
+        version=descriptor.version,
+        schema_version=descriptor.schema_version,
+        hardware=descriptor.hardware,
+        firmware_version=descriptor.firmware_version,
+        content_hash=descriptor.content_hash,
+        created_at=descriptor.created_at,
+        is_active=descriptor.id == active_id,
+    )
+
+
+def _device_item(
+    session: Session,
+    device: Device,
+    state: DeviceState | None,
+    settings: Settings,
+    now: datetime,
+) -> DeviceListItem:
+    active = (
+        session.get(RobotFileVersion, device.active_descriptor_id)
+        if device.active_descriptor_id
+        else None
+    )
+    interval = heartbeat_interval_for(session, device)
+    online = compute_online(
+        device_status=device.status,
+        last_seen_at=(state.last_seen_at if state else None) or device.last_seen_at,
+        heartbeat_interval_s=interval,
+        settings=settings,
+        now=now,
+    )
+    descriptor_version = active.version if active else None
+    return DeviceListItem(
+        id=device.id,
+        hardware_uid=device.hardware_uid,
+        name=device.name,
+        hardware=device.hardware,
+        firmware_version=device.firmware_version,
+        status=device.status,
+        online=online,
+        state="online" if online else "offline",
+        last_seen_at=(state.last_seen_at if state else None) or device.last_seen_at,
+        last_heartbeat_at=state.last_heartbeat_at if state else None,
+        enrolled_at=device.enrolled_at,
+        updated_at=device.updated_at,
+        active_descriptor_id=device.active_descriptor_id,
+        descriptor_version=descriptor_version,
+    )
+
+
+@router.get("/devices", response_model=DeviceListResponse)
+def list_devices(
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    clock: ClockDep,
+    status: str | None = None,
+    online: bool | None = None,
+    hardware: str | None = None,
+    firmware_version: str | None = None,
+    limit: Annotated[int | None, Query(ge=1)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> DeviceListResponse:
+    effective_limit, effective_offset = _pagination(settings, limit, offset)
+    if status is not None and status not in ("active", "disabled"):
+        raise ProblemException(
+            422,
+            "Invalid filter",
+            "status must be one of: active, disabled.",
+            "invalid_query",
+        )
+    if hardware is not None and hardware not in HARDWARE_VALUES:
+        raise ProblemException(
+            422,
+            "Invalid filter",
+            f"hardware must be one of: {', '.join(sorted(HARDWARE_VALUES))}.",
+            "invalid_query",
+        )
+    if firmware_version is not None and (
+        not firmware_version.strip() or len(firmware_version) > 64
+    ):
+        raise ProblemException(
+            422,
+            "Invalid filter",
+            "firmware_version must be a non-empty string of at most 64 characters.",
+            "invalid_query",
+        )
+    now = ensure_utc(clock())
+    assert now is not None
+
+    statement = select(Device)
+    if status is not None:
+        statement = statement.where(Device.status == status)
+    if hardware is not None:
+        statement = statement.where(Device.hardware == hardware)
+    if firmware_version is not None:
+        statement = statement.where(Device.firmware_version == firmware_version)
+    statement = statement.order_by(Device.enrolled_at.desc(), Device.hardware_uid.asc())
+    devices = session.scalars(statement).all()
+
+    items: list[DeviceListItem] = []
+    for device in devices:
+        state = session.get(DeviceState, device.id)
+        item = _device_item(session, device, state, settings, now)
+        if online is not None and item.online != online:
+            continue
+        items.append(item)
+
+    total = len(items)
+    page = items[effective_offset : effective_offset + effective_limit]
+    return DeviceListResponse(
+        items=page, total=total, limit=effective_limit, offset=effective_offset
+    )
+
+
+def _get_device_or_404(session: Session, device_id: uuid.UUID) -> Device:
+    device = session.get(Device, device_id)
+    if device is None:
+        raise ProblemException(
+            404,
+            "Device not found",
+            f"Device {device_id} was not found.",
+            "device_not_found",
+        )
+    return device
+
+
+@router.get("/devices/{device_id}", response_model=DeviceDetail)
+def get_device(
+    device_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    clock: ClockDep,
+) -> DeviceDetail:
+    device = _get_device_or_404(session, device_id)
+    now = ensure_utc(clock())
+    assert now is not None
+    state = session.get(DeviceState, device.id)
+    base = _device_item(session, device, state, settings, now)
+    active = (
+        session.get(RobotFileVersion, device.active_descriptor_id)
+        if device.active_descriptor_id
+        else None
+    )
+    active_detail = (
+        DescriptorDetail(
+            **_descriptor_metadata(active, active_id=device.active_descriptor_id).model_dump(),
+            parsed=active.parsed,
+        )
+        if active is not None
+        else None
+    )
+    last_command_row = session.scalar(
+        select(Command)
+        .where(Command.device_id == device.id)
+        .order_by(Command.issued_at.desc())
+        .limit(1)
+    )
+    last_command = CommandSummary.model_validate(last_command_row) if last_command_row else None
+    return DeviceDetail(
+        **base.model_dump(),
+        active_descriptor=active_detail,
+        last_command=last_command,
+    )
+
+
+@router.get("/devices/{device_id}/descriptors", response_model=DescriptorListResponse)
+def list_descriptors(
+    device_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    limit: Annotated[int | None, Query(ge=1)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> DescriptorListResponse:
+    device = _get_device_or_404(session, device_id)
+    effective_limit, effective_offset = _pagination(settings, limit, offset)
+    total = int(
+        session.scalar(
+            select(func.count())
+            .select_from(RobotFileVersion)
+            .where(RobotFileVersion.device_id == device.id)
+        )
+        or 0
+    )
+    rows = session.scalars(
+        select(RobotFileVersion)
+        .where(RobotFileVersion.device_id == device.id)
+        .order_by(RobotFileVersion.version.desc())
+        .offset(effective_offset)
+        .limit(effective_limit)
+    ).all()
+    items = [_descriptor_metadata(row, active_id=device.active_descriptor_id) for row in rows]
+    return DescriptorListResponse(
+        items=items,
+        total=total,
+        limit=effective_limit,
+        offset=effective_offset,
+    )
+
+
+def _parse_query_timestamp(value: str | None, name: str) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        return parse_rfc3339_timestamp(value, name)
+    except EnvelopeError as exc:
+        raise ProblemException(422, "Invalid filter", exc.message, "invalid_query") from exc
+
+
+@router.get("/devices/{device_id}/messages", response_model=MessageListResponse)
+def list_messages(
+    device_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    kind: str | None = None,
+    channel: str | None = None,
+    outcome: str | None = None,
+    from_time: Annotated[str | None, Query(alias="from")] = None,
+    to_time: Annotated[str | None, Query(alias="to")] = None,
+    limit: Annotated[int | None, Query(ge=1)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> MessageListResponse:
+    device = _get_device_or_404(session, device_id)
+    effective_limit, effective_offset = _pagination(settings, limit, offset)
+    if kind is not None and kind not in MESSAGE_TYPES:
+        raise ProblemException(
+            422,
+            "Invalid filter",
+            f"kind must be one of: {', '.join(sorted(MESSAGE_TYPES))}.",
+            "invalid_query",
+        )
+    if outcome is not None and outcome not in ("ok", "rejected"):
+        raise ProblemException(
+            422,
+            "Invalid filter",
+            "outcome must be one of: ok, rejected.",
+            "invalid_query",
+        )
+    if channel is not None and not CHANNEL_NAME_RE.match(channel):
+        raise ProblemException(422, "Invalid filter", "Invalid channel name.", "invalid_query")
+    from_dt = _parse_query_timestamp(from_time, "from")
+    to_dt = _parse_query_timestamp(to_time, "to")
+    if from_dt and to_dt and from_dt > to_dt:
+        raise ProblemException(
+            422,
+            "Invalid filter",
+            "`from` must be less than or equal to `to`.",
+            "invalid_query",
+        )
+
+    conditions: list[Any] = [Message.device_id == device.id]
+    if kind is not None:
+        conditions.append(Message.kind == kind)
+    if channel is not None:
+        conditions.append(Message.channel == channel)
+    if outcome is not None:
+        conditions.append(Message.outcome == outcome)
+    if from_dt is not None:
+        conditions.append(Message.received_at >= from_dt)
+    if to_dt is not None:
+        conditions.append(Message.received_at <= to_dt)
+
+    total = int(session.scalar(select(func.count()).select_from(Message).where(*conditions)) or 0)
+    rows = session.scalars(
+        select(Message)
+        .where(*conditions)
+        .order_by(Message.received_at.desc(), Message.id.desc())
+        .offset(effective_offset)
+        .limit(effective_limit)
+    ).all()
+    items = [
+        MessageItem(
+            id=row.id,
+            message_id=row.message_id,
+            device_id=row.device_id,
+            kind=row.kind,
+            channel=row.channel,
+            topic=row.topic,
+            payload=row.payload,
+            received_at=row.received_at,
+            outcome=row.outcome,
+            error=row.error,
+        )
+        for row in rows
+    ]
+    return MessageListResponse(
+        items=items,
+        total=total,
+        limit=effective_limit,
+        offset=effective_offset,
+    )

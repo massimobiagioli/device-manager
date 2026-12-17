@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.descriptor import parse_robotfile_yaml
+from app.main import create_app
+from app.persistence import Base, create_db_engine, create_session_factory
+from tests.support import FakeClock, RecordingPublisher
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures" / "robotfiles"
+
+
+@pytest.fixture
+def settings(tmp_path) -> Settings:
+    return Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{tmp_path / 'test.db'}",
+        run_migrations_on_startup=False,
+        retry_backoff_seconds="1,5,25",
+        worker_max_attempts=3,
+        worker_stale_after_s=30.0,
+        queue_health_timeout_s=0.1,
+    )
+
+
+@pytest.fixture
+def engine(settings):
+    engine = create_db_engine(settings)
+    Base.metadata.create_all(engine)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def session_factory(engine):
+    return create_session_factory(engine)
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture
+def robotfile():
+    return parse_robotfile_yaml((FIXTURES / "valid_example.yaml").read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def publisher() -> RecordingPublisher:
+    return RecordingPublisher()
+
+
+@pytest.fixture
+def client(settings, engine, session_factory, clock, publisher) -> TestClient:
+    app = create_app(
+        settings,
+        engine=engine,
+        session_factory=session_factory,
+        queue_health_check=lambda: (True, "ok"),
+        clock=clock,
+        run_startup_migrations=False,
+    )
+    with TestClient(app) as test_client:
+        yield test_client

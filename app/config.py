@@ -1,0 +1,117 @@
+"""Application settings loaded from environment variables."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+class Settings(BaseSettings):
+    """Runtime configuration. Real secret values come only from the environment."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_name: str = "device-manager"
+    app_version: str = "0.1.0"
+    environment: str = "development"
+    log_level: str = "INFO"
+
+    database_url: SecretStr = SecretStr("sqlite:///./device-manager.db")
+    run_migrations_on_startup: bool = True
+
+    # API limits
+    api_page_default: int = Field(default=20, ge=1)
+    api_page_max: int = Field(default=100, ge=1)
+    max_normal_payload_bytes: int = 16 * 1024
+    max_descriptor_payload_bytes: int = 64 * 1024
+    max_robotfile_bytes: int = 64 * 1024
+
+    # Device state
+    online_threshold_multiplier: float = 2.0
+    online_threshold_floor_s: int = 60
+    offline_sweep_interval_s: float = 10.0
+
+    # Broker / queue (AMQP side used by the worker)
+    queue_host: str = "magicbox.local"
+    queue_port: int = 5671
+    queue_vhost: str = "/"
+    queue_username: str = ""
+    queue_password: SecretStr = SecretStr("")
+    queue_tls_enabled: bool = True
+    queue_tls_ca_path: str = "/opt/magicbox/portainer/certs/ca.crt"
+    queue_health_timeout_s: float = 2.0
+
+    ingest_queue: str = "dm.ingest"
+    ingest_dlq: str = "dm.ingest.dlq"
+    ingest_exchange: str = "amq.topic"
+    # Narrow bindings: uplink only. Server replies/downlink must never enter dm.ingest.
+    ingest_binding_keys: str = "dm.v1.enroll,dm.v1.*.up.#"
+    queue_declare_topology: bool = False
+    worker_prefetch: int = 20
+    worker_max_attempts: int = 3
+    retry_backoff_seconds: str = "1,5,25"
+    retry_queue_prefix: str = "dm.ingest.retry"
+
+    # MQTT side used by the server to publish replies/downlink messages
+    mqtt_host: str = "magicbox.local"
+    mqtt_port: int = 8883
+    mqtt_username: str = ""
+    mqtt_password: SecretStr = SecretStr("")
+    mqtt_tls_enabled: bool = True
+    mqtt_tls_ca_path: str = "/opt/magicbox/portainer/certs/ca.crt"
+    mqtt_client_id: str = "device-manager-server"
+    mqtt_publish_timeout_s: float = 5.0
+
+    # Worker liveness
+    worker_id: str = "worker-1"
+    worker_health_interval_s: float = 5.0
+    worker_stale_after_s: float = 30.0
+
+    # Token / credential hashing
+    token_bytes: int = 32
+
+    @property
+    def database_dsn(self) -> str:
+        return self.database_url.get_secret_value()
+
+    @property
+    def retry_backoffs(self) -> tuple[int, ...]:
+        values = []
+        for part in self.retry_backoff_seconds.split(","):
+            part = part.strip()
+            if part:
+                values.append(max(0, int(part)))
+        return tuple(values) or (1, 5, 25)
+
+    @property
+    def ingest_binding_key_list(self) -> tuple[str, ...]:
+        keys = tuple(part.strip() for part in self.ingest_binding_keys.split(",") if part.strip())
+        return keys or ("dm.v1.enroll", "dm.v1.*.up.#")
+
+    def online_threshold_s(self, heartbeat_interval_s: int) -> int:
+        return max(
+            int(self.online_threshold_multiplier * heartbeat_interval_s),
+            int(self.online_threshold_floor_s),
+        )
+
+    @property
+    def queue_requires_tls(self) -> bool:
+        return self.queue_host.lower() not in LOCAL_HOSTS
+
+    @property
+    def mqtt_requires_tls(self) -> bool:
+        return self.mqtt_host.lower() not in LOCAL_HOSTS
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -11,6 +11,8 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-install-project
 COPY app ./app
+COPY alembic.ini ./alembic.ini
+COPY migrations ./migrations
 
 # CI stage (Jenkinsfile): dev dependencies, tests, lint config and the deploy
 # script. Never deployed; the runtime stage below does not depend on it.
@@ -18,6 +20,7 @@ FROM build AS ci
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-install-project
 COPY tests ./tests
+COPY examples ./examples
 COPY deploy ./deploy
 ENV PATH="/app/.venv/bin:$PATH"
 

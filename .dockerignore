@@ -3,7 +3,13 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
-.env*
 .git/
 Jenkinsfile
 README.md
+.env
+.env.*
+!.env.example
+*.db
+.fake-device*.json
+fake-device-state*.json
+magicbox-ca.crt

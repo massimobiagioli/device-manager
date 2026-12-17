@@ -1,0 +1,261 @@
+"""Ingest worker: durable consumer handler with retry and DLQ semantics."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.clock import Clock, utcnow
+from app.config import Settings
+from app.descriptor import RobotFileError
+from app.logging import get_logger, sanitize_text
+from app.messaging.envelope import (
+    Envelope,
+    enroll_ack_accepted,
+    enroll_ack_rejected,
+    parse_envelope,
+    register_ack,
+)
+from app.messaging.errors import EnvelopeError
+from app.messaging.mqtt import MqttPublisher
+from app.messaging.rabbitmq import Delivery, QueueOps
+from app.registry.service import enroll, heartbeat, register_device
+
+logger = get_logger(__name__)
+
+
+class UnknownMessageType(Exception):
+    """A valid M1 envelope type whose handler is not part of Milestone 1."""
+
+
+class IngestWorker:
+    """Processes one queue delivery at a time and publishes replies via MQTT."""
+
+    def __init__(
+        self,
+        session_factory: sessionmaker[Session],
+        settings: Settings,
+        publisher: MqttPublisher,
+        *,
+        clock: Clock = utcnow,
+    ) -> None:
+        self.session_factory = session_factory
+        self.settings = settings
+        self.publisher = publisher
+        self.clock = clock
+
+    def process_delivery(self, delivery: Delivery, ops: QueueOps) -> None:
+        attempt = self._attempt_from_headers(delivery.headers)
+        try:
+            self.handle_message(delivery)
+        except EnvelopeError as exc:
+            # Permanent validation failure: log and acknowledge, never loop.
+            logger.info(
+                "message rejected: invalid envelope",
+                extra={
+                    "event": "message_rejected",
+                    "routing_key": delivery.routing_key,
+                    "error_code": exc.code,
+                    "error_path": exc.path,
+                    "error": exc.message,
+                },
+            )
+            ops.ack(delivery.delivery_tag)
+            return
+        except RobotFileError as exc:
+            logger.info(
+                "message rejected: invalid RobotFile",
+                extra={
+                    "event": "message_rejected",
+                    "routing_key": delivery.routing_key,
+                    "error_code": exc.code,
+                    "error_path": exc.path,
+                    "error": exc.message,
+                },
+            )
+            ops.ack(delivery.delivery_tag)
+            return
+        except Exception as exc:
+            self._retry_or_dlq(delivery, ops, attempt, exc)
+            return
+
+        ops.ack(delivery.delivery_tag)
+
+    @staticmethod
+    def _attempt_from_headers(headers: dict[str, Any]) -> int:
+        raw = headers.get("x-dm-retry-count", headers.get("x-retry-count", 0))
+        try:
+            return max(0, int(raw))
+        except TypeError, ValueError:
+            return 0
+
+    def _topic_for(self, delivery: Delivery) -> str:
+        return str(
+            delivery.headers.get("x-dm-original-topic")
+            or delivery.headers.get("x-mqtt-topic")
+            or delivery.routing_key
+        )
+
+    def handle_message(self, delivery: Delivery) -> None:
+        topic = self._topic_for(delivery)
+        envelope = parse_envelope(
+            delivery.body,
+            topic,
+            max_payload_bytes=self.settings.max_normal_payload_bytes,
+            max_descriptor_payload_bytes=self.settings.max_descriptor_payload_bytes,
+        )
+        now = self.clock()
+        if envelope.type == "enroll":
+            self._handle_enroll(envelope, now)
+        elif envelope.type == "register":
+            self._handle_register(envelope, now)
+        elif envelope.type == "heartbeat":
+            self._handle_heartbeat(envelope, now)
+        else:
+            # Channel data and command events belong to M2/M3. They are acknowledged
+            # as rejected during M1 and never retried as poison messages.
+            logger.info(
+                "message type not implemented in M1",
+                extra={
+                    "event": "message_rejected",
+                    "message_id": str(envelope.message_id),
+                    "device_id": str(envelope.device_id) if envelope.device_id else None,
+                    "message_type": envelope.type,
+                    "error_code": "unsupported_message_type",
+                },
+            )
+
+    def _handle_enroll(self, envelope: Envelope, now: datetime) -> None:
+        with self.session_factory() as session:
+            try:
+                result = enroll(session, envelope, self.settings, now=now)
+            except Exception:
+                session.rollback()
+                raise
+
+        if result.reply_topic is None:
+            return
+        if result.status == "accepted":
+            payload = enroll_ack_accepted(
+                device_id=result.device_id,
+                device_token=result.device_token or "",
+                heartbeat_interval_s=result.heartbeat_interval_s or 30,
+            )
+        elif (
+            result.status == "duplicate"
+            and result.error
+            and result.error.get("code") == "already_enrolled"
+        ):
+            payload = enroll_ack_rejected(result.error)
+        elif result.error is not None:
+            payload = enroll_ack_rejected(result.error)
+        else:
+            return
+        self.publisher.publish(result.reply_topic, payload, qos=1)
+        logger.info(
+            "enrollment handled",
+            extra={
+                "event": "enrollment_handled",
+                "message_id": str(envelope.message_id),
+                "device_id": str(result.device_id) if result.device_id else None,
+                "hardware_uid": result.hardware_uid,
+                "status": result.status,
+                "outcome": result.outcome,
+            },
+        )
+
+    def _handle_register(self, envelope: Envelope, now: datetime) -> None:
+        with self.session_factory() as session:
+            try:
+                result = register_device(session, envelope, self.settings, now=now)
+            except Exception:
+                session.rollback()
+                raise
+        topic = result.reply_topic or f"dm/v1/{envelope.device_id}/down/register-ack"
+        if result.status == "accepted":
+            payload = register_ack(status="accepted", descriptor_id=result.descriptor_id)
+        else:
+            payload = register_ack(status="rejected", error=result.error)
+        self.publisher.publish(topic, payload, qos=1)
+        logger.info(
+            "registration handled",
+            extra={
+                "event": "registration_handled",
+                "message_id": str(envelope.message_id),
+                "device_id": str(result.device_id) if result.device_id else None,
+                "descriptor_id": str(result.descriptor_id) if result.descriptor_id else None,
+                "created_new_descriptor": result.created_new_descriptor,
+                "status": result.status,
+                "outcome": result.outcome,
+            },
+        )
+
+    def _handle_heartbeat(self, envelope: Envelope, now: datetime) -> None:
+        with self.session_factory() as session:
+            try:
+                result = heartbeat(session, envelope, self.settings, now=now)
+            except Exception:
+                session.rollback()
+                raise
+        logger.info(
+            "heartbeat handled",
+            extra={
+                "event": "heartbeat_handled",
+                "message_id": str(envelope.message_id),
+                "device_id": str(envelope.device_id) if envelope.device_id else None,
+                "status": result.status,
+                "outcome": result.outcome,
+            },
+        )
+
+    @staticmethod
+    def _safe_error(exc: Exception) -> str:
+        return sanitize_text(f"{type(exc).__name__}: {exc}")[:300]
+
+    def _retry_or_dlq(
+        self,
+        delivery: Delivery,
+        ops: QueueOps,
+        attempt: int,
+        exc: Exception,
+    ) -> None:
+        next_attempt = attempt + 1
+        headers = dict(delivery.headers)
+        if "x-dm-original-topic" not in headers:
+            headers["x-dm-original-topic"] = self._topic_for(delivery)
+        headers["x-dm-retry-count"] = next_attempt
+        safe_error = self._safe_error(exc)
+        headers["x-dm-last-error"] = safe_error
+        if next_attempt < self.settings.worker_max_attempts:
+            ops.publish_retry(delivery.body, next_attempt, headers)
+            logger.warning(
+                "message scheduled for retry",
+                extra={
+                    "event": "message_retry",
+                    "attempt": next_attempt,
+                    "routing_key": self._topic_for(delivery),
+                    "error": safe_error,
+                },
+            )
+        else:
+            headers["x-dm-attempts"] = next_attempt
+            headers["x-dm-dlq-reason"] = safe_error
+            ops.publish_dlq(delivery.body, headers)
+            logger.error(
+                "message moved to DLQ",
+                extra={
+                    "event": "message_dlq",
+                    "attempts": next_attempt,
+                    "routing_key": self._topic_for(delivery),
+                    "error": safe_error,
+                },
+            )
+        try:
+            ops.ack(delivery.delivery_tag)
+        except Exception as ack_exc:
+            logger.error(
+                "failed to ack message after retry/DLQ scheduling",
+                extra={"event": "ack_failed", "error": self._safe_error(ack_exc)},
+            )

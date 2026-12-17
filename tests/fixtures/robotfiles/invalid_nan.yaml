@@ -1,0 +1,50 @@
+robotfile: "1"
+name: greenhouse-thermostat
+description: ESP32 thermostat with one relay and a temperature sensor.
+hardware: esp32
+firmware_version: "1.0.0"
+heartbeat_interval_s: 30
+
+channels:
+  - name: telemetry
+    direction: uplink
+    qos: 1
+    fields:
+      - key: temperature
+        type: number
+        unit: "degC"
+        min: .nan
+        max: 85
+        required: true
+      - key: relay_on
+        type: boolean
+        required: true
+  - name: events
+    direction: uplink
+    qos: 1
+    fields:
+      - key: severity
+        type: enum
+        values: [info, warning, error]
+        required: true
+      - key: code
+        type: string
+        max_length: 64
+        required: true
+      - key: message
+        type: string
+        max_length: 256
+        required: false
+
+commands:
+  - name: set_relay
+    description: Switch the relay on or off.
+    timeout_s: 10
+    params:
+      - name: on
+        type: boolean
+        required: true
+  - name: read_sensor
+    description: Request an immediate sensor reading.
+    timeout_s: 5
+    params: []
