@@ -177,13 +177,14 @@ document and `last_command` (null in M1).
   threshold boundaries and sweep logs, worker retry/DLQ/acks-after-commit,
   migrations, API filters/pagination/RFC 7807, fake-device guard/state, and
   security canaries (token never logged/stored plaintext/returned, replies in
-  queue rejected, log redaction, sanitized health).
+  queue rejected, log redaction, sanitized health), and percent-encoded
+  database URLs across Alembic migrations.
 - Integration tests use an in-memory durable queue + MQTT broker bus with the
   real fake-device client, worker, SQLite DB and FastAPI TestClient:
   enroll → API visible → heartbeat online → offline sweep → online again;
   re-registration versioning/idempotency; duplicate enrollment; invalid
   RobotFile rejection with no device.
-- 116 tests pass; `ruff check .` and `ruff format --check .` are clean.
+- 117 tests pass; `ruff check .` and `ruff format --check .` are clean.
 - Live test-broker integration and the deployed API+worker stack (PostgreSQL,
   RabbitMQ/AMQP TLS, MQTT TLS, Kong) have been verified: fake-device enroll and
   heartbeat appear via API, sweep transitions offline/online, invalid RobotFile
