@@ -4,7 +4,7 @@
 |------|-------|
 | Project | `device-manager` |
 | Document | Functional and technical analysis |
-| Version | 0.2 (draft for review) |
+| Version | 0.3 (draft for review) |
 | Date | 2026-12-17 |
 | Author | Krol (Software Analyst) |
 | Reviewers | Rep (Lead Dev), Neeskens (DevOps), Cruyff (Owner), Michels (AI Engineer) |
@@ -17,6 +17,12 @@
 > Change note (v0.2): added the responsive web frontend requirement — a React +
 > TypeScript + Vite app in `frontend/`, built to static assets and served by
 > FastAPI (sections 8.6 and 12.1). Q5 is resolved.
+>
+> Change note (v0.3): Q1 is resolved. The M1 spike passed with the RabbitMQ MQTT
+> plugin (ADR-0005 Accepted): TLS-only listener `magicbox.local:8883`, narrow
+> uplink bindings `dm.v1.enroll` and `dm.v1.*.up.#`, durable retry/DLQ topology.
+> M1 remains a test-broker scope only; per-device broker auth and token
+> verification stay Gate P work for real devices.
 
 ---
 
@@ -1282,7 +1288,7 @@ they are goals, not measured benchmarks.
   (ADR-0001).
 - Freeze RobotFile v1 schema and messaging contract (this document, sections 7
   and 9) with Rep and device firmware owner.
-- Confirm open questions that block design (Q1, Q2, Q4, Q9).
+- Confirm open questions that block design (Q2, Q4, Q9).
 - **Exit:** broker reachable by a throwaway MQTT client; messages visible in
   `dm.ingest`; decision recorded.
 
@@ -1349,9 +1355,12 @@ demonstrated.
 TypeScript + Vite app in `frontend/`, built into the service image and served by
 FastAPI (sections 8.6 and 12.1).
 
+**Resolved since v0.2 (M1):** Q1 — the MQTT broker is the RabbitMQ MQTT plugin
+(RabbitMQ 4.3.7), TLS-only on `magicbox.local:8883`; see ADR-0005 and
+`.docs/analysis/mqtt-spike.md`. Mosquitto remains a documented fallback only.
+
 | ID | Question | Why it matters | Proposed default | Owner |
 |----|----------|----------------|------------------|-------|
-| Q1 | MQTT broker: RabbitMQ MQTT plugin (A) or Mosquitto (B)? Is MQTT 3.1.1 sufficient? | Defines infra change, ACL/TLS options, message routing to queues. | A if spike passes; otherwise B. | Neeskens |
 | Q2 | Pico model: Pico W / network module? Which MQTT client library on devices? | Classic Pico has no network; affects payload size and TLS feasibility on device. | Assume Pico W, MQTT 3.1.1, small JSON. | Cruyff / firmware owner |
 | Q3 | Expected fleet size and message rates (devices, msgs/s, burst)? | Confirms/revises NFR performance targets and retention. | Design for 50 devices / 10 msg/s avg, 100 msg/s burst. | Product owner |
 | Q4 | How is the enrollment credential provisioned and rotated per device/batch? | Security of lazy enrollment; anti-cloning. | Fleet enrollment secret in vault + per-device token; phase 2 per-device broker credentials/mTLS. | Neeskens + Cruyff |
@@ -1370,7 +1379,7 @@ MagicBox repo `.docs/adr/` and are owned by Neeskens).
 
 | ADR | Decision | Alternatives | Main trade-off |
 |-----|----------|--------------|----------------|
-| ADR-P1 | RabbitMQ MQTT plugin as MQTT entry point (if spike passes) | Mosquitto; broker only | One broker to operate vs MQTT 3.1.1-only and plugin dependency. |
+| ADR-P1 | RabbitMQ MQTT plugin as MQTT entry point (accepted as ADR-0005 after the spike passed) | Mosquitto; broker only | One broker to operate vs MQTT 3.1.1-only and plugin dependency. |
 | ADR-P2 | Modular monolith: FastAPI API + worker, one image, PostgreSQL + RabbitMQ | Microservices; single process | Simplicity and easy transactions vs coarser scaling; modules keep split option open. |
 | ADR-P3 | RobotFile v1 + lazy enrollment over MQTT with server-assigned `device_id` | Manual pre-registration; REST registration | No manual setup vs need a sound enrollment credential and recovery flow. |
 | ADR-P4 | Grafana reads PostgreSQL rollups in v1 | Prometheus + exporters; Loki-derived metrics | No new stack and simple queries vs less flexible metric modelling; `/metrics` deferred. |
@@ -1385,8 +1394,9 @@ MagicBox repo `.docs/adr/` and are owned by Neeskens).
    Grafana datasource, deploy, firewall), Cruyff (hardware/security).
 2. Neeskens runs the increment-0 MQTT spike; Rep validates the RobotFile schema
    and messaging contract with a skeleton parser.
-3. Answers to Q1–Q4 unblock increment 1; Q6–Q8 can be answered before
-   increment 4. Q5 is resolved: responsive React + TypeScript + Vite frontend in
+3. Answers to Q2–Q4 unblock the remaining M1 hardware/credential items; Q6–Q8
+   can be answered before increment 4. Q1 is resolved: RabbitMQ MQTT plugin
+   (ADR-0005). Q5 is resolved: responsive React + TypeScript + Vite frontend in
    `frontend/`, served by FastAPI (increment 3).
 
 No production code or infrastructure has been changed by this analysis.
