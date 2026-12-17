@@ -34,6 +34,10 @@ def settings(tmp_path) -> Settings:
         require_device_token=False,
         ingest_rate_limit_per_second=1000.0,
         ingest_rate_limit_burst=1000,
+        enroll_rate_limit_per_second=1000.0,
+        enroll_rate_limit_burst=1000,
+        enroll_global_rate_limit_per_second=1000.0,
+        enroll_global_rate_limit_burst=1000,
         command_dispatch_backoff_s=0.0,
     )
 

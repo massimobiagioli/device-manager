@@ -83,7 +83,31 @@ describe('api client', () => {
     expect(result.command_id).toBe('44444444-4444-4444-8444-444444444444');
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/commands/33333333-3333-4333-8333-333333333333/retry',
-      expect.objectContaining({ method: 'POST' }),
+      expect.objectContaining({ method: 'POST', credentials: 'same-origin' }),
     );
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    const headers = init.headers as Headers;
+    expect(headers.get('X-Device-Manager-CSRF')).toBe('1');
+  });
+
+  it('adds the CSRF header on unsafe requests but not on reads', async () => {
+    const fetchMock = vi.fn().mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ items: [], total: 0, limit: 20, offset: 0 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await listDevices();
+    const getHeaders = (fetchMock.mock.calls[0][1] as RequestInit).headers as Headers;
+    expect(getHeaders.get('X-Device-Manager-CSRF')).toBeNull();
+
+    await createCommand('11111111-1111-4111-8111-111111111111', {
+      name: 'set_relay',
+      params: { on: true },
+    });
+    const postHeaders = (fetchMock.mock.calls[1][1] as RequestInit).headers as Headers;
+    expect(postHeaders.get('X-Device-Manager-CSRF')).toBe('1');
   });
 });

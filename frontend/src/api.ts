@@ -33,15 +33,21 @@ export class ApiError extends Error {
   }
 }
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set('Accept', 'application/json');
   if (init?.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
+  const method = (init?.method || 'GET').toUpperCase();
+  if (!SAFE_METHODS.has(method)) {
+    headers.set('X-Device-Manager-CSRF', '1');
+  }
   let response: Response;
   try {
-    response = await fetch(apiUrl(path), { ...init, headers });
+    response = await fetch(apiUrl(path), { credentials: 'same-origin', ...init, headers });
   } catch {
     throw new ApiError(0, {
       title: 'Backend non raggiungibile',

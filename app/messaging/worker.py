@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from datetime import datetime
 from typing import Any
 
@@ -24,17 +25,25 @@ from app.messaging.errors import EnvelopeError
 from app.messaging.mqtt import MqttPublisher
 from app.messaging.rabbitmq import Delivery, QueueOps
 from app.registry.service import enroll, heartbeat, register_device
+from app.registry.tokens import verify_device_token
 
 logger = get_logger(__name__)
 
 
 class IngestRateLimiter:
-    """Per-device token bucket for ingress rate limiting."""
+    """Token-bucket limiter with bounded O(1) LRU-style bucket eviction."""
 
-    def __init__(self, *, rate_per_second: float, burst: int) -> None:
+    def __init__(
+        self,
+        *,
+        rate_per_second: float,
+        burst: int,
+        max_buckets: int = 10_000,
+    ) -> None:
         self.rate = max(0.0, float(rate_per_second))
         self.burst = max(1, int(burst))
-        self._buckets: dict[str, tuple[float, float]] = {}
+        self.max_buckets = max(1, int(max_buckets))
+        self._buckets: OrderedDict[str, tuple[float, float]] = OrderedDict()
 
     def allow(self, key: str, now: datetime) -> bool:
         if self.rate <= 0:
@@ -42,20 +51,18 @@ class IngestRateLimiter:
         timestamp = ensure_utc(now)
         assert timestamp is not None
         ts = timestamp.timestamp()
-        tokens, last = self._buckets.get(key, (float(self.burst), ts))
+        if key in self._buckets:
+            tokens, last = self._buckets.pop(key)
+        else:
+            while len(self._buckets) >= self.max_buckets:
+                self._buckets.popitem(last=False)
+            tokens, last = float(self.burst), ts
         elapsed = max(0.0, ts - last)
         tokens = min(float(self.burst), tokens + elapsed * self.rate)
         allowed = tokens >= 1.0
         if allowed:
             tokens -= 1.0
         self._buckets[key] = (tokens, ts)
-        if len(self._buckets) > 10000:
-            cutoff = ts - 3600
-            self._buckets = {
-                bucket_key: value
-                for bucket_key, value in self._buckets.items()
-                if value[1] >= cutoff
-            }
         return allowed
 
 
@@ -81,6 +88,17 @@ class IngestWorker:
         self.rate_limiter = IngestRateLimiter(
             rate_per_second=settings.ingest_rate_limit_per_second,
             burst=settings.ingest_rate_limit_burst,
+            max_buckets=settings.rate_limit_max_buckets,
+        )
+        self.enrollment_limiter = IngestRateLimiter(
+            rate_per_second=settings.enroll_rate_limit_per_second,
+            burst=settings.enroll_rate_limit_burst,
+            max_buckets=settings.rate_limit_max_buckets,
+        )
+        self.enrollment_global_limiter = IngestRateLimiter(
+            rate_per_second=settings.enroll_global_rate_limit_per_second,
+            burst=settings.enroll_global_rate_limit_burst,
+            max_buckets=1,
         )
 
     def process_delivery(self, delivery: Delivery, ops: QueueOps) -> None:
@@ -144,20 +162,38 @@ class IngestWorker:
             max_descriptor_payload_bytes=self.settings.max_descriptor_payload_bytes,
         )
         now = self.clock()
-        if envelope.device_id is not None and not self.rate_limiter.allow(
-            str(envelope.device_id), now
-        ):
-            logger.info(
-                "message rejected: rate limited",
-                extra={
-                    "event": "message_rejected",
-                    "message_id": str(envelope.message_id),
-                    "device_id": str(envelope.device_id),
-                    "message_type": envelope.type,
-                    "error_code": "rate_limited",
-                },
-            )
-            return
+        if envelope.type == "enroll":
+            hardware_uid = str(envelope.payload.get("hardware_uid", ""))
+            per_device_allowed = self.enrollment_limiter.allow(f"uid:{hardware_uid}", now)
+            global_allowed = self.enrollment_global_limiter.allow("enroll:global", now)
+            if not (per_device_allowed and global_allowed):
+                logger.info(
+                    "message rejected: rate limited",
+                    extra={
+                        "event": "message_rejected",
+                        "message_id": str(envelope.message_id),
+                        "hardware_uid": hardware_uid,
+                        "message_type": envelope.type,
+                        "error_code": "rate_limited",
+                    },
+                )
+                return
+        elif envelope.device_id is not None and self._token_authentic(envelope):
+            # Only authenticated uplinks consume the device bucket; invalid or
+            # missing tokens are still handled/recorded as unauthorized by the
+            # services but cannot drain another device's quota.
+            if not self.rate_limiter.allow(str(envelope.device_id), now):
+                logger.info(
+                    "message rejected: rate limited",
+                    extra={
+                        "event": "message_rejected",
+                        "message_id": str(envelope.message_id),
+                        "device_id": str(envelope.device_id),
+                        "message_type": envelope.type,
+                        "error_code": "rate_limited",
+                    },
+                )
+                return
         if envelope.type == "enroll":
             self._handle_enroll(envelope, now)
         elif envelope.type == "register":
@@ -181,6 +217,15 @@ class IngestWorker:
                     "error_code": "unsupported_message_type",
                 },
             )
+
+    def _token_authentic(self, envelope: Envelope) -> bool:
+        """Check device token before charging its rate-limit bucket."""
+        if not self.settings.require_device_token:
+            return True
+        if envelope.device_id is None or not envelope.device_token:
+            return False
+        with self.session_factory() as session:
+            return verify_device_token(session, envelope.device_id, envelope.device_token)
 
     def _handle_enroll(self, envelope: Envelope, now: datetime) -> None:
         with self.session_factory() as session:

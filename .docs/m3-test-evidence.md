@@ -2,8 +2,8 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **155 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **9 frontend tests passing**; `npm run lint`, `npm run typecheck`,
+- **161 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **10 frontend tests passing**; `npm run lint`, `npm run typecheck`,
   `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -131,3 +131,40 @@ Deployed through Jenkins and Portainer behind Kong at
   broker-isolation/mTLS remain tracked for real devices/production.
 - Real devices/actuators/production remain NO-GO until Gate P and owner
   sign-off; M3 test-lab scope only until then.
+
+
+## Post-review hardening (M3-SEC-01/04/05/06, 2026-12-17)
+
+Implemented in Rep's local hardening commit after Suurbier's M3 review / Krol's
+closure checklist:
+
+- **M3-SEC-01 CSRF:** `app/security.py` enforces same-origin
+  `Origin`/`Sec-Fetch-Site` and `X-Device-Manager-CSRF: 1` on `POST`/`PUT`/
+  `PATCH`/`DELETE` whenever app Basic auth or a trusted gateway identity header
+  is configured (`403` RFC 7807 `csrf_validation_failed`/
+  `cross_origin_rejected`). Frontend `request()` adds the header and
+  `credentials: 'same-origin'`; runbook curl examples updated. Tests cover
+  missing/wrong header, cross-origin/cross-site rejection, bodyless
+  rotate-token/PATCH/requeue, same-origin success, and gateway-header mode.
+- **M3-SEC-04 chunked body cap:** pure ASGI `RequestBodyLimitMiddleware` buffers
+  at most `MAX_REQUEST_BODY_BYTES` before replaying to the app, covering chunked
+  requests without Content-Length as well as declared oversized bodies; tests
+  assert 413 for chunked oversized and normal replay for small chunked.
+- **M3-SEC-05 rate-limit ordering/enrollment:** device buckets are charged only
+  after device-token verification (invalid tokens still recorded rejected as
+  `unauthorized` but cannot drain a device bucket); enrollment has per-uid and
+  global token buckets; bucket memory is bounded with O(1) eviction. Tests cover
+  victim-bucket protection, enrollment drops, bounded buckets.
+- **M3-SEC-06 operator audit:** authenticated/gateway actor is logged on
+  `command_created`, `command_retry_created`, `device_disabled`/`device_enabled`,
+  `device_token_rotated`, and `dlq_requeued`/`dlq_requeue_failed`; tests assert
+  the actor for Basic auth and gateway header modes.
+- **Robustness:** non-ASCII Basic credentials return 401 rather than raising;
+  `sanitize_principal` shared in `app/identity.py`.
+- **Runbook:** per-device MQTT enrollment/runtime credential provisioning,
+  disable/rotation/decommission procedure documented for Gate P handoff.
+
+Remaining production/infra items are unchanged (Gate P broker ACL/mTLS,
+origin isolation M3-SEC-02, PostgreSQL TLS M3-SEC-07, deployed verification of
+this hardening commit, QA/owner sign-off). Deploy requires Neeskens/Cruyff and
+a fresh Jenkins build; local tests run on SQLite/in-memory.

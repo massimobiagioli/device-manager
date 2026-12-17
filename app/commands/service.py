@@ -15,6 +15,7 @@ from app.channels.validation import validate_fields
 from app.clock import ensure_utc, iso_utc, utcnow
 from app.config import Settings
 from app.descriptor import RobotFileError, parse_robotfile
+from app.identity import sanitize_principal
 from app.logging import get_logger
 from app.messaging.envelope import Envelope
 from app.persistence.models import Command, Device, DeviceState, Message, RobotFileVersion
@@ -151,11 +152,8 @@ def _active_robotfile(
 
 
 def sanitize_issued_by(value: str | None) -> str:
-    """Normalize the audit actor; client-supplied headers are never trusted here."""
-    if not value:
-        return "operator"
-    cleaned = "".join(ch for ch in str(value) if ch.isprintable()).strip()
-    return cleaned[:128] or "operator"
+    """Backward-compatible wrapper for the shared principal sanitizer."""
+    return sanitize_principal(value)
 
 
 def create_command(
@@ -248,7 +246,7 @@ def create_command(
         name=command_def.name,
         params=validated,
         status="pending",
-        issued_by=sanitize_issued_by(issued_by),
+        issued_by=sanitize_principal(issued_by),
         issued_at=current,
         expires_at=current + timedelta(seconds=command_def.timeout_s),
         attempts=0,
@@ -265,6 +263,7 @@ def create_command(
             "command_name": command.name,
             "descriptor_id": str(descriptor.id),
             "expires_at": iso_utc(command.expires_at),
+            "actor": command.issued_by,
         },
     )
     return command
@@ -731,6 +730,7 @@ def set_device_status(
     new_status: str,
     *,
     now: datetime | None = None,
+    actor: str | None = None,
 ) -> Device:
     """Enable or disable a device; disabled devices are never online."""
     current = ensure_utc(now or utcnow())
@@ -782,6 +782,7 @@ def set_device_status(
             "hardware_uid": device.hardware_uid,
             "from_status": previous,
             "to_status": new_status,
+            "actor": sanitize_principal(actor),
         },
     )
     return device
@@ -829,6 +830,7 @@ def retry_command(
             "retry_of_id": str(original.id),
             "device_id": str(original.device_id),
             "command_name": new_command.name,
+            "actor": new_command.issued_by,
         },
     )
     return new_command

@@ -18,6 +18,12 @@ files. Never paste secrets into tickets, chat or docs. All commands below use
   ```
 - Unauthenticated `/`, `/api/v1/**`, `/ops/**`, `/docs` must return `401`.
   `/health`, `/health/live` and `/health/ready` stay public for Jenkins/probes.
+- **CSRF protection:** every state-changing request (`POST`/`PUT`/`PATCH`/`DELETE`)
+  must carry `X-Device-Manager-CSRF: 1` and must not send a cross-origin
+  `Origin` or `Sec-Fetch-Site` (`cross-site`/`same-site` is rejected with `403
+  cross_origin_rejected`; missing/wrong header is `403 csrf_validation_failed`).
+  The web console adds the header automatically; curl/API clients must add it
+  (all write examples below include `-H 'X-Device-Manager-CSRF: 1'`).
 - To verify health: `curl -s https://magicbox.local/device-manager/health`
   returns `status: ok`, database/queue checks, worker heartbeat and
   `auth.enabled: true`.
@@ -44,6 +50,28 @@ files. Never paste secrets into tickets, chat or docs. All commands below use
      --allow-test-broker --heartbeat-count 2 --channel-count 4
    ```
 
+### Real-device onboarding under Gate P (infra-owned, NO-GO until PASS)
+
+Real devices, actuators and production remain NO-GO until the Gate P closure
+plan (`.docs/analysis/gate-p-closure-plan.md`) is implemented and verified.
+When infra enables it, use per-device identities instead of the shared test
+users:
+
+1. Provision a one-time enrollment MQTT user `dm-enroll-<hardware_uid>` in the
+   vault, scoped to publish `dm/v1/enroll` and read only
+   `dm/v1/enroll/<hardware_uid>/reply`; never reuse `dm-enroll`.
+2. After enrollment, remove the bootstrap user and provision the runtime user
+   `dm-dev-<device_id>` with a unique vault password and topic permissions for
+   only `dm/v1/<device_id>/up/#` (write) and `dm/v1/<device_id>/down/#` (read),
+   scoped subscription queue permissions, and client ID bound to the device.
+3. Deliver MQTT credentials and the device token out-of-band; never paste them
+   in chat/docs/tickets. Store only the token hash server-side.
+4. On disable, decommission or token-compromise rotation: disable the device in
+   the console/API, rotate the app token, revoke/rotate the device MQTT user,
+   and remove its subscription queues; verify no further uplinks are accepted.
+5. Record the Gate P verification matrix results and security/owner sign-off in
+   `.docs/m3-test-evidence.md` before first real-device traffic.
+
 ## 3. Dashboards (Grafana)
 
 - Dashboards: `dashboards/overview.json`, `messages.json`, `commands.json`;
@@ -61,7 +89,8 @@ files. Never paste secrets into tickets, chat or docs. All commands below use
 - Console: Device detail → disable/enable. API:
   ```bash
   curl -u "$DM_OPERATOR_USER:$DM_OPERATOR_PASSWORD" -X PATCH \
-    -H 'Content-Type: application/json' -d '{"status":"disabled"}' \
+    -H 'X-Device-Manager-CSRF: 1' -H 'Content-Type: application/json' \
+    -d '{"status":"disabled"}' \
     https://magicbox.local/device-manager/api/v1/devices/<device_id>
   ```
 - Disabled devices are never online, reject commands (`409 device_disabled`),
@@ -74,6 +103,7 @@ Use when a token is lost/compromised or a device is reprovisioned:
 
 ```bash
 curl -u "$DM_OPERATOR_USER:$DM_OPERATOR_PASSWORD" -X POST \
+  -H 'X-Device-Manager-CSRF: 1' \
   https://magicbox.local/device-manager/api/v1/devices/<device_id>/rotate-token
 ```
 
@@ -87,8 +117,14 @@ curl -u "$DM_OPERATOR_USER:$DM_OPERATOR_PASSWORD" -X POST \
 - Inspect: `GET /api/v1/ops/dlq?limit=20` (operator auth) shows `depth` and
   message summaries (`routing_key`, headers, size, message_id); inspecting does
   not remove messages.
-- Requeue: `POST /api/v1/ops/dlq/requeue?max_messages=10` republishes messages
-  to `dm.ingest` with retry count reset and acks them in `dm.ingest.dlq`.
+- Requeue: `POST /api/v1/ops/dlq/requeue?max_messages=10` (operator Basic auth +
+  `X-Device-Manager-CSRF: 1`) republishes messages to `dm.ingest` with retry count
+  reset and acks them in `dm.ingest.dlq`:
+  ```bash
+  curl -u "$DM_OPERATOR_USER:$DM_OPERATOR_PASSWORD" -X POST \
+    -H 'X-Device-Manager-CSRF: 1' \
+    'https://magicbox.local/device-manager/api/v1/ops/dlq/requeue?max_messages=10'
+  ```
 - When to requeue: transient infrastructure failures (DB/broker outage, deploy
   restart) after the cause is fixed. Do **not** requeue poison payloads/invalid
   RobotFiles or code bugs: inspect `x-dm-dlq-reason`/`x-dm-last-error`, fix the
@@ -99,9 +135,10 @@ curl -u "$DM_OPERATOR_USER:$DM_OPERATOR_PASSWORD" -X POST \
 - Failed/timeout commands are terminal and never retried automatically.
 - Console command detail shows **Riprova comando** for failed/timeout; it creates
   a new `command_id` linked via `retry_of_id` and keeps the original for audit.
-- API: `POST /api/v1/commands/<command_id>/retry` returns `202` with the new
-  `command_id`; `409 command_not_retryable` for non-terminal/succeeded; device
-  must be online and active, params are validated against the active descriptor.
+- API: `POST /api/v1/commands/<command_id>/retry` (Basic auth +
+  `X-Device-Manager-CSRF: 1` header) returns `202` with the new `command_id`;
+  `409 command_not_retryable` for non-terminal/succeeded; device must be online
+  and active, params are validated against the active descriptor.
 - Use explicit retry when the device is healthy and the failure was transient;
   fix firmware/descriptor for recurring failures.
 - Dispatcher retries MQTT publish at most `COMMAND_DISPATCH_MAX_ATTEMPTS` (3)
@@ -123,18 +160,22 @@ Checks:
 | Symptom | Check / action |
 |---------|----------------|
 | `401` on console/API | Provide valid Basic credentials; verify `API_AUTH_PASSWORD` in Portainer env (vault) and `auth.enabled` in `/health` |
+| `403 csrf_validation_failed` / `cross_origin_rejected` | Send `X-Device-Manager-CSRF: 1`; use same-origin console or API client without cross-site Origin/Sec-Fetch-Site |
 | Device online=false after re-enable | Expected until a fresh heartbeat/channel message; then becomes online |
 | Commands stay pending | Check worker health (`/health` worker.alive), `dm.commands` consumer via RabbitMQ, worker logs for `command_dispatch_retry`/`command_dispatch_failed`; bounded retries mark failed |
 | Uplinks rejected `unauthorized` | Device token missing/stale after rotation; provision token returned by rotate-token and restart device |
-| `429`? no: excess uplinks are acked/dropped | `rate_limited` in worker logs; adjust `INGEST_RATE_LIMIT_PER_SECOND`/`BURST` only with capacity review |
+| Excess uplinks/enrollments are acked/dropped | `rate_limited` in worker logs; device limit uses only authenticated tokens; enrollment has per-hardware_uid + global limits; adjust `INGEST_RATE_LIMIT_*`/`ENROLL_*` only with capacity review |
+| Oversized write body, chunked or declared | `413 payload_too_large`; configure `MAX_REQUEST_BODY_BYTES` and/or Kong client body limit |
 | DLQ growing | Inspect reason via `/api/v1/ops/dlq`; fix cause; requeue with `POST /api/v1/ops/dlq/requeue` |
 | Rollup/Grafana lag | Worker rollup runs every 5 min; check worker logs `message_rollups_recomputed`; dashboards default UTC |
 | Broker credentials missing | App/worker fail closed (`/health` queue error, worker reconnect logs); restore env from vault, never use guest |
 
 ## 9. Configuration reference (M3 additions)
 
-`API_AUTH_USERNAME`, `API_AUTH_PASSWORD`, `REQUIRE_DEVICE_TOKEN`,
-`INGEST_RATE_LIMIT_PER_SECOND`, `INGEST_RATE_LIMIT_BURST`,
+`API_AUTH_USERNAME`, `API_AUTH_PASSWORD`, `CSRF_HEADER_NAME`, `CSRF_HEADER_VALUE`,
+`REQUIRE_DEVICE_TOKEN`, `INGEST_RATE_LIMIT_PER_SECOND`, `INGEST_RATE_LIMIT_BURST`,
+`RATE_LIMIT_MAX_BUCKETS`, `ENROLL_RATE_LIMIT_PER_SECOND`, `ENROLL_RATE_LIMIT_BURST`,
+`ENROLL_GLOBAL_RATE_LIMIT_PER_SECOND`, `ENROLL_GLOBAL_RATE_LIMIT_BURST`,
 `ROLLUP_INTERVAL_S`, `ROLLUP_LOOKBACK_HOURS`, `FLEET_SAMPLE_INTERVAL_S`,
 `RETENTION_INTERVAL_S`, `RAW_MESSAGE_RETENTION_DAYS`,
 `ROLLUP_RETENTION_DAYS`, `FLEET_SAMPLE_RETENTION_DAYS`,

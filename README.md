@@ -155,9 +155,16 @@ List responses use `{ "items": [...], "total": N, "limit": L, "offset": O }`.
   and app Basic auth is disabled, set `AUTHENTICATED_OPERATOR_HEADER` (for
   example `X-Consumer-Username`). It is a single shared operator label, not
   per-user RBAC.
+- CSRF protection is enabled whenever app auth or `AUTHENTICATED_OPERATOR_HEADER`
+  is configured: state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) need
+  `X-Device-Manager-CSRF: 1` (configurable via `CSRF_HEADER_NAME`/`CSRF_HEADER_VALUE`)
+  and same-origin `Origin`/`Sec-Fetch-Site`; otherwise the API returns `403`
+  `csrf_validation_failed`/`cross_origin_rejected`. The console adds the header
+  automatically; CLI clients must send it on writes.
 - Write endpoints enforce `MAX_REQUEST_BODY_BYTES` (default 64 KiB, `413
-  payload_too_large`); all console/API responses set CSP, nosniff, frame-deny
-  and referrer-policy headers.
+  payload_too_large`) for both declared Content-Length and chunked/streamed
+  bodies; all console/API responses set CSP, nosniff, frame-deny and
+  referrer-policy headers.
 
 ### Queue, MQTT and worker topology
 
@@ -205,9 +212,15 @@ List responses use `{ "items": [...], "total": N, "limit": L, "offset": O }`.
   lookback, idempotent), fleet minute sample every 60 s with DLQ depth and
   rejected count, retention prune hourly (raw messages 30 d, rollups 2 y,
   minute samples 14 d, commands 180 d; all configurable).
-- Per-device ingest rate limit: token bucket (default 10 msg/s, burst 20);
-  excess uplinks are acknowledged and dropped before DB with a `rate_limited`
-  log event. Queue prefetch remains bounded; normal/enroll size limits 16/64 KiB.
+- Rate limits: per-device ingest token bucket (default 10 msg/s, burst 20)
+  charged only after token verification so invalid attempts cannot drain a
+  legitimate device's bucket; enrollment has per-hardware_uid (2/s, burst 20)
+  and global (10/s, burst 50) limits; buckets are capped at
+  `RATE_LIMIT_MAX_BUCKETS` with O(1) eviction. Excess messages are acknowledged
+  and dropped before DB with a `rate_limited` log event. Queue prefetch remains
+  bounded; normal/enroll size limits 16/64 KiB. Operator mutations (commands,
+  retry, disable/enable, token rotation, DLQ requeue) log the authenticated
+  `actor` in structured logs.
 - Dispatcher publish failures are bounded (`COMMAND_DISPATCH_MAX_ATTEMPTS=3`,
   0.5 s backoff), then the command is marked `failed`; no infinite hot requeue.
 
@@ -347,7 +360,8 @@ port, change 8000 in `Dockerfile` and `deploy/stack.yml`.
 
 Runtime deployment needs the database/broker/MQTT environment (from the vault),
 `API_AUTH_USERNAME`/`API_AUTH_PASSWORD` (mandatory in production),
-`REQUIRE_DEVICE_TOKEN=true`, the durable `dm.commands` queue and a worker process
+`REQUIRE_DEVICE_TOKEN=true`, the optional M3 hardening settings (`CSRF_HEADER_*`,
+`RATE_LIMIT_MAX_BUCKETS`, `ENROLL_*`), the durable `dm.commands` queue and a worker process
 from the same image (`python -m app.worker`); these infrastructure values and
 topology belong to Neeskens/Cruyff. See `.docs/m3-technical-notes.md` and
 `.docs/operations-runbook.md` for M3 operational notes.

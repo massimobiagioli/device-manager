@@ -24,23 +24,15 @@ from app.api.schemas import (
     CommandListResponse,
 )
 from app.clock import ensure_utc
-from app.commands.service import CommandError, create_command, retry_command, sanitize_issued_by
+from app.commands.service import CommandError, create_command, retry_command
 from app.config import Settings
+from app.identity import operator_identity
 from app.logging import get_logger, sanitize_text
 from app.persistence.models import Command
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["commands"])
 COMMAND_STATUSES = {"pending", "sent", "acked", "succeeded", "failed", "timeout"}
-
-
-def _issued_by_for_request(request: Request, settings: Settings) -> str:
-    authenticated = getattr(request.state, "authenticated_operator", None)
-    if settings.api_auth_enabled and authenticated:
-        return sanitize_issued_by(str(authenticated))
-    trusted_header = settings.authenticated_operator_header.strip()
-    raw_principal = request.headers.get(trusted_header) if trusted_header else None
-    return sanitize_issued_by(raw_principal)
 
 
 def _enqueue_or_fail(
@@ -103,7 +95,7 @@ def post_command(
 ) -> CommandAccepted:
     now = ensure_utc(clock())
     assert now is not None
-    issued_by = _issued_by_for_request(request, settings)
+    issued_by = operator_identity(request, settings)
     try:
         command = create_command(
             session,
@@ -139,7 +131,7 @@ def post_command_retry(
 ) -> CommandAccepted:
     now = ensure_utc(clock())
     assert now is not None
-    issued_by = _issued_by_for_request(request, settings)
+    issued_by = operator_identity(request, settings)
     try:
         command = retry_command(
             session,

@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query, Request
 
 from app.api.errors import ProblemException
+from app.identity import operator_identity
 from app.logging import get_logger
 
 logger = get_logger(__name__)
@@ -64,7 +65,11 @@ def requeue_dlq(
     except Exception as exc:
         logger.warning(
             "dlq requeue failed",
-            extra={"event": "dlq_requeue_failed", "error": type(exc).__name__},
+            extra={
+                "event": "dlq_requeue_failed",
+                "error": type(exc).__name__,
+                "actor": operator_identity(request, settings),
+            },
         )
         raise ProblemException(
             503,
@@ -72,4 +77,13 @@ def requeue_dlq(
             "The dead-letter queue could not be requeued.",
             "dlq_unavailable",
         ) from exc
+    logger.info(
+        "dlq requeued",
+        extra={
+            "event": "dlq_requeued",
+            "requeued": requeued,
+            "requested_max": effective_max,
+            "actor": operator_identity(request, settings),
+        },
+    )
     return {"requeued": requeued}

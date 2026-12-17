@@ -28,6 +28,7 @@ from app.clock import Clock, ensure_utc
 from app.commands.service import CommandError, set_device_status
 from app.config import Settings
 from app.descriptor.parser import HARDWARE_VALUES
+from app.identity import operator_identity
 from app.messaging.envelope import (
     CHANNEL_NAME_RE,
     MESSAGE_TYPES,
@@ -272,8 +273,9 @@ def patch_device(
 ) -> DeviceDetail:
     now = ensure_utc(clock())
     assert now is not None
+    actor = operator_identity(request, settings)
     try:
-        device = set_device_status(session, device_id, body.status, now=now)
+        device = set_device_status(session, device_id, body.status, now=now, actor=actor)
     except CommandError as exc:
         raise ProblemException(
             exc.status_code,
@@ -429,8 +431,9 @@ def post_rotate_token(
 ):
     now = ensure_utc(clock())
     assert now is not None
+    actor = operator_identity(request, settings)
     try:
-        result = rotate_device_token(session, device_id, settings, now=now)
+        result = rotate_device_token(session, device_id, settings, now=now, actor=actor)
     except LookupError as exc:
         raise ProblemException(
             404,

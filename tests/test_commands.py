@@ -715,7 +715,11 @@ def test_issued_by_uses_only_configured_authenticated_principal(
     )
     spoofed = client.post(
         f"/api/v1/devices/{device_id}/commands",
-        headers={"X-Operator-Id": "mallory", "X-Authenticated-User": "eve"},
+        headers={
+            "X-Operator-Id": "mallory",
+            "X-Authenticated-User": "eve",
+            "X-Device-Manager-CSRF": "1",
+        },
         json={"name": "set_relay", "params": {"on": True}},
     )
     assert spoofed.status_code == 202
@@ -725,7 +729,11 @@ def test_issued_by_uses_only_configured_authenticated_principal(
     settings.authenticated_operator_header = "X-Authenticated-User"
     trusted = client.post(
         f"/api/v1/devices/{device_id}/commands",
-        headers={"X-Operator-Id": "mallory", "X-Authenticated-User": "  alice  "},
+        headers={
+            "X-Operator-Id": "mallory",
+            "X-Authenticated-User": "  alice  ",
+            "X-Device-Manager-CSRF": "1",
+        },
         json={"name": "set_relay", "params": {"on": False}},
     )
     assert trusted.status_code == 202

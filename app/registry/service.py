@@ -17,6 +17,7 @@ from app.clock import ensure_utc, utcnow
 from app.config import Settings
 from app.descriptor import RobotFileError, parse_robotfile
 from app.descriptor.models import RobotFile
+from app.identity import sanitize_principal
 from app.logging import get_logger
 from app.messaging.envelope import Envelope
 from app.persistence.models import (
@@ -812,6 +813,7 @@ def rotate_device_token(
     settings: Settings,
     *,
     now: datetime | None = None,
+    actor: str | None = None,
 ) -> TokenRotationResult:
     """Rotate a device bearer token; old token becomes invalid immediately."""
     current = ensure_utc(now or utcnow())
@@ -839,6 +841,7 @@ def rotate_device_token(
             "event": "device_token_rotated",
             "device_id": str(device_id),
             "hardware_uid": device.hardware_uid,
+            "actor": sanitize_principal(actor),
         },
     )
     return TokenRotationResult(device_id=device_id, device_token=token, rotated_at=current)

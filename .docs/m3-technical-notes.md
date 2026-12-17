@@ -38,8 +38,12 @@
   safe YAML/JSON caps, 64 KiB API write-body cap and CSP/security headers;
   `IngestRateLimiter` token bucket per device (`INGEST_RATE_LIMIT_PER_SECOND=10`,
   `INGEST_RATE_LIMIT_BURST=20`, configurable) drops excess messages before DB
-  with `rate_limited` log; bounded worker prefetch. Tests cover oversized,
-  burst/rate, malformed envelopes/JSON.
+  with `rate_limited` log; buckets are bounded (`RATE_LIMIT_MAX_BUCKETS`,
+  O(1) LRU eviction); enrollment has per-hardware_uid and global limits
+  (`ENROLL_*`); device buckets are charged only for token-authenticated
+  uplinks so invalid tokens cannot drain a victim bucket. Bounded worker
+  prefetch; tests cover oversized/chunked bodies, burst/rate, enrollment floods,
+  bucket bounds, malformed envelopes/JSON.
 - **M3-US-06 DLQ operations and explicit command retry** —
   `GET /api/v1/ops/dlq` (inspect without removing) and
   `POST /api/v1/ops/dlq/requeue` (reset retry count, republish to `dm.ingest`,
@@ -57,6 +61,16 @@
 - **M3-US-08 optional metrics/alerts** — deferred (Could): ADR-0004 remains
   "Grafana reads PostgreSQL rollups (no Prometheus in v1)"; rationale/decision
   recorded, `/metrics` and alert rules are post-v1.
+- **Post-review hardening (M3-SEC-01/04/05/06, 2026-12-17)** — CSRF middleware
+  (same-origin `Origin`/`Sec-Fetch-Site` + `X-Device-Manager-CSRF` header on
+  unsafe methods when app auth or gateway header identity is active; console
+  sends it automatically, CLI runbook updated); streaming ASGI body-limit
+  middleware enforces 64 KiB for chunked/declared requests; rate-limit ordering
+  and enrollment limits; authenticated `actor` in command/retry, disable/enable,
+  token-rotation and DLQ-requeue audit logs; non-ASCII Basic credentials return
+  401 instead of 500. These close M3-SEC-01/04/05/06 at app level; Gate P broker
+  isolation (M3-SEC-03) remains infra-owned NO-GO for real devices, and
+  M3-SEC-02 origin isolation / M3-SEC-07 PostgreSQL TLS remain infra decisions.
 - **M3-US-09 v1 release readiness** — operations runbook
   (`.docs/operations-runbook.md`), README/STACK/docs updated; deploy/CI/QA and
   security sign-off remain with Neeskens/Cruyff/Suurbier/Jongbloed.

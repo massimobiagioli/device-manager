@@ -242,3 +242,34 @@ def test_security_headers_and_write_body_limit(client, settings) -> None:
         assert response.headers["content-type"].startswith("application/problem+json")
         assert response.json()["code"] == "payload_too_large"
         assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_chunked_write_body_without_content_length_is_limited(client, settings) -> None:
+    oversized = "x" * (settings.max_request_body_bytes + 1)
+
+    def chunks():
+        yield b'{"status":"disabled","pad":"'
+        yield oversized.encode()
+        yield b'"}'
+
+    response = client.patch(
+        f"/api/v1/devices/{uuid.uuid4()}",
+        content=chunks(),
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 413, response.text
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == "payload_too_large"
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+    # A small chunked body is still replayed to the app normally (404 device).
+    def small_chunks():
+        yield b'{"status":"disabled"}'
+
+    small = client.patch(
+        f"/api/v1/devices/{uuid.uuid4()}",
+        content=small_chunks(),
+        headers={"Content-Type": "application/json"},
+    )
+    assert small.status_code == 404, small.text
+    assert small.json()["code"] == "device_not_found"

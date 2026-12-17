@@ -40,10 +40,20 @@ class Settings(BaseSettings):
     # production deploys must set API_AUTH_PASSWORD from the vault.
     api_auth_username: str = "operator"
     api_auth_password: SecretStr = SecretStr("")
+    # CSRF defense for unsafe methods when browser credentials/auth are in use:
+    # same-origin Origin/Sec-Fetch-Site checks plus this custom header.
+    csrf_header_name: str = "X-Device-Manager-CSRF"
+    csrf_header_value: str = "1"
 
     # Per-device ingest rate limit (token bucket).
     ingest_rate_limit_per_second: float = 10.0
     ingest_rate_limit_burst: int = 20
+    rate_limit_max_buckets: int = 10_000
+    # Enrollment is rate-limited per hardware_uid and globally before DB writes.
+    enroll_rate_limit_per_second: float = 2.0
+    enroll_rate_limit_burst: int = 20
+    enroll_global_rate_limit_per_second: float = 10.0
+    enroll_global_rate_limit_burst: int = 50
 
     # Device token verification on every non-enroll uplink.
     require_device_token: bool = True
@@ -120,6 +130,11 @@ class Settings(BaseSettings):
     @property
     def api_auth_enabled(self) -> bool:
         return bool(self.api_auth_password.get_secret_value())
+
+    @property
+    def csrf_protection_enabled(self) -> bool:
+        """Require CSRF protection whenever browser credentials can act."""
+        return self.api_auth_enabled or bool(self.authenticated_operator_header.strip())
 
     @property
     def database_dsn(self) -> str:
