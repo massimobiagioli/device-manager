@@ -137,6 +137,7 @@ def test_empty_list_and_device_detail_after_enrollment(
     detail = response.json()
     assert detail["id"] == str(device_id)
     assert detail["online"] is False
+    assert detail["state"] == "offline"
     assert detail["descriptor_version"] == 1
     assert detail["active_descriptor"]["version"] == 1
     assert detail["active_descriptor"]["content_hash"] == robotfile.content_hash

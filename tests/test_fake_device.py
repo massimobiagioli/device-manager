@@ -191,6 +191,63 @@ def test_guard_accepts_documented_test_users_and_rejects_production_names() -> N
             )
 
 
+def test_cli_invalid_robotfile_exits_2_after_sending_broken_descriptor(monkeypatch, capsys) -> None:
+    published: dict = {}
+
+    class RejectedTransport:
+        def subscribe(self, topic: str, qos: int = 1) -> None:
+            published["reply_topic"] = topic
+
+        def publish(self, topic: str, payload: dict, qos: int = 1) -> None:
+            published["topic"] = topic
+            published["payload"] = payload
+
+        def wait_for_message(self, topic: str, timeout: float = 10.0) -> dict:
+            return {
+                "status": "rejected",
+                "error": {"code": "invalid_robotfile", "path": "hardware"},
+            }
+
+        def close(self) -> None:
+            published["closed"] = True
+
+    monkeypatch.setenv("MQTT_ENROLL_USERNAME", "dm-enroll")
+    monkeypatch.setenv("MQTT_ENROLL_PASSWORD", "secret")
+    monkeypatch.setattr(cli, "_build_transport", lambda *a, **k: RejectedTransport())
+    code = cli.main(
+        [
+            "invalid-robotfile",
+            "--robotfile",
+            str(VALID_ROBOTFILE),
+            "--hardware-uid",
+            "fake-invalid-001",
+            "--broken-file",
+            "--allow-test-broker",
+        ]
+    )
+    out = capsys.readouterr()
+    assert code == 2
+    assert published["topic"] == "dm/v1/enroll"
+    assert published["payload"]["payload"]["robotfile"] == cli.BROKEN_ROBOTFILE
+    assert published["reply_topic"] == "dm/v1/enroll/fake-invalid-001/reply"
+    assert published["closed"] is True
+    assert "device_token" not in out.out
+    assert "invalid_robotfile" in out.out
+
+
+def test_separate_enroll_and_uplink_credentials(monkeypatch) -> None:
+    from argparse import Namespace
+
+    monkeypatch.setenv("FAKE_DEVICE_MQTT_USERNAME", "dm-test-device")
+    monkeypatch.setenv("FAKE_DEVICE_MQTT_PASSWORD", "device-secret")
+    monkeypatch.setenv("MQTT_ENROLL_USERNAME", "dm-enroll")
+    monkeypatch.setenv("MQTT_ENROLL_PASSWORD", "enroll-secret")
+    args = Namespace(vhost=None)
+    assert cli._has_separate_enroll_credentials() is True
+    assert cli._credentials(args, enroll=True)[:2] == ("dm-enroll", "enroll-secret")
+    assert cli._credentials(args, enroll=False)[:2] == ("dm-test-device", "device-secret")
+
+
 def test_cli_refuses_plaintext_for_non_local_broker(monkeypatch, capsys) -> None:
     monkeypatch.setenv("FAKE_DEVICE_MQTT_USERNAME", "dm-enroll")
     monkeypatch.setenv("FAKE_DEVICE_MQTT_PASSWORD", "secret")

@@ -29,6 +29,30 @@ channels: []
 commands: []
 """
 
+# Used only to construct a local client for the invalid-robotfile scenario;
+# the raw BROKEN_ROBOTFILE (or --robotfile content) is what gets published.
+FALLBACK_ROBOTFILE = """robotfile: "1"
+name: fallback-device
+hardware: esp32
+firmware_version: "1.0.0"
+heartbeat_interval_s: 30
+channels:
+  - name: telemetry
+    direction: uplink
+    qos: 1
+    fields:
+      - key: temperature
+        type: number
+        required: true
+commands:
+  - name: set_relay
+    timeout_s: 10
+    params:
+      - name: on
+        type: boolean
+        required: true
+"""
+
 
 def _common_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--robotfile", required=True, help="Path to RobotFile YAML")
@@ -185,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
                 else Path(args.robotfile).read_text(encoding="utf-8")
             )
             # Use a dummy valid descriptor for client construction only; raw payload is sent.
-            fallback = parse_robotfile(BROKEN_ROBOTFILE)
+            fallback = parse_robotfile(FALLBACK_ROBOTFILE)
             client = FakeDeviceClient(
                 transport=None,  # type: ignore[arg-type]
                 robotfile=fallback,
