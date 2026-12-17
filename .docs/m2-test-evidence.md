@@ -27,14 +27,19 @@ uses `npm ci` and runs the same lint/typecheck/test/build checks.
 | Command completes end to end through fake-device | PASS (automated in-memory) | `test_m2_integration.py` |
 | Timeout, failure, offline/disabled rejection verified | PASS (automated) | `test_commands.py`, `test_m2_integration.py` |
 | Duplicate command execution verified once | PASS (automated) | `test_m2_integration.py`, `test_fake_device.py` |
-| Responsive frontend served by FastAPI through Kong | Static serving + build/component checks PASS locally; Jenkins/deploy live verification pending | `test_static_frontend.py`, `frontend/`, `npm run lint/typecheck/test/build` |
-| End-to-end suite green in CI | Python suite PASS locally; deployed M2 live smoke PASS; final CI build on lockfile commit pending | `pytest -q` (140 passed); live Kong smoke 2026-12-17 |
+| Responsive frontend served by FastAPI through Kong | PASS (live) | SPA root, deep links and hashed assets return 200 through Kong; missing asset 404; `npm run lint/typecheck/test/build` and Docker `npm ci` build pass |
+| End-to-end suite green in CI | PASS | Jenkins build #14 SUCCESS on `a0496b2` (140 Python tests, 7 frontend tests, frontend production build, image build/push, Portainer deploy, verify); live Kong smoke PASS |
 
-## Deployment prerequisites (infra)
+## Deployment prerequisites (infra) - applied
 
-- RabbitMQ durable queue `dm.commands` plus ACL for the API/worker queue user.
-- Docker image build of the Node frontend stage (`node:26.15.0-trixie-slim`),
-  then Portainer API+worker deploy and live smoke through Kong.
+- RabbitMQ durable queue `dm.commands` declared and `dm-worker` ACL extended
+  with configure/write/read on `dm.commands` (MagicBox repo commit `c90daeb`,
+  applied live 2026-12-17; AMQPS publish/get tested with `dm-worker`; worker
+  consumer attached, queue durable and empty).
+- Docker image builds the Node frontend stage with committed `package-lock.json`
+  (`npm ci` and lint/typecheck/7 tests/build); Jenkins build #14 deployed image
+  `magicbox.local:5000/device-manager:a0496b2` to Portainer; live smoke passed
+  through Kong and API/worker.
 - M2 remains test-broker only; Gate P and F-10 acceptance remain before real
   devices/production.
 
@@ -54,3 +59,4 @@ Against the deployed stack behind `https://magicbox.local/device-manager`:
 - `PATCH` disable -> `online: false`; command while disabled -> `409 device_disabled`;
   re-enable -> device offline until fresh contact.
 - Test record `fake-m2-rep-001` left disabled as test data only; no real devices.
+- Infra live check: `fake-m2-e2e-001` enrolled, sent channel data, command `set_relay` completed `succeeded` via `dm.commands` dispatch, disabled command returned `409 device_disabled`; this test record was removed after verification (`fake-deploy-001` and `fake-m2-rep-001` remain test fixtures).

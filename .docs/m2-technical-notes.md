@@ -60,14 +60,15 @@
   `commands.late_result_at`, timeout sweep index and
   `device_state.contact_required_from`.
 
-## Queue / broker requirements for deployment (infra owner)
+## Queue / broker state (applied by infra)
 
-- Declare durable queue `dm.commands` on RabbitMQ (default exchange routing key
-  `dm.commands`); the API publishes command ids to it and the worker consumes
-  from it with manual ack/nack.
-- Grant the shared queue user used by API+worker consume/write permissions for
-  `dm.commands` in addition to `dm.ingest`, retry/DLQ and `amq.topic`
-  publication rights. `QUEUE_DECLARE_TOPOLOGY=true` only on a local/dev broker.
+- Durable queue `dm.commands` is declared by Ansible (MagicBox commit `c90daeb`)
+  and live on RabbitMQ (default exchange routing key `dm.commands`); the API
+  publishes command ids to it and the worker consumes from it with manual
+  ack/nack.
+- `dm-worker` has configure/write/read on `dm.commands` in addition to
+  `dm.ingest`, retry/DLQ and `amq.default` publication rights.
+  `QUEUE_DECLARE_TOPOLOGY=true` only on a local/dev broker.
 - MQTT ACL intent unchanged: server publishes replies and `down/command`;
   test device subscribes to `down/command`. Gate P per-device isolation remains
   M3; real-device/production enrollment and real commands remain NO-GO.
