@@ -81,11 +81,13 @@
 - `node`/`npm` are build-only in the Dockerfile (`node:26.15.0-trixie-slim`);
   FastAPI serves `frontend/dist` at runtime (`FRONTEND_DIST_DIR`). No Node in
   the runtime image.
-- The repository working machine for Rep does not currently have Node/npm
-  installed; frontend lint/typecheck/test/build and lockfile generation are
-  run by the Docker frontend stage/Jenkins once Node tooling is available.
-  Python tests verify static serving, SPA fallback, cache headers and scaffold
-  invariants.
+- `frontend/package-lock.json` is committed. With Node/npm available, checks
+  were verified locally: `npm run lint`, `npm run typecheck`, `npm test`
+  (7 frontend tests) and `VITE_BASE_PATH=/device-manager/ npm run build` all
+  pass; the build emits `dist/index.html` and hashed assets. The Dockerfile
+  frontend stage uses `npm ci` and runs the same checks before copying only
+  `dist` into the runtime image. Python tests verify static serving, SPA
+  fallback, cache headers and scaffold invariants.
 
 ## Known M2 limitations / deferred to M3
 
@@ -98,3 +100,11 @@
   per-device broker ACLs, no device token verification on ingest, no
   re-enrollment recovery, TLS server-auth only.
 - Rollups/dashboards/retention are M3 (`app/stats` skeleton only).
+
+## Deployed verification
+
+The M2 image was deployed on the MagicBox stack and verified live behind Kong
+on 2026-12-17 (see `.docs/m2-test-evidence.md`): SPA root/deep links served,
+fake-device enroll + channel data accepted, command `set_relay` issued (202),
+dispatched through `dm.commands` to MQTT, acked and completed `succeeded`, and
+disabled-device command rejection returned 409 `device_disabled`.

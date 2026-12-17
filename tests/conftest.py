@@ -30,6 +30,7 @@ def settings(tmp_path) -> Settings:
         worker_max_attempts=3,
         worker_stale_after_s=30.0,
         queue_health_timeout_s=0.1,
+        frontend_dist_dir=str(tmp_path / "no-frontend-dist"),
     )
 
 

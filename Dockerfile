@@ -5,7 +5,7 @@
 FROM node:26.15.0-trixie-slim AS frontend-build
 WORKDIR /frontend
 COPY frontend/package*.json ./
-RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 ARG VITE_BASE_PATH=/device-manager/
 ENV VITE_BASE_PATH=${VITE_BASE_PATH}

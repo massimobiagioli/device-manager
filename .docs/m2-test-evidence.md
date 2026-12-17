@@ -1,9 +1,10 @@
 # M2 test evidence and story traceability
 
-Local verification command (SQLite + in-memory broker/queue): **140 tests passing**,
-`ruff check .` and `ruff format --check .` clean. Frontend npm checks require
-Node/npm tooling (not installed on the Rep host); the Docker frontend stage runs
-`npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
+Local verification command (SQLite + in-memory broker/queue): **140 Python tests
+passing**, `ruff check .` and `ruff format --check .` clean. Frontend with
+Node 22.22.1 / npm 9.2.0: **lint, typecheck, 7 tests and production build all
+pass**; `frontend/package-lock.json` is committed. The Docker frontend stage
+uses `npm ci` and runs the same lint/typecheck/test/build checks.
 
 | Story | Implementation | Automated evidence (`tests/`) |
 |-------|----------------|-------------------------------|
@@ -15,7 +16,7 @@ Node/npm tooling (not installed on the Rep host); the Docker frontend stage runs
 | M2-US-06 fake-device commands/failures | client command handler + CLI scenarios | `test_fake_device.py::test_fake_device_command_behaviors_and_deduplication`; `test_m2_integration.py::test_duplicate_command_delivery_executes_once_on_fake_device` and E2E failure/reject/timeout paths |
 | M2-US-07 E2E suite | `tests/test_m2_integration.py`, `tests/support.py` memory broker/queue | `pytest -q tests/test_m2_integration.py` (4 tests) plus full `pytest -q` (140) |
 | M2-US-08 frontend scaffold/serving | `frontend/`, `app/frontend.py`, `Dockerfile` | `test_static_frontend.py` (root/assets/deep links, cache headers, API priority, missing asset/API 404); `test_frontend_scaffold.py` (pinned versions, scripts, source coverage, Dockerfile Node stage/dist copy/no Node runtime) |
-| M2-US-09 responsive console | `frontend/src/App.tsx`, pages, components, `styles.css` | `frontend/src/api.test.ts`, `frontend/src/pages/DevicesPage.test.tsx` (source-level tests present; run with npm) |
+| M2-US-09 responsive console | `frontend/src/App.tsx`, pages, components, `styles.css` | `frontend/src/api.test.ts`, `frontend/src/pages/DevicesPage.test.tsx` (7 tests passing); production build emits base-path-correct assets |
 | Migration | `migrations/versions/0002_m2_commands.py` | `test_migrations.py` idempotent upgrade + new columns/index checks; percent-encoded URL test |
 
 ## M2 exit criteria coverage
@@ -26,8 +27,8 @@ Node/npm tooling (not installed on the Rep host); the Docker frontend stage runs
 | Command completes end to end through fake-device | PASS (automated in-memory) | `test_m2_integration.py` |
 | Timeout, failure, offline/disabled rejection verified | PASS (automated) | `test_commands.py`, `test_m2_integration.py` |
 | Duplicate command execution verified once | PASS (automated) | `test_m2_integration.py`, `test_fake_device.py` |
-| Responsive frontend served by FastAPI through Kong | Static serving PASS; npm build/component checks pending Node tooling and Jenkins/deploy verification | `test_static_frontend.py`, `frontend/` |
-| End-to-end suite green in CI | Python suite PASS locally; Jenkins/CI and live test-broker run pending Neeskens/Cruyff | `pytest -q` (140 passed) |
+| Responsive frontend served by FastAPI through Kong | Static serving + build/component checks PASS locally; Jenkins/deploy live verification pending | `test_static_frontend.py`, `frontend/`, `npm run lint/typecheck/test/build` |
+| End-to-end suite green in CI | Python suite PASS locally; deployed M2 live smoke PASS; final CI build on lockfile commit pending | `pytest -q` (140 passed); live Kong smoke 2026-12-17 |
 
 ## Deployment prerequisites (infra)
 
@@ -36,3 +37,20 @@ Node/npm tooling (not installed on the Rep host); the Docker frontend stage runs
   then Portainer API+worker deploy and live smoke through Kong.
 - M2 remains test-broker only; Gate P and F-10 acceptance remain before real
   devices/production.
+
+## Live verification on deployed M2 (2026-12-17)
+
+Against the deployed stack behind `https://magicbox.local/device-manager`:
+
+- `GET /health` -> `200`, database/queue `ok`, worker `alive: true`.
+- Frontend root `/`, deep links (`/devices`, `/commands/<id>`) -> `200 text/html`
+  with hashed assets under `/device-manager/assets/`; SPA fallback active.
+- Fake-device `fake-m2-rep-001` enrolled, descriptor v1, came online, sent
+  accepted `telemetry` and `events` channel messages.
+- `POST /api/v1/devices/{id}/commands` `set_relay {"on": true}` -> `202 pending`;
+  worker dispatched via `dm.commands` -> MQTT downlink; fake-device ack+result;
+  `GET /api/v1/commands/{id}` -> `succeeded` with `acked_at` and result
+  `{"ok": true}`; device command history total 1.
+- `PATCH` disable -> `online: false`; command while disabled -> `409 device_disabled`;
+  re-enable -> device offline until fresh contact.
+- Test record `fake-m2-rep-001` left disabled as test data only; no real devices.

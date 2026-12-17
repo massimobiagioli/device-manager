@@ -27,6 +27,9 @@ def test_frontend_scaffold_is_react_typescript_vite_with_pinned_versions() -> No
     assert "VITE_BASE_PATH" in vite
     assert "proxy" in vite
     assert "base," in vite
+    lock = json.loads((FRONTEND / "package-lock.json").read_text(encoding="utf-8"))
+    assert lock["lockfileVersion"] >= 3
+    assert lock["packages"][""]["dependencies"] == package["dependencies"]
 
 
 def test_frontend_source_covers_console_screens_and_public_env_only() -> None:
