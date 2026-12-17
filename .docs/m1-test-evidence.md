@@ -1,6 +1,19 @@
 # M1 test evidence and story traceability
 
-Local verification (SQLite + in-memory queue/broker): **116 tests passing**, `ruff check .` and `ruff format --check .` clean. Real test-broker smoke/integration is still blocked by the pending broker deploy (ports 8883/5671 not listening and `.env.app.local` not yet present).
+Local verification (SQLite + in-memory queue/broker): **116 tests passing**, `ruff check .` and `ruff format --check .` clean.
+
+## Live test-broker integration (2026-12-17)
+
+Executed with the deployed test broker (`magicbox.local:8883`, RabbitMQ 4.3.7 MQTT/TLS, narrow bindings) and `.env.app.local`, running the M1 API and worker locally on a temporary SQLite DB (test threshold override 8 s to observe the sweep quickly):
+
+- Fake-device enrolled as `fake-live-001` via `dm-enroll`; enrollment reply received; device created with active descriptor v1.
+- Heartbeats via `dm-test-device`, worker consumed them and the API showed the device `online` with `state=online` and recent messages.
+- Offline sweep marked it `offline` after the threshold; a second heartbeat brought it back `online` with a new `last_seen_at` and `device_online` log.
+- Invalid RobotFile (`--broken-file`) exited 2 with `status=rejected`, `error.code=invalid_robotfile`, `path=hardware`; no extra device created.
+- Device token absent from API responses, API/worker logs and stored message rows; `/health` database and queue checks `ok`.
+- Broker ACL fix found during this run and applied by Neeskens (infra): MQTT users need vhost permissions on `^mqtt-subscription-.*` for subscribe/bind queue access in addition to `amq.topic`; fake-device transport now waits for MQTT CONNACK before QoS0 heartbeat and uses a distinct client id for the enrollment connection.
+
+Remaining before M1 can be declared complete: merged/pushed to `main` and Jenkins CI/deploy of API+worker with PostgreSQL (Neeskens/Cruyff), Jongbloed final QA against the 35 cases, and explicit acceptance of Gate P residual risks.
 
 | Story | Implementation | Main automated evidence (`tests/`) |
 |-------|----------------|-----------------------------------|
@@ -17,5 +30,5 @@ Local verification (SQLite + in-memory queue/broker): **116 tests passing**, `ru
 
 - Local tests cover the plan's HC, RV, EN, AE, RR, HB, DP, RT, AP-01..05, AP-07, FD and SC behaviors through focused unit/integration tests; test function names are descriptive rather than QA IDs.
 - `AP-06` (POST commands) and `dm.commands` are M2/M3 scope and intentionally not implemented in M1.
-- Real test-broker checks still pending: F-01 binding smoke (uplink arrives, enrollment reply absent from `dm.ingest`/DLQ), TLS/ACL verification with `dm-worker`/`dm-server`/`dm-test-device`, and fake-device end-to-end against `magicbox.local:8883` + API.
-- Commit/push/CI/deploy: local commit prepared; Neeskens owns review, merge/push on `main`, Jenkins CI and Portainer worker/DB deploy.
+- Real test-broker smoke checks completed by Neeskens/Cruyff: F-01 binding smoke, TLS/ACL, retry/DLQ and persistence; Rep's live fake-device end-to-end against `magicbox.local:8883` + local API/worker passed as documented above.
+- Commit/push/CI/deploy: local commits ready (latest on `main`); Neeskens owns review, merge/push, Jenkins CI and Portainer API/worker/PostgreSQL deploy.

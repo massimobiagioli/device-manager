@@ -170,6 +170,8 @@ def _has_separate_enroll_credentials() -> bool:
 def _build_transport(
     args: argparse.Namespace, client_id: str, *, enroll: bool = False
 ) -> PahoDeviceTransport:
+    if enroll:
+        client_id = f"{client_id}-enroll"
     username, password, vhost = _credentials(args, enroll=enroll)
     if args.no_tls and args.host.lower() not in {"localhost", "127.0.0.1", "::1"}:
         raise BrokerGuardError("Refusing plaintext MQTT for a non-local broker")
