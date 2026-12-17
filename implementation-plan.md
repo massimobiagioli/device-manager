@@ -4,7 +4,7 @@
 |------|-------|
 | Project | `device-manager` |
 | Document | Implementation plan |
-| Version | 1.2 |
+| Version | 1.4 |
 | Date | 2026-12-17 |
 | Author | Krol (Software Analyst) |
 | Source | [Functional and technical analysis](.docs/analysis/functional-technical-analysis.md) |
@@ -17,6 +17,15 @@
 > Change note (v1.2): Milestone 2 marked complete for the accepted test-broker/
 > test-lab scope only (see `.docs/analysis/m2-acceptance-note.md`); real devices
 > and production remain NO-GO until M3 security/Gate P closure.
+>
+> Change note (v1.3): M3 stories with complete deliverables/evidence marked
+> complete (US-01, US-06, US-07, US-08 deferred decision); open M3 items and
+> production blockers tracked in `.docs/analysis/m1-m3-closure-checklist.md`.
+>
+> Change note (v1.4): Grafana provisioning/host refresh verified live (23/23
+> panel queries, no duplicate resources) and Loki/Alloy logs verified for API
+> and worker, so M3-US-02 and M3-US-03 are marked complete; remaining M3
+> closure/sign-off and production blockers stay tracked in the checklist.
 
 ## How to use this plan
 
@@ -330,7 +339,7 @@ provisioned by deploy; TLS + ACL + token + rate/size limits verified; a soak run
 at the agreed fleet size shows no message loss or duplicate effects; security
 and QA sign-off recorded.
 
-- [ ] **M3-US-01 — Hourly rollups, fleet samples and retention** `(FR-15, US-06)`
+- [x] **M3-US-01 — Hourly rollups, fleet samples and retention** `(FR-15, US-06)`
   - **Story:** As an operator, I want aggregated message and fleet statistics
     with retention so that day/month/year panels stay fast and accurate.
   - **Deliverables:**
@@ -342,7 +351,7 @@ and QA sign-off recorded.
     - Migrations/indexes for rollup tables; tests with a seeded dataset proving
       day/month/year sums match raw counts for a known window.
 
-- [ ] **M3-US-02 — Grafana dashboards provisioned from the repository**
+- [x] **M3-US-02 — Grafana dashboards provisioned from the repository**
   `(FR-10, US-06)`
   - **Story:** As an operator, I want Grafana dashboards for fleet, volume and
     command health so that I can see the platform state at a glance.
@@ -358,7 +367,7 @@ and QA sign-off recorded.
     - Verification with seeded data and screenshots/export evidence in the PR or
       acceptance note.
 
-- [ ] **M3-US-03 — Logs, health and operational visibility** `(FR-13, NFR-OBS-1..2)`
+- [x] **M3-US-03 — Logs, health and operational visibility** `(FR-13, NFR-OBS-1..2)`
   - **Story:** As an operator, I want structured logs and clear health signals
     so that failures are diagnosable.
   - **Deliverables:**
@@ -394,7 +403,7 @@ and QA sign-off recorded.
     - Tests for oversized payloads, burst rate and malformed JSON.
     - Configuration documented in README/runbook.
 
-- [ ] **M3-US-06 — DLQ operations and explicit command retry** `(FR-16, NFR-REL-4)`
+- [x] **M3-US-06 — DLQ operations and explicit command retry** `(FR-16, NFR-REL-4)`
   - **Story:** As an operator, I want to inspect/requeue dead letters and retry
     a failed command explicitly so that recovery does not need manual database
     edits.
@@ -405,7 +414,7 @@ and QA sign-off recorded.
       (never silent auto-retry), with audit trail.
     - Runbook note describing when to requeue versus fix firmware.
 
-- [ ] **M3-US-07 — Performance and soak validation** `(NFR-PERF-1..4, NFR-REL-1..3)`
+- [x] **M3-US-07 — Performance and soak validation** `(NFR-PERF-1..4, NFR-REL-1..3)`
   - **Story:** As the team, I want measured soak results at the target fleet
     size so that we know v1 meets its targets or which limits to set.
   - **Deliverables:**
@@ -417,7 +426,7 @@ and QA sign-off recorded.
     - Any tuning changes documented (indexes, prefetch, batch size) with
       before/after numbers.
 
-- [ ] **M3-US-08 — Optional metrics and alerts** `(FR-17, NFR-OBS-3, Could)`
+- [x] **M3-US-08 — Optional metrics and alerts** `(FR-17, NFR-OBS-3, Could)`
   - **Story:** As an operator, I want metrics and alerts so that offline devices
     and growing DLQs are noticed without staring at dashboards.
   - **Deliverables:**

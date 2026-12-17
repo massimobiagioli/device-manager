@@ -30,12 +30,12 @@ script's fixture; duplicate message_id itself produced exactly one row.
 
 | NFR | Target | Local synthetic | Status / gap |
 |-----|--------|-----------------|--------------|
-| NFR-PERF-1 uplink p95 | <= 1 s on LAN | 2.469 ms local SQLite | Local pass; real LAN/broker/PostgreSQL not measured |
-| NFR-PERF-2 command API->device receipt p95 / ack | <= 3 s / <= 5 s | Not measured in this script (M2 live E2E succeeded; local command tests green) | Needs deployed soak/latency report |
-| NFR-PERF-3 throughput | 50 devices @0.2 msg/s avg, 100 msg/s burst | 513.0 msg/s synthetic single device | Synthetic capacity headroom; 50-device broker/Postgres soak pending |
-| NFR-PERF-4 dashboards | <= 3 s 30 d, <= 5 s yearly | 6 ms / 87 ms local SQLite from rollups | Pass locally; Grafana/PostgreSQL live query timing pending |
-| NFR-REL-1..3 durability/idempotency | no loss/duplicate effects | 1000 messages persisted, duplicate the same message_id -> 1 row; M1/M2 retry/dedupe tests green | Local pass; broker crash/redelivery soak pending deploy |
-| NFR-REL-4 poison/DLQ | bounded retries then DLQ | 154 tests incl. retry/DLQ/dispatcher bound | Automated pass; live DLQ ops verification pending deploy |
+| NFR-PERF-1 uplink p95 | <= 1 s on LAN | 2.469 ms local SQLite | Local pass; deployed LAN/broker/PostgreSQL latency not measured |
+| NFR-PERF-2 command API->device receipt p95 / ack | <= 3 s / <= 5 s | Live test-lab command `set_relay` reached `succeeded` (no latency distribution recorded); local command tests green | Functional pass live; p95 latency still needs measured timing in a later soak/benchmark |
+| NFR-PERF-3 throughput | 50 devices @0.2 msg/s avg, 100 msg/s burst | 513.0 msg/s synthetic single device; live test-lab soak 50 devices/450 messages/0 errors in ~19 s (~24 msg/s accepted during that short run) | Synthetic headroom + live 50-device stability pass; short soak is not a sustained 100 msg/s burst proof |
+| NFR-PERF-4 dashboards | <= 3 s 30 d, <= 5 s yearly | 6 ms / 87 ms local SQLite from rollups; 23/23 corrected SQL queries pass against datasource | Local and SQL pass; live Grafana panel timing after host refresh pending |
+| NFR-REL-1..3 durability/idempotency | no loss/duplicate effects | 1000 messages persisted, duplicate the same message_id -> 1 row; live 50-device soak 450 messages, 0 errors; M1/M2 retry/dedupe tests green | Local + limited live soak pass; broker crash/redelivery soak still a gap |
+| NFR-REL-4 poison/DLQ | bounded retries then DLQ | 155 tests incl. retry/DLQ/dispatcher bound; live DLQ GET/requeue and explicit command retry verified | Automated + live test-lab pass |
 
 ## Fake-device soak tool
 
@@ -43,8 +43,17 @@ script's fixture; duplicate message_id itself produced exactly one row.
 --duration 60 --seed 1 --allow-test-broker` enrolls N isolated fake devices and
 sends deterministic heartbeats + channel data; it is guarded by the test-broker
 check. Automated test covers 2 devices x 2 ticks with deterministic seed and
-zero losses/duplicates; full 50-device run must be executed on the deployed test
-broker (Neeskens/Cruyff/QA) and its numbers appended by QA.
+zero losses/duplicates.
+
+### Live test-lab soak (recorded in `.docs/m3-test-evidence.md`, 2026-12-17)
+
+Deployed stack behind Kong, fake-device `soak --device-count 50 --interval 1
+--duration 10 --seed 42`: **50/50 devices enrolled and online, 450 messages
+accepted `ok`, 0 errors, ~19 s total**; test records were removed afterwards
+(only fixtures `fake-deploy-001` and `fake-m2-rep-001` remained per evidence). This proves short-burst enrollment/ingestion stability
+at 50 devices on the test broker/PostgreSQL stack, but it is **not** a
+sustained 100 msg/s burst measurement or a latency-distribution run; those NFR
+measurements remain honest gaps to record before production.
 
 ## Tuning / changes documented
 

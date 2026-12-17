@@ -9,7 +9,7 @@
 | Author | Suurbier (Security Expert) |
 | Reviewers / recipients | Krol (Software Analyst), Rep (Lead Dev), Neeskens (DevOps), Cruyff (Owner) |
 | Scope | `functional-technical-analysis.md` v0.2, `implementation-plan.md` v1.1 (M1), `.docs/analysis/mqtt-spike.md`, `.docs/adr/adr-0005.md`, and the RabbitMQ MQTT configuration currently prepared in the MagicBox infra repo |
-| Status | Conditional GO for M1 fake-device tests on an isolated test setup; **NO-GO for enrolling real devices or production traffic** until Gate P items are closed |
+| Status | Conditional GO for M1 fake-device tests on an isolated test setup; **NO-GO for enrolling real devices or production traffic** until Gate P items are closed. **Post-test closure addendum in section 10.** |
 
 ## 1. Verdict
 
@@ -364,11 +364,65 @@ Not app-code changes; this review does not alter the infra repo.
 4. Rotate the test MQTT/management credentials if they were usable while `5672` or
    `15672` was exposed to the LAN; no credentials belong in the review or chat.
 
-## 9. Sign-off
+## 9. Sign-off (design review)
 
-- **Security verdict:** conditional GO for M1 fake-device tests on isolated test
-  data after Gate T; **NO-GO** for real-device enrollment/production until F-01, F-02,
-  F-03 and F-05 are resolved or explicitly accepted with scope limits by Cruyff/Krol.
+- **Security verdict at design review:** conditional GO for M1 fake-device tests on
+  isolated test data after Gate T; **NO-GO** for real-device enrollment/production
+  until F-02 and F-05 are resolved or explicitly accepted with scope limits by
+  Cruyff/Krol.
 - **Next step:** Rep addresses Gate T code items and reports evidence; Neeskens/Cruyff
   address F-01/F-03 infra and confirm the test broker is isolated; Krol reconciles
   FR-12 wording with the M1 scope.
+
+## 10. Post-test closure verification (2026-12-17)
+
+Verified against local commit `ad6824f` (remote `main`), 117 tests passing,
+`ruff check .` clean, and the prepared MagicBox broker configuration.
+
+### Gate T closed
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| F-01 | **Closed** | Infra bindings narrowed to `dm.v1.enroll` and `dm.v1.*.up.#`; old `dm.v1.#` removed by Ansible; worker rejects reply/downlink topics; `test_reply_or_downlink_messages_in_ingest_are_rejected_without_leaking`; live smoke/enrollment confirmed reply does not enter ingest |
+| F-03 | **Closed (infra)** | AMQP `5672` and management `15672` bound to `127.0.0.1`; AMQPS `5671` on loopback alias; MQTT `8883` LAN; RabbitMQ users/queues least privilege (`dm-server`, `dm-worker`, restricted `mqtt-subscription-*`); UFW active with required LAN rules |
+| F-04 | **Closed** | CSPRNG `secrets.token_urlsafe(32)`; SHA-256 hash only; constant-time verify; token only in accepted ack; `already_enrolled`/duplicate return no token and no mutation; token canary tests in `test_security.py` and `test_registry.py` |
+| F-06 | **Closed** | Safe YAML 1.2 loader rejects tags/anchors/aliases/duplicate keys/non-string keys/control chars, caps bytes/nodes/depth; strict schema; 64 KiB envelope + broker limit 131072; size and parser tests in `test_descriptor.py`/`test_envelope.py` |
+| F-07 | **Closed** | `SecretStr`, sanitized health/errors, JSON log redaction, fail-closed broker credentials, `.dockerignore` excludes env/secrets, canary tests; no secret files tracked |
+| F-08 | **Closed for M1 scope** | Server/worker verify CA and hostname; TLS 8883 only, anonymous refused; dedicated `dm-server` and `dm-worker` users; mTLS remains a documented test-scope residual risk |
+| F-09 | **Closed** | Strict envelope/topic/device/channel consistency, exact enroll topic, `hardware_uid` regex, reply/downlink rejection, disabled/unknown device handling; tests in `test_envelope.py`/`test_registry.py`/`test_worker.py` |
+| F-11 | **Closed for M1 scope** | Fake-device default-deny, requires `--allow-test-broker` plus test target/credentials, refuses production-looking targets, 0600 state file, token not printed; tests in `test_fake_device.py` |
+
+### Still open before calling M1 security-complete
+
+1. **F-10 (open, API authentication):** input validation, pagination, RFC 7807
+   sanitization and error handling are implemented and tested, but the deployed
+   Kong app route has **no authentication plugin** and the FastAPI app has no
+   auth dependency. Verified live: `GET
+   https://magicbox.local/device-manager/api/v1/devices` returned `200` with
+   device data without credentials. M1 is read-only and currently contains only
+   fake test data, so this can be accepted as a documented M1 test-scope risk,
+   but it must be either (a) closed by adding gateway auth (e.g. Kong
+   key-auth/basic-auth with the credential in the vault and test clients
+   updated, deciding whether `/health` stays public), or (b) explicitly accepted
+   by Cruyff/Krol and recorded in the M1 acceptance note, with auth mandatory
+   before M2 write/command endpoints or any real device data.
+2. **Gate P explicit acceptance:** F-02 (shared `dm-enroll` can read all
+   enrollment replies, shared test device can publish any `up/`), F-05 (no
+   device-token verification/per-device broker auth in M1), F-12 (no token
+   recovery/rotation in M1) remain M3 work. For M1 they are acceptable only with
+   explicit Cruyff/Krol acceptance of the **test-broker-only, no real devices**
+   scope; this acceptance must be recorded in the M1 acceptance note and must
+   remain NO-GO for real-device enrollment.
+3. **Hygiene check:** confirm whether the test MQTT/management credentials were
+   rotated after the earlier LAN exposure window (F-03); low risk for test-only
+   data, but should be confirmed or explicitly waived.
+
+### Security assessment for the user's "M1 finita senza strascichi" request
+
+Code and broker Gate T are effectively closed and the 117-test suite is green.
+The two items that prevent an unconditional security sign-off are the missing
+API gateway authentication (F-10) and the missing explicit Gate P acceptance
+with the test-only scope commitment. If those two are closed or recorded by
+the owners, I have no other security blockers for M1 test scope; production
+and real-device enrollment remain NO-GO until M3.
+

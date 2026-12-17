@@ -25,11 +25,11 @@ Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
 | Criterion | Status | Evidence |
 |-----------|--------|----------|
-| Seeded data yields correct dashboard numbers | PASS (automated + live data source); 21/23 live panel queries pass on provisioned Grafana; 2 fleet panels fixed in `a23dfd1`/`f8df6cf` and need the next `stacks` deploy to refresh the host file | `test_m3_stats.py`, `test_m3_soak_dashboards.py`, live Grafana checks below |
+| Seeded data yields correct dashboard numbers | PASS (automated + live): host Grafana refreshed, 23/23 live panel queries pass against the provisioned datasource; 2 fleet panels fixed in `a23dfd1`/`f8df6cf`; resources reconciled with no duplicates | `test_m3_stats.py`, `test_m3_soak_dashboards.py`, live Grafana checks below |
 | Dashboards provisioned by deploy | PASS: observability deploy provisioned folder `Device Manager`, 3 dashboards and read-only datasource `device-manager-postgres` (health OK) | magicbox `f8df6cf`, `dashboards/`, live checks below |
 | TLS + ACL + token + rate/size limits verified | App-layer Basic auth, token enforcement/rotation, rate/size limits PASS automated and live (401/200, old token rejected, new accepted); per-device broker ACL/mTLS (Gate P) remains OPEN | `test_m3_security_ops.py`, `test_security.py`, live checks below |
 | Soak at agreed fleet size | PASS live test-lab: 50 fake devices enrolled/online, 450 messages accepted, 0 errors in ~19 s; local synthetic benchmark PASS | live soak below, `.docs/analysis/performance-report.md` |
-| Security and QA sign-off recorded | Pending Suurbier security review of M3 changes and Jongbloed M3 QA verdict; Cruyff deploy/Gate P verification pending | not yet recorded |
+| Security and QA sign-off recorded | Partial: Suurbier M3 security review delivered (application controls verified; Gate P open, no production sign-off); Krol test-lab acceptance v1.0. Pending Jongbloed M3 QA verdict and Cruyff co-acceptance | `.docs/analysis/m3-security-review.md`, `.docs/analysis/m3-acceptance-note.md`, `.docs/analysis/m1-m3-closure-checklist.md` |
 
 ## M3 deployment and live verification (2026-12-17)
 
@@ -37,12 +37,13 @@ Deployed through Jenkins and Portainer behind Kong at
 `https://magicbox.local/device-manager`:
 
 - **Git/CI/CD**: device-manager code `0c45516` plus deploy/CI fixes `eae9736`,
-  `c807127`, `a23dfd1` on `origin/main`; Jenkins build #19 FAILURE (CI image
-  lacked `dashboards/`, fixed by copying dashboards into the `ci` stage),
-  build #20 SUCCESS (`c807127`) and build #21 SUCCESS (`a23dfd1`). Deployed
-  image `magicbox.local:5000/device-manager:a23dfd13c698`; app and worker
-  healthy; migration `0003_m3_ops` applied (columns `retry_of_id`,
-  `dispatch_attempts`, `rejected_count`; indexes present).
+  `c807127`, `a23dfd1` and docs/evidence `fb5e02d` on `origin/main`; Jenkins
+  build #19 FAILURE (CI image lacked `dashboards/`, fixed by copying
+  dashboards into the `ci` stage), builds #20 SUCCESS (`c807127`), #21
+  SUCCESS (`a23dfd1`) and #22 SUCCESS (`fb5e02d`). Deployed image
+  `magicbox.local:5000/device-manager:fb5e02d7b5a3`; app and worker healthy;
+  migration `0003_m3_ops` applied (columns `retry_of_id`, `dispatch_attempts`,
+  `rejected_count`; indexes present).
 - **Portainer environment** (from vault, no secrets in repo/docs):
   `API_AUTH_USERNAME=operator`, `API_AUTH_PASSWORD` (vault key
   `vault_device_manager_api_password`), `REQUIRE_DEVICE_TOKEN=true`, plus M3
@@ -79,25 +80,54 @@ Deployed through Jenkins and Portainer behind Kong at
   OK`), folder `Device Manager` and dashboards `dm-overview`, `dm-messages`,
   `dm-commands`. Rollup worker produced `message_rollup_hourly` (6 rows),
   `fleet_samples_minute` (6) and `fleet_rollup_hourly` (1); live Grafana query
-  checks passed 21/23 panels. The two fleet panels failed on old host file SQL
-  (`GROUP BY 1` without aggregate); fixed in `dashboards/overview.json`
-  (`a23dfd1` + magicbox copy `f8df6cf`) and all 23 queries pass through the
-  datasource with the corrected SQL. The host copy
-  `/opt/magicbox/stacks/observability/grafana-dashboards/overview.json` still
-  needs the next `make deploy --tags stacks` to refresh it (root action).
+  checks passed 21/23 panels before the host refresh. The two fleet panels had
+  failed on old host SQL (`GROUP BY 1` without aggregate); fixed in
+  `dashboards/overview.json` (`a23dfd1` + magicbox copy `f8df6cf`). The root
+  `stacks` deploy refreshed `/opt/magicbox/stacks/observability/grafana-dashboards/overview.json`
+  (20:01 UTC, matches repo); live verification now passes **23/23** SQL panels
+  (`dm-overview` 11/11, `dm-messages` 6/6, `dm-commands` 6/6). Re-checked live
+  resources: one provisioned datasource `device-manager-postgres` (uid, health
+  200 `Database Connection OK`) plus Loki, one folder `Device Manager`, three
+  dashboards (`dm-overview`, `dm-messages`, `dm-commands`), no leftover
+  API-created duplicates; read-only role write still rejected.
 - **Infra repo**: magicbox commit `f8df6cf` adds Grafana datasource/provider/
   dashboard files, env wiring, shared `postgresql_default` network for Grafana,
   vault example and manual/PDF updates; `make check` green. MagicBox runtime
   DataSource is healthy and dashboards are provisioned.
+- **Logs visibility (M3-US-03)**: Loki via Grafana datasource proxy returns
+  recent container logs for both `device-manager` and `device-manager-worker`
+  (10 and 6 streams, >=100 entries in the last hour, `detected_level` and
+  `service_name` labels present), confirming Alloy collection from the deployed
+  stack.
+- **Credential rotation F-03 (2026-12-17)**: rotated the six test broker and
+  management users (`magicbox`, `dm-enroll`, `dm-test-device`, `dm-smoke`,
+  `dm-server`, `dm-worker`) to fresh random passwords. Secrets were stored only
+  in the encrypted Ansible vault (`inventory/group_vars/magicbox/vault.yml`),
+  Portainer stack environments (RabbitMQ default password; Device Manager
+  Queue/MQTT passwords) and 0600 local test env files; live RabbitMQ users were
+  updated preserving tags and ACLs. Verified old management password -> 401,
+  wrong MQTT password -> CONNACK 4 (`bad username or password`), all five new
+  MQTT identities connect over TLS, API `/health` 200 (`auth.enabled:true`,
+  worker alive), unauthenticated 401 / authenticated 200, both queues have 1
+  durable consumer, and a fresh fake device `credrot-002` enrolled then
+  `set_relay` reached `succeeded` with `issued_by: operator`. Test device
+  records removed; no secret values in docs or chat.
+- **Live state/cleanup**: `origin/main` = `fb5e02d`, deployed image
+  `magicbox.local:5000/device-manager:fb5e02d7b5a3`, Jenkins #22 SUCCESS,
+  migration `0003_m3_ops`, only fixture devices `fake-deploy-001` (active) and
+  `fake-m2-rep-001` (disabled) remain, no soak/test devices or temp state files;
+  live security headers/401 and oversized 64 KiB body -> 413
+  `payload_too_large` re-checked; docs commit contains no app-code changes
+  (concurrent Rep app-code edits were left uncommitted).
 
 ## Open items before v1 release
 
-- Refresh the host Grafana overview file via next `make deploy --tags stacks`
-  (root/Cruyff) after `f8df6cf` and confirm the two fleet panels return 200 live.
-- Suurbier security review: Basic auth, token enforcement/rotation, rate limit,
-  DLQ/retry endpoints, no secrets in dashboards/provisioning, Gate P residual
-  (per-device broker ACL/mTLS) acceptance or closure.
-- Jongbloed QA PASS/FAIL per M3 exit criteria; update implementation-plan
-  statuses per Krol.
+- Jongbloed M3 QA PASS/FAIL verdict against the deployed commit (record in
+  `.docs/m3-test-evidence.md`).
+- Cruyff M3 test-lab co-acceptance and final plan/evidence/release-note
+  alignment (see `.docs/analysis/m1-m3-closure-checklist.md`).
+- Security review is delivered in `.docs/analysis/m3-security-review.md`;
+  production hardening findings M3-SEC-01/02/04/05/06/07 and Gate P
+  broker-isolation/mTLS remain tracked for real devices/production.
 - Real devices/actuators/production remain NO-GO until Gate P and owner
   sign-off; M3 test-lab scope only until then.
