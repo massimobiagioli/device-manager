@@ -18,7 +18,7 @@ Executed with the deployed test broker (`magicbox.local:8883`, RabbitMQ 4.3.7 MQ
 - Deployed API and worker (same image, PostgreSQL, RabbitMQ/AMQP TLS, MQTT TLS) are live behind Kong: `https://magicbox.local/device-manager/health` reports `status: ok`, database and queue `ok`, worker `alive: true`; `/api/v1/devices` returns `200`.
 - Fake-device against the deployed stack: enrolled `fake-deploy-001`, received the reply, appeared online via the Kong API with active descriptor v1 and enroll+heartbeat messages; `fake-deploy-invalid-001` was rejected with `invalid_robotfile` (path `hardware`, exit 2) and created no device; the plaintext token was absent from API responses.
 - Alembic online migrations now use the raw SQLAlchemy URL directly, preserving URL-encoded credentials; covered by a percent-encoded URL migration test.
-- Push: remote `main` matches the pushed M1 commit line (including API+worker deploy stack, harness alignment, QA/security docs and M1 code); deployment/image verified via the live endpoint above.
+- Push/CI: remote `main` contains the M1 code, API+worker deploy stack, harness alignment and QA/security docs; Jenkins multibranch build succeeded (lint, 117 tests, image build/push, Portainer deploy, verify) and the deployed image is serving the live endpoints above.
 
 Remaining before M1 can be formally declared complete: Jongbloed final QA execution against the 35 cases and explicit acceptance of Gate P residual risks (real-device/production enrollment remains NO-GO in M1).
 

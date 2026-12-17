@@ -17,7 +17,7 @@ MagicBox RabbitMQ stack with the same configuration:
 | QoS 1 & persistence | PUBLISH QoS 1 acknowledged with PUBACK; `delivery_mode=2`; payload survived broker restart in the disposable spike; durable queue in production |
 | Topic routing | MQTT `dm/v1/test-device/up/heartbeat` delivered to `dm.ingest` with routing key `dm.v1.test-device.up.heartbeat`; live smoke passed with marker visible in queue |
 | F-01 narrowed binding | `dm.ingest` bound only to `dm.v1.enroll` and `dm.v1.*.up.#`; old `dm.v1.#` removed. A `dm-server` reply on `dm/v1/enroll/test-device/reply` was acked and **did not** enter `dm.ingest`; an enrollment publish on `dm/v1/enroll` did enter it |
-| ACL | MQTT users have configure `^$`, general write/read only on `amq.topic`, plus topic permissions. `dm-test-device` publish on its UUID `up/` topic acked; publish on `dm/v1/enroll` and on a `down/` topic was refused (connection closed) |
+| ACL | MQTT users have general write/read on `amq.topic`, plus topic permissions; subscribers (`dm-enroll`, `dm-test-device`) also have configure/write/read on `^mqtt-subscription-.*$` (RabbitMQ refuses SUBSCRIBE/bind otherwise). `dm-test-device` publish on its UUID `up/` topic acked; publish on `dm/v1/enroll` and on a `down/` topic was refused (connection closed). SUBSCRIBE tested with paho: SUBACK granted QoS 1 and replies/downlinks delivered |
 | Worker AMQPS | `dm-worker` connected to `magicbox:5671` with CA/hostname verification; retry.1 message TTL-dead-lettered to `dm.ingest` with `delivery_mode=2` and was consumed; DLQ publish/consume passed |
 | Management read | `dm-smoke` (monitoring tag, read `dm.ingest`) reads queued messages through `https://magicbox.local/rabbitmq/api/...` |
 | Max packet | `mqtt.max_packet_size_authenticated = 131072` (128 KiB) for 64 KiB RobotFile + overhead; unauthenticated 16384 |
@@ -37,12 +37,13 @@ MagicBox RabbitMQ stack with the same configuration:
   (no `dm.v1.#`). MQTT topics use `/`; RabbitMQ routing keys use `.`:
   `dm/v1/...` -> `dm.v1...`.
 - **Test users and ACLs** (credentials in the Ansible vault, never here):
-  - `dm-enroll`: configure `^$`; general write/read `^amq\.topic$`; topic
-    write `^dm\.v1\.enroll$`, read `^dm\.v1\.enroll\..*\.reply$` (test-only
-    shared credential; Gate P requires per-device ACLs).
-  - `dm-test-device`: configure `^$`; general write/read `^amq\.topic$`;
-    topic write `^dm\.v1\..*\.up\..*$`, read `^dm\.v1\..*\.down\..*$`
-    (isolated test broker only).
+  - `dm-enroll`: configure/write/read `^mqtt-subscription-.*$` plus write/read
+    `^amq\.topic$`; topic write `^dm\.v1\.enroll$`, read
+    `^dm\.v1\.enroll\..*\.reply$` (test-only shared credential; Gate P requires
+    per-device ACLs).
+  - `dm-test-device`: configure/write/read `^mqtt-subscription-.*$` plus
+    write/read `^amq\.topic$`; topic write `^dm\.v1\..*\.up\..*$`, read
+    `^dm\.v1\..*\.down\..*$` (isolated test broker only).
   - `dm-server`: configure `^$`; general write/read `^amq\.topic$`; topic
     write `^(dm\.v1\.enroll\..*\.reply|dm\.v1\..*\.down\..*)$`, read `^$`.
   - `dm-smoke`: monitoring tag; configure/write `^$`; read `^dm\.ingest$`
