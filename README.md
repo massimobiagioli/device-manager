@@ -9,6 +9,7 @@ URL: `https://magicbox.local/device-manager`
 - [.docs/PRINCIPLES.md](.docs/PRINCIPLES.md) — engineering principles.
 - [.docs/STACK.md](.docs/STACK.md) — pinned stack and versions.
 - [.docs/analysis/functional-technical-analysis.md](.docs/analysis/functional-technical-analysis.md) — functional and technical analysis.
+- [implementation-plan.md](implementation-plan.md) — 3-milestone implementation plan (user stories and deliverables).
 - [.docs/adr/registry.md](.docs/adr/registry.md) — Architecture Decision Records.
 
 FastAPI template: Python 3.15, uv-managed `.venv`, `GET /health`, Docker image,
