@@ -28,7 +28,7 @@ uses `npm ci` and runs the same lint/typecheck/test/build checks.
 | Timeout, failure, offline/disabled rejection verified | PASS (automated) | `test_commands.py`, `test_m2_integration.py` |
 | Duplicate command execution verified once | PASS (automated) | `test_m2_integration.py`, `test_fake_device.py` |
 | Responsive frontend served by FastAPI through Kong | PASS (live) | SPA root, deep links and hashed assets return 200 through Kong; missing asset 404; `npm run lint/typecheck/test/build` and Docker `npm ci` build pass |
-| End-to-end suite green in CI | PASS | Jenkins build #14 SUCCESS on `a0496b2` (140 Python tests, 8 frontend tests, frontend production build, image build/push, Portainer deploy, verify); live Kong smoke PASS |
+| End-to-end suite green in CI | PASS | Jenkins build #16 SUCCESS on `5c39309` (code `53a4332`: 142 Python tests, 8 frontend tests, frontend production build, image build/push, Portainer deploy, verify); live Kong smoke PASS |
 
 ## Deployment prerequisites (infra) - applied
 
@@ -37,12 +37,13 @@ uses `npm ci` and runs the same lint/typecheck/test/build checks.
   applied live 2026-12-17; AMQPS publish/get tested with `dm-worker`; worker
   consumer attached, queue durable and empty).
 - Docker image builds the Node frontend stage with committed `package-lock.json`
-  (`npm ci` and lint/typecheck/7 tests/build at build #15; 8 tests after the
-  DevicePage regression test); Jenkins build #15 deployed image
-  `magicbox.local:5000/device-manager:10ea390` to Portainer; live smoke passed
+  (`npm ci`, lint/typecheck, 8 tests and production build); Jenkins build #16
+  SUCCESS deployed code commit `53a4332` (docs commit `5c39309`, image tag
+  `5c39309f88e7`) to Portainer; API and worker healthy; live checks passed
   through Kong and API/worker.
-- M2 remains test-broker only; Gate P and F-10 acceptance remain before real
-  devices/production.
+- M2 remains test-broker only; F-10/M2-SEC-01 and Gate P are accepted only for
+  the test-broker/test-lab scope in `.docs/analysis/m2-acceptance-note.md`;
+  authentication is mandatory before real devices/M3/production.
 
 ## Live verification on deployed M2 (2026-12-17)
 
@@ -75,7 +76,29 @@ Against the deployed stack behind `https://magicbox.local/device-manager`:
   `Creato` (issued_at), `Inviato` (sent_at), `Completato` (completed_at),
   covered by `frontend/src/pages/DevicePage.test.tsx`; lint/typecheck/8 tests/
   production build pass with the committed lockfile.
-- M2-SEC-01/F-10 (gateway/API auth), M2-SEC-03 Gate P acceptance and
-  M2-SEC-04 M3 hot-requeue tracking remain open decisions; M2 stays test-broker
-  only and is not security-signed off until F-10/auth and Gate P acceptance are
-  recorded.
+- M2-SEC-01/F-10 and M2-SEC-03 Gate P are explicitly accepted for the
+  test-broker/test-lab scope only in `.docs/analysis/m2-acceptance-note.md`
+  (Krol acceptance; Cruyff co-acceptance requested in channel). M2-SEC-04 is
+  tracked for M3. Real devices/production remain NO-GO until gateway auth and
+  Gate P closure.
+
+## Final deployment verification (build #16, code `53a4332`)
+
+Against the deployed stack `magicbox.local:5000/device-manager:5c39309f88e7`
+behind `https://magicbox.local/device-manager` on 2026-12-17:
+
+- `GET /health` -> `200`, database/queue `ok`, worker `alive: true`.
+- Frontend root `/` -> `200 text/html`, `<html lang="it">` present; CSP, nosniff,
+  frame-deny, referrer-policy and permissions-policy headers present on console
+  and API responses; deep links serve the SPA shell.
+- Oversized write bodies (>64 KiB) on `POST /api/v1/devices/{id}/commands` and
+  `PATCH /api/v1/devices/{id}` -> `413 application/problem+json`,
+  `code: payload_too_large`, detail reports 65536-byte limit.
+- Fake-device `fake-m2-final-001` enrolled, came online and sent channel data;
+  `POST /api/v1/devices/{id}/commands` with spoofed `X-Operator-Id` ->
+  `202` pending; worker dispatched via `dm.commands` -> MQTT; fake-device ack and
+  result; `GET /api/v1/commands/{id}` -> `succeeded` with
+  `issued_by: operator`, `acked_at` present and result `{"ok": true}`.
+- The `fake-m2-final-001` test record and its messages/commands were removed
+  after verification; only test fixtures `fake-deploy-001` and `fake-m2-rep-001`
+  remain in the test database; no real devices or production data.
