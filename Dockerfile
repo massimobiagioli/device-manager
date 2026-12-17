@@ -33,6 +33,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY tests ./tests
 COPY examples ./examples
 COPY deploy ./deploy
+COPY frontend ./frontend
+COPY Dockerfile ./Dockerfile
 ENV PATH="/app/.venv/bin:$PATH"
 
 # Runtime stage: same Python, built frontend static files, no uv or Node.

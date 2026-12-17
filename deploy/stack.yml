@@ -22,6 +22,7 @@ x-app-environment: &app-environment
   QUEUE_TLS_CA_PATH: "${QUEUE_TLS_CA_PATH:-/run/magicbox-ca.crt}"
   QUEUE_DECLARE_TOPOLOGY: "${QUEUE_DECLARE_TOPOLOGY:-false}"
   INGEST_BINDING_KEYS: "${INGEST_BINDING_KEYS:-dm.v1.enroll,dm.v1.*.up.#}"
+  COMMANDS_QUEUE: "${COMMANDS_QUEUE:-dm.commands}"
   MQTT_HOST: "${MQTT_HOST:-magicbox.local}"
   MQTT_PORT: "${MQTT_PORT:-8883}"
   MQTT_USERNAME: "${MQTT_USERNAME}"
