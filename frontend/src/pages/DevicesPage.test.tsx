@@ -27,7 +27,7 @@ describe('DevicesPage', () => {
         <DevicesPage />
       </MemoryRouter>,
     );
-    expect(await screen.findByText(/Nessun dispositivo/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Nessun dispositivo' })).toBeInTheDocument();
   });
 
   it('renders devices and filter controls, and sends filters to the API', async () => {
@@ -104,6 +104,6 @@ describe('DevicesPage', () => {
     );
     expect(await screen.findByText('Servizio non disponibile')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Riprova' }));
-    expect(await screen.findByText(/Nessun dispositivo/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Nessun dispositivo' })).toBeInTheDocument();
   });
 });
