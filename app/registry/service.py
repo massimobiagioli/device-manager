@@ -26,7 +26,7 @@ from app.persistence.models import (
     Message,
     RobotFileVersion,
 )
-from app.registry.tokens import generate_device_token, hash_device_token
+from app.registry.tokens import generate_device_token, hash_device_token, verify_device_token
 from app.state.service import touch_contact
 
 logger = get_logger(__name__)
@@ -135,6 +135,25 @@ def _find_message(session: Session, dedupe_key: str) -> Message | None:
 
 def _device_by_hardware_uid(session: Session, hardware_uid: str) -> Device | None:
     return session.scalar(select(Device).where(Device.hardware_uid == hardware_uid))
+
+
+def _unauthorized_token_error() -> dict[str, Any]:
+    return _error_detail("unauthorized", "Invalid or missing device token", "device_token")
+
+
+def authenticate_device(
+    session: Session,
+    envelope: Envelope,
+    settings: Settings,
+) -> dict[str, Any] | None:
+    """Verify the per-device bearer token when token enforcement is enabled."""
+    if not settings.require_device_token:
+        return None
+    if envelope.device_id is None or not envelope.device_token:
+        return _unauthorized_token_error()
+    if not verify_device_token(session, envelope.device_id, envelope.device_token):
+        return _unauthorized_token_error()
+    return None
 
 
 def _parse_descriptor(envelope: Envelope, settings: Settings) -> RobotFile:
@@ -480,6 +499,34 @@ def register_device(
             reply_topic=reply_topic,
         )
 
+    auth_error = authenticate_device(session, envelope, settings)
+    if auth_error is not None:
+        _record_rejected(
+            session,
+            device_id=device_id,
+            dedupe_key=dedupe_key,
+            envelope=envelope,
+            now=current,
+            error=auth_error,
+        )
+        session.commit()
+        logger.info(
+            "registration rejected: unauthorized device token",
+            extra={
+                "event": "registration_rejected",
+                "message_id": str(envelope.message_id),
+                "device_id": str(device_id),
+                "error_code": "unauthorized",
+            },
+        )
+        return RegistrationResult(
+            status="rejected",
+            outcome="rejected",
+            device_id=device_id,
+            error=auth_error,
+            reply_topic=reply_topic,
+        )
+
     state = session.get(DeviceState, device_id)
     if device.status == "disabled":
         error = _error_detail("device_disabled", "Device is disabled", "device_id")
@@ -703,6 +750,24 @@ def heartbeat(
             error=error,
         )
 
+    auth_error = authenticate_device(session, envelope, settings)
+    if auth_error is not None:
+        _record_rejected(
+            session,
+            device_id=device_id,
+            dedupe_key=dedupe_key,
+            envelope=envelope,
+            now=current,
+            error=auth_error,
+        )
+        session.commit()
+        return HeartbeatResult(
+            status="rejected",
+            outcome="rejected",
+            device_id=device_id,
+            error=auth_error,
+        )
+
     if device.status == "disabled":
         error = _error_detail("device_disabled", "Device is disabled", "device_id")
         _record_rejected(
@@ -732,3 +797,48 @@ def heartbeat(
     )
     session.commit()
     return HeartbeatResult(status="accepted", outcome="ok", device_id=device_id)
+
+
+@dataclass
+class TokenRotationResult:
+    device_id: uuid.UUID
+    device_token: str
+    rotated_at: datetime
+
+
+def rotate_device_token(
+    session: Session,
+    device_id: uuid.UUID,
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+) -> TokenRotationResult:
+    """Rotate a device bearer token; old token becomes invalid immediately."""
+    current = ensure_utc(now or utcnow())
+    assert current is not None
+    device = session.get(Device, device_id)
+    if device is None:
+        raise LookupError(f"Device {device_id} not found")
+    token = generate_device_token(settings.token_bytes)
+    credential = session.get(DeviceCredential, device_id)
+    if credential is None:
+        credential = DeviceCredential(
+            device_id=device_id,
+            token_hash=hash_device_token(token),
+            created_at=current,
+            rotated_at=current,
+        )
+        session.add(credential)
+    else:
+        credential.token_hash = hash_device_token(token)
+        credential.rotated_at = current
+    session.commit()
+    logger.info(
+        "device token rotated",
+        extra={
+            "event": "device_token_rotated",
+            "device_id": str(device_id),
+            "hardware_uid": device.hardware_uid,
+        },
+    )
+    return TokenRotationResult(device_id=device_id, device_token=token, rotated_at=current)

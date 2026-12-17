@@ -1,0 +1,13 @@
+apiVersion: 1
+
+providers:
+  - name: Device Manager
+    orgId: 1
+    folder: Device Manager
+    folderUid: dm-folder
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/device-manager

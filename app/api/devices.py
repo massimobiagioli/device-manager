@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,7 @@ from app.api.schemas import (
     DevicePatchRequest,
     MessageItem,
     MessageListResponse,
+    TokenRotateResponse,
 )
 from app.clock import Clock, ensure_utc
 from app.commands.service import CommandError, set_device_status
@@ -40,6 +41,7 @@ from app.persistence.models import (
     Message,
     RobotFileVersion,
 )
+from app.registry.service import rotate_device_token
 from app.state.service import compute_online, heartbeat_interval_for
 
 router = APIRouter(prefix="/api/v1", tags=["devices"])
@@ -409,4 +411,36 @@ def list_messages(
         total=total,
         limit=effective_limit,
         offset=effective_offset,
+    )
+
+
+@router.post(
+    "/devices/{device_id}/rotate-token",
+    response_model=TokenRotateResponse,
+    tags=["devices"],
+)
+def post_rotate_token(
+    device_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    clock: ClockDep,
+    response: Response,
+):
+    now = ensure_utc(clock())
+    assert now is not None
+    try:
+        result = rotate_device_token(session, device_id, settings, now=now)
+    except LookupError as exc:
+        raise ProblemException(
+            404,
+            "Device not found",
+            f"Device {device_id} was not found.",
+            "device_not_found",
+        ) from exc
+    response.headers["Cache-Control"] = "no-store"
+    return TokenRotateResponse(
+        device_id=result.device_id,
+        device_token=result.device_token,
+        rotated_at=result.rotated_at,
     )

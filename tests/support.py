@@ -348,12 +348,14 @@ def heartbeat_envelope(
     sent_at: datetime | None = None,
     firmware_version: str = "1.0.0",
     uptime_s: int = 10,
+    device_token: str | None = None,
 ) -> dict[str, Any]:
     return {
         "spec_version": "1",
         "message_id": message_id or str(uuid.uuid4()),
         "type": "heartbeat",
         "device_id": str(device_id),
+        **({"device_token": device_token} if device_token else {}),
         "sent_at": utc_iso(sent_at or datetime(2026, 12, 17, 12, 0, 0, tzinfo=UTC)),
         "payload": {"uptime_s": uptime_s, "firmware_version": firmware_version},
     }
@@ -366,6 +368,7 @@ def register_envelope(
     message_id: str | None = None,
     sent_at: datetime | None = None,
     name: str | None = None,
+    device_token: str | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {"robotfile": robotfile}
     if name is not None:
@@ -375,6 +378,7 @@ def register_envelope(
         "message_id": message_id or str(uuid.uuid4()),
         "type": "register",
         "device_id": str(device_id),
+        **({"device_token": device_token} if device_token else {}),
         "sent_at": utc_iso(sent_at or datetime(2026, 12, 17, 12, 0, 0, tzinfo=UTC)),
         "payload": payload,
     }

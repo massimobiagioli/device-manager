@@ -23,6 +23,7 @@ ENVELOPE_KEYS = {
     "channel",
     "sent_at",
     "payload",
+    "device_token",
 }
 MESSAGE_TYPES = {
     "enroll",
@@ -51,6 +52,7 @@ class Envelope:
     payload: dict[str, Any]
     topic: str
     raw_size: int
+    device_token: str | None = None
 
 
 def normalize_topic(topic: str) -> str:
@@ -320,6 +322,21 @@ def parse_envelope(
 
     sent_at = parse_rfc3339_timestamp(document["sent_at"], "sent_at")
 
+    device_token = document.get("device_token")
+    if expected_type == "enroll":
+        if device_token is not None:
+            raise EnvelopeError("`device_token` is not allowed for enroll", path="device_token")
+    elif device_token is not None:
+        if (
+            not isinstance(device_token, str)
+            or not (8 <= len(device_token) <= 512)
+            or any(not ch.isprintable() for ch in device_token)
+        ):
+            raise EnvelopeError(
+                "`device_token` must be a printable string of 8 to 512 characters",
+                path="device_token",
+            )
+
     payload = document["payload"]
     if not isinstance(payload, Mapping):
         raise EnvelopeError("`payload` must be a JSON object", path="payload")
@@ -336,6 +353,7 @@ def parse_envelope(
         payload=payload_dict,
         topic=normalized_topic,
         raw_size=len(body),
+        device_token=device_token,
     )
 
 

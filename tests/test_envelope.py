@@ -222,3 +222,30 @@ def test_reply_and_downlink_topics_are_not_accepted_as_uplink() -> None:
     ):
         with pytest.raises(EnvelopeError):
             parse_envelope(json.dumps(register).encode(), topic)
+
+
+def test_device_token_is_parsed_for_uplinks_and_rejected_for_enroll() -> None:
+    device_id = uuid.uuid4()
+    heartbeat = heartbeat_envelope(device_id, device_token="device-token-123")
+    envelope = parse_envelope(json.dumps(heartbeat).encode(), f"dm/v1/{device_id}/up/heartbeat")
+    assert envelope.device_token == "device-token-123"
+    assert "device_token" not in envelope.payload
+
+    no_token = heartbeat_envelope(device_id)
+    assert (
+        parse_envelope(
+            json.dumps(no_token).encode(), f"dm/v1/{device_id}/up/heartbeat"
+        ).device_token
+        is None
+    )
+
+    bad = heartbeat_envelope(device_id, device_token="short")
+    with pytest.raises(EnvelopeError) as exc_info:
+        parse_envelope(json.dumps(bad).encode(), f"dm/v1/{device_id}/up/heartbeat")
+    assert exc_info.value.path == "device_token"
+
+    enroll = enroll_envelope("esp32-a1b2c3d4e5f6", ROBOTFILE)
+    enroll["device_token"] = "not-allowed-here"
+    with pytest.raises(EnvelopeError) as exc_info:
+        parse_envelope(json.dumps(enroll).encode(), "dm/v1/enroll")
+    assert exc_info.value.path == "device_token"

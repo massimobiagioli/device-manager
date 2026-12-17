@@ -20,6 +20,7 @@ from app.fake_device.client import (
     run_offline_scenario,
 )
 from app.fake_device.guard import BrokerGuardError, check_broker_target
+from app.fake_device.soak import run_soak_clients
 from app.fake_device.transport import PahoDeviceTransport
 
 BROKEN_ROBOTFILE = """robotfile: "1"
@@ -159,6 +160,17 @@ def build_parser() -> argparse.ArgumentParser:
         scenario.add_argument("--seed", type=int, default=0)
         scenario.add_argument("--command-delay", type=float, default=0.0)
         scenario.add_argument("--force-enroll", action="store_true")
+
+    soak = subparsers.add_parser(
+        "soak", help="Enroll multiple fake devices and run a deterministic soak"
+    )
+    _common_options(soak)
+    soak.add_argument("--device-count", type=int, default=5)
+    soak.add_argument("--interval", type=float, default=1.0)
+    soak.add_argument("--duration", type=float, default=10.0)
+    soak.add_argument("--seed", type=int, default=0)
+    soak.add_argument("--state-dir", default=None)
+    soak.add_argument("--force-enroll", action="store_true")
 
     manual_send = subparsers.add_parser(
         "send", help="Publish a manual channel payload (send <channel> <json>)"
@@ -410,6 +422,46 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 print(json.dumps(result, sort_keys=True))
                 return 0
+
+            if args.scenario == "soak":
+                count = max(1, int(args.device_count))
+                state_dir = Path(args.state_dir) if args.state_dir else Path(args.state_file).parent
+                state_dir.mkdir(parents=True, exist_ok=True)
+                clients: list[FakeDeviceClient] = []
+                transports: list[PahoDeviceTransport] = []
+                try:
+                    for index in range(count):
+                        uid = f"{(args.hardware_uid or 'fake-soak')[:48]}-{index:03d}"
+                        dev_state = state_dir / f"soak-{index:03d}.json"
+                        dev_client = FakeDeviceClient(
+                            transport=None,  # type: ignore[arg-type]
+                            robotfile=robotfile,
+                            hardware_uid=uid,
+                            state_file=dev_state,
+                            name=args.name,
+                            timeout_s=args.timeout,
+                        )
+                        dev_args = argparse.Namespace(**vars(args))
+                        dev_args.hardware_uid = uid
+                        dev_args.state_file = str(dev_state)
+                        dev_transport = _build_transport(args, dev_client.hardware_uid)
+                        dev_client.transport = dev_transport
+                        transports.append(dev_transport)
+                        enroll_code = _ensure_enrolled(dev_client, dev_args)
+                        if enroll_code is not None:
+                            return enroll_code
+                        clients.append(dev_client)
+                    summary = run_soak_clients(
+                        clients,
+                        interval_s=args.interval,
+                        duration_s=args.duration,
+                        seed=args.seed,
+                    )
+                    print(json.dumps({"status": "ok", **summary.as_dict()}, sort_keys=True))
+                    return 0
+                finally:
+                    for transport_item in transports:
+                        transport_item.close()
 
             if args.scenario == "lossy":
                 if not client.device_id:

@@ -105,6 +105,7 @@ class Message(Base):
     __table_args__ = (
         UniqueConstraint("device_id", "message_id", name="uq_messages_device_message"),
         Index("ix_messages_device_received", "device_id", "received_at"),
+        Index("ix_messages_received_at", "received_at"),
     )
 
     id: Mapped[int] = mapped_column(
@@ -148,6 +149,7 @@ class FleetSampleMinute(Base):
     offline: Mapped[int] = mapped_column(Integer, nullable=False)
     disabled: Mapped[int] = mapped_column(Integer, nullable=False)
     dlq_depth: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rejected_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 class FleetRollupHourly(Base):
@@ -164,6 +166,8 @@ class Command(Base):
     __table_args__ = (
         Index("ix_commands_device_issued", "device_id", "issued_at"),
         Index("ix_commands_status_expires", "status", "expires_at"),
+        Index("ix_commands_issued_at", "issued_at"),
+        Index("ix_commands_retry_of", "retry_of_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -187,8 +191,12 @@ class Command(Base):
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    dispatch_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     late_result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     late_result_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    retry_of_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("commands.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class WorkerHeartbeat(Base):

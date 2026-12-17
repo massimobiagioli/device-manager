@@ -73,5 +73,6 @@ def health_payload(
             "queue": {"status": "ok" if queue_ok else "error", "detail": queue_detail},
         },
         "worker": worker,
+        "auth": {"enabled": settings.api_auth_enabled},
     }
     return (200 if healthy else 503), payload

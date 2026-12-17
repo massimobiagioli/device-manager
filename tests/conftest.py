@@ -31,6 +31,10 @@ def settings(tmp_path) -> Settings:
         worker_stale_after_s=30.0,
         queue_health_timeout_s=0.1,
         frontend_dist_dir=str(tmp_path / "no-frontend-dist"),
+        require_device_token=False,
+        ingest_rate_limit_per_second=1000.0,
+        ingest_rate_limit_burst=1000,
+        command_dispatch_backoff_s=0.0,
     )
 
 

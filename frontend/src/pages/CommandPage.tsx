@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ApiError, getCommand } from '../api';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ApiError, getCommand, retryCommand } from '../api';
 import { CommandStatusBadge } from '../components/Badges';
 import { formatDate, payloadPreview, statusLabel } from '../lib/format';
 import type { CommandDetail } from '../types';
@@ -43,6 +43,8 @@ export function CommandPage() {
   const [command, setCommand] = useState<CommandDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     try {
@@ -93,6 +95,27 @@ export function CommandPage() {
   }
 
   const terminal = ['succeeded', 'failed', 'timeout'].includes(command.status);
+  const retryable = command.status === 'failed' || command.status === 'timeout';
+
+  const handleRetry = async () => {
+    if (
+      !window.confirm(
+        `Creare un nuovo comando ${command.name} per questo dispositivo? Verrà generato un nuovo command_id.`,
+      )
+    ) {
+      return;
+    }
+    setRetrying(true);
+    setError(null);
+    try {
+      const accepted = await retryCommand(command.id);
+      navigate(`/commands/${accepted.command_id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Impossibile creare il nuovo comando.');
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   return (
     <section aria-labelledby="command-heading" className="stack">
@@ -170,6 +193,14 @@ export function CommandPage() {
             <dt>Descriptor usato</dt>
             <dd>{command.descriptor_id || '—'}</dd>
           </div>
+          {command.retry_of_id && (
+            <div>
+              <dt>Ripetizione di</dt>
+              <dd>
+                <Link to={`/commands/${command.retry_of_id}`}>{command.retry_of_id}</Link>
+              </dd>
+            </div>
+          )}
         </dl>
         <h3>Parametri</h3>
         <pre className="code-block">{payloadPreview(command.params)}</pre>
@@ -202,12 +233,19 @@ export function CommandPage() {
             I comandi non vengono ritentati automaticamente. Puoi inviare nuovamente un comando
             dal dispositivo: verrà creato un nuovo command_id.
           </p>
-          <Link
-            className="button-link"
-            to={`/devices/${command.device_id}?command=${encodeURIComponent(command.name)}`}
-          >
-            Invia nuovo comando
-          </Link>
+          <div className="button-row">
+            {retryable && (
+              <button type="button" onClick={() => void handleRetry()} disabled={retrying}>
+                {retrying ? 'Creazione...' : 'Riprova comando'}
+              </button>
+            )}
+            <Link
+              className="button-link"
+              to={`/devices/${command.device_id}?command=${encodeURIComponent(command.name)}`}
+            >
+              Invia nuovo comando
+            </Link>
+          </div>
         </section>
       )}
     </section>

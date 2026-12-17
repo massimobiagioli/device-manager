@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiUrl, createCommand, getCommand, listDevices } from './api';
+import { ApiError, apiUrl, createCommand, getCommand, listDevices, retryCommand } from './api';
 
 describe('api client', () => {
   afterEach(() => {
@@ -65,5 +65,25 @@ describe('api client', () => {
   it('surfaces network errors with a readable problem', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
     await expect(getCommand('abc')).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('calls the explicit command retry endpoint with POST', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          command_id: '44444444-4444-4444-8444-444444444444',
+          status: 'pending',
+          expires_at: '2026-12-17T12:00:10Z',
+        }),
+        { status: 202, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await retryCommand('33333333-3333-4333-8333-333333333333');
+    expect(result.command_id).toBe('44444444-4444-4444-8444-444444444444');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/commands/33333333-3333-4333-8333-333333333333/retry',
+      expect.objectContaining({ method: 'POST' }),
+    );
   });
 });

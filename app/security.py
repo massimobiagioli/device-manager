@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hmac
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
@@ -20,6 +24,21 @@ _CSP = (
     "form-action 'self'; frame-ancestors 'none'"
 )
 _DOC_PATHS = {"/docs", "/redoc", "/openapi.json"}
+_PUBLIC_HEALTH_PATHS = {"/health", "/health/live", "/health/ready"}
+
+
+def _basic_credentials(header: str) -> tuple[str, str] | None:
+    """Decode an HTTP Basic credentials header without logging its value."""
+    if not header.lower().startswith("basic "):
+        return None
+    try:
+        decoded = base64.b64decode(header[6:].strip(), validate=True).decode("utf-8")
+    except binascii.Error, UnicodeDecodeError, ValueError:
+        return None
+    username, separator, password = decoded.partition(":")
+    if not separator:
+        return None
+    return username, password
 
 
 def _apply_headers(response: JSONResponse, path: str) -> None:
@@ -34,6 +53,27 @@ def install_security_middleware(app: FastAPI, settings: Settings) -> None:
 
     @app.middleware("http")
     async def security_middleware(request: Request, call_next):
+        if settings.api_auth_enabled and request.url.path not in _PUBLIC_HEALTH_PATHS:
+            credentials = _basic_credentials(request.headers.get("authorization", ""))
+            expected_user = settings.api_auth_username
+            expected_password = settings.api_auth_password.get_secret_value()
+            valid = (
+                credentials is not None
+                and hmac.compare_digest(credentials[0], expected_user)
+                and hmac.compare_digest(credentials[1], expected_password)
+            )
+            if not valid:
+                response = problem_response(
+                    status_code=401,
+                    title="Authentication required",
+                    detail="Valid operator credentials are required.",
+                    code="unauthorized",
+                    headers={"WWW-Authenticate": 'Basic realm="Device Manager"'},
+                )
+                _apply_headers(response, request.url.path)
+                return response
+            request.state.authenticated_operator = credentials[0]
+
         if request.method in {"POST", "PUT", "PATCH"}:
             raw_length = request.headers.get("content-length")
             if raw_length is not None:

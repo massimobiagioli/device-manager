@@ -214,6 +214,7 @@ class FakeDeviceClient:
             "message_id": str(uuid.uuid4()),
             "type": "heartbeat",
             "device_id": self.state.device_id,
+            **self._token_field(),
             "sent_at": self._now_iso(),
             "payload": {
                 "uptime_s": max(0, int(uptime_s)),
@@ -234,6 +235,7 @@ class FakeDeviceClient:
             "message_id": str(uuid.uuid4()),
             "type": "register",
             "device_id": self.state.device_id,
+            **self._token_field(),
             "sent_at": self._now_iso(),
             "payload": {
                 **({"name": self.name} if self.name else {}),
@@ -255,6 +257,16 @@ class FakeDeviceClient:
             raise RuntimeError("Device is not enrolled: no device_id in state file")
         return self.state.device_id
 
+    def _token_field(self) -> dict[str, Any]:
+        if self.state.device_token:
+            return {"device_token": self.state.device_token}
+        return {}
+
+    def rotate_token(self, new_token: str) -> None:
+        """Update the local test state after an operator rotates the token."""
+        self.state.device_token = new_token
+        self.state.save(self.state_file)
+
     def send_channel_data(
         self,
         channel: str,
@@ -273,6 +285,7 @@ class FakeDeviceClient:
             "type": "channel_data",
             "device_id": device_id,
             "channel": channel,
+            **self._token_field(),
             "sent_at": self._now_iso(),
             "payload": payload,
         }
@@ -400,6 +413,7 @@ class FakeDeviceClient:
             "message_id": str(uuid.uuid4()),
             "type": "command_ack",
             "device_id": device_id,
+            **self._token_field(),
             "sent_at": self._now_iso(),
             "payload": payload,
         }
@@ -425,6 +439,7 @@ class FakeDeviceClient:
             "message_id": str(uuid.uuid4()),
             "type": "command_result",
             "device_id": device_id,
+            **self._token_field(),
             "sent_at": self._now_iso(),
             "payload": payload,
         }

@@ -36,6 +36,18 @@ class Settings(BaseSettings):
     max_robotfile_bytes: int = 64 * 1024
     max_request_body_bytes: int = 64 * 1024
 
+    # API authentication (HTTP Basic). Empty password keeps local/dev tests open;
+    # production deploys must set API_AUTH_PASSWORD from the vault.
+    api_auth_username: str = "operator"
+    api_auth_password: SecretStr = SecretStr("")
+
+    # Per-device ingest rate limit (token bucket).
+    ingest_rate_limit_per_second: float = 10.0
+    ingest_rate_limit_burst: int = 20
+
+    # Device token verification on every non-enroll uplink.
+    require_device_token: bool = True
+
     # Header set/overwritten by the authenticated gateway after Kong auth (for
     # example X-Consumer-Username). Empty by default so client headers are never
     # trusted and issued_by falls back to "operator".
@@ -43,6 +55,21 @@ class Settings(BaseSettings):
 
     # Built React frontend (copied into the runtime image by the Dockerfile)
     frontend_dist_dir: str = "frontend/dist"
+
+    # Statistics rollups, fleet samples and retention defaults.
+    rollup_interval_s: float = 300.0
+    rollup_lookback_hours: int = 2
+    fleet_sample_interval_s: float = 60.0
+    retention_interval_s: float = 3600.0
+    raw_message_retention_days: int = 30
+    rollup_retention_days: int = 730
+    fleet_sample_retention_days: int = 14
+    command_retention_days: int = 180
+
+    # Command dispatch bounded retries (no infinite hot requeue).
+    command_dispatch_max_attempts: int = 3
+    command_dispatch_backoff_s: float = 0.5
+    dlq_requeue_max_messages: int = 100
 
     # Device state
     online_threshold_multiplier: float = 2.0
@@ -89,6 +116,10 @@ class Settings(BaseSettings):
 
     # Token / credential hashing
     token_bytes: int = 32
+
+    @property
+    def api_auth_enabled(self) -> bool:
+        return bool(self.api_auth_password.get_secret_value())
 
     @property
     def database_dsn(self) -> str:

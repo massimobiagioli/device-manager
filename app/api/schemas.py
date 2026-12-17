@@ -110,8 +110,10 @@ class CommandDetail(BaseModel):
     result: dict[str, Any] | None
     error: str | None
     attempts: int
+    dispatch_attempts: int = 0
     late_result: dict[str, Any] | None = None
     late_result_at: datetime | None = None
+    retry_of_id: uuid.UUID | None = None
 
 
 class CommandAccepted(BaseModel):
@@ -138,3 +140,9 @@ class DevicePatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: str
+
+
+class TokenRotateResponse(BaseModel):
+    device_id: uuid.UUID
+    device_token: str
+    rotated_at: datetime

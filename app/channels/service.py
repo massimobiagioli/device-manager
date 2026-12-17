@@ -19,6 +19,7 @@ from app.descriptor import RobotFileError, parse_robotfile
 from app.logging import get_logger
 from app.messaging.envelope import Envelope
 from app.persistence.models import Device, DeviceState, Message, RobotFileVersion
+from app.registry.service import authenticate_device
 from app.state.service import touch_contact
 
 logger = get_logger(__name__)
@@ -140,6 +141,26 @@ def ingest_channel_data(
             device_id=device_id,
             channel=channel_name,
             error=_error_detail("unauthorized", "Unknown device", "device_id"),
+        )
+
+    auth_error = authenticate_device(session, envelope, settings)
+    if auth_error is not None:
+        _record_message(
+            session,
+            device_id=device_id,
+            dedupe_key=dedupe_key,
+            envelope=envelope,
+            now=current,
+            outcome="rejected",
+            error=auth_error,
+        )
+        session.commit()
+        return ChannelIngestResult(
+            status="rejected",
+            outcome="rejected",
+            device_id=device_id,
+            channel=channel_name,
+            error=auth_error,
         )
 
     if device.status == "disabled":

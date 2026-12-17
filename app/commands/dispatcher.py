@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -144,6 +145,25 @@ class CommandDispatcher:
         self.publisher = publisher
         self.clock = clock
 
+    def _record_dispatch_failure(self, command_id: uuid.UUID, error: str) -> tuple[int, bool]:
+        """Persist dispatch attempts and transition to failed after the bound."""
+        try:
+            with self.session_factory() as session:
+                command = session.get(Command, command_id)
+                if command is None:
+                    return 0, True
+                command.dispatch_attempts = max(0, int(command.dispatch_attempts or 0)) + 1
+                attempt = command.dispatch_attempts
+                failed = attempt >= self.settings.command_dispatch_max_attempts
+                if failed and command.status not in ("succeeded", "failed", "timeout"):
+                    command.status = "failed"
+                    command.completed_at = ensure_utc(self.clock())
+                    command.error = "Command dispatch failed after retries"
+                session.commit()
+                return attempt, failed
+        except Exception:
+            return 0, True
+
     def process_delivery(self, delivery: Delivery, ops: CommandQueueOps) -> None:
         try:
             document = json.loads(delivery.body.decode("utf-8"))
@@ -178,14 +198,31 @@ class CommandDispatcher:
                     now=self.clock(),
                 )
         except Exception as exc:
+            safe_error = sanitize_text(f"{type(exc).__name__}: {exc}")[:300]
+            attempt, failed = self._record_dispatch_failure(command_id, safe_error)
+            if failed:
+                logger.error(
+                    "command dispatch failed permanently",
+                    extra={
+                        "event": "command_dispatch_failed",
+                        "command_id": str(command_id),
+                        "attempts": attempt,
+                        "error": safe_error,
+                    },
+                )
+                ops.ack(delivery.delivery_tag)
+                return
             logger.warning(
                 "command dispatch failed; requeueing",
                 extra={
                     "event": "command_dispatch_retry",
                     "command_id": str(command_id),
-                    "error": sanitize_text(f"{type(exc).__name__}: {exc}")[:300],
+                    "attempts": attempt,
+                    "error": safe_error,
                 },
             )
+            if self.settings.command_dispatch_backoff_s > 0:
+                time.sleep(self.settings.command_dispatch_backoff_s)
             ops.nack(delivery.delivery_tag, requeue=True)
             return
         ops.ack(delivery.delivery_tag)

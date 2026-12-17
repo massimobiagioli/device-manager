@@ -227,6 +227,16 @@ class RabbitMQTransport:
         self._publish(self.settings.ingest_dlq, body, headers)
 
     @staticmethod
+    def queue_depth(settings: Settings, queue_name: str) -> int:
+        transport = RabbitMQTransport(settings)
+        try:
+            transport.connect(timeout=settings.queue_health_timeout_s)
+            declared = transport.channel.queue_declare(queue=queue_name, passive=True)
+            return int(declared.method.message_count or 0)
+        finally:
+            transport.close()
+
+    @staticmethod
     def check_health(settings: Settings) -> tuple[bool, str]:
         transport = RabbitMQTransport(settings)
         try:

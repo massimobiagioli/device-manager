@@ -18,6 +18,7 @@ from app.descriptor import RobotFileError, parse_robotfile
 from app.logging import get_logger
 from app.messaging.envelope import Envelope
 from app.persistence.models import Command, Device, DeviceState, Message, RobotFileVersion
+from app.registry.service import authenticate_device
 from app.state.service import (
     compute_online,
     heartbeat_interval_for,
@@ -166,6 +167,7 @@ def create_command(
     issued_by: str | None,
     settings: Settings,
     now: datetime | None = None,
+    retry_of_id: uuid.UUID | None = None,
 ) -> Command:
     """Validate and persist a pending command against the active descriptor."""
     current = ensure_utc(now or utcnow())
@@ -250,6 +252,7 @@ def create_command(
         issued_at=current,
         expires_at=current + timedelta(seconds=command_def.timeout_s),
         attempts=0,
+        retry_of_id=retry_of_id,
     )
     session.add(command)
     session.commit()
@@ -293,6 +296,7 @@ def _parse_uuid_field(payload: dict[str, Any], path: str = "payload.command_id")
 def _precheck_command_event(
     session: Session,
     envelope: Envelope,
+    settings: Settings,
     *,
     now: datetime,
 ) -> tuple[
@@ -334,6 +338,30 @@ def _precheck_command_event(
             None,
             dedupe_key,
         )
+    auth_error = authenticate_device(session, envelope, settings)
+    if auth_error is not None:
+        _record_event_message(
+            session,
+            device_id=device_id,
+            dedupe_key=dedupe_key,
+            envelope=envelope,
+            now=now,
+            outcome="rejected",
+            error=auth_error,
+        )
+        session.commit()
+        return (
+            CommandEventResult(
+                status="rejected",
+                outcome="rejected",
+                device_id=device_id,
+                error=auth_error,
+            ),
+            None,
+            None,
+            dedupe_key,
+        )
+
     if device.status == "disabled":
         error = _error_detail("device_disabled", "Device is disabled", "device_id")
         _record_event_message(
@@ -379,7 +407,7 @@ def apply_command_ack(
 ) -> CommandEventResult:
     current = ensure_utc(now or utcnow())
     assert current is not None
-    early, device, _, dedupe_key = _precheck_command_event(session, envelope, now=current)
+    early, device, _, dedupe_key = _precheck_command_event(session, envelope, settings, now=current)
     if early is not None:
         return early
     assert device is not None
@@ -527,7 +555,7 @@ def apply_command_result(
 ) -> CommandEventResult:
     current = ensure_utc(now or utcnow())
     assert current is not None
-    early, device, _, dedupe_key = _precheck_command_event(session, envelope, now=current)
+    early, device, _, dedupe_key = _precheck_command_event(session, envelope, settings, now=current)
     if early is not None:
         return early
     assert device is not None
@@ -757,3 +785,50 @@ def set_device_status(
         },
     )
     return device
+
+
+def retry_command(
+    session: Session,
+    command_id: uuid.UUID,
+    *,
+    issued_by: str | None,
+    settings: Settings,
+    now: datetime | None = None,
+) -> Command:
+    """Create a new command from a failed/timed-out command (explicit retry)."""
+    original = session.get(Command, command_id)
+    if original is None:
+        raise CommandError(
+            404,
+            "Command not found",
+            f"Command {command_id} was not found.",
+            "command_not_found",
+        )
+    if original.status not in ("failed", "timeout"):
+        raise CommandError(
+            409,
+            "Command not retryable",
+            "Only failed or timed-out commands can be retried explicitly.",
+            "command_not_retryable",
+        )
+    new_command = create_command(
+        session,
+        original.device_id,
+        name=original.name,
+        params=dict(original.params or {}),
+        issued_by=issued_by,
+        settings=settings,
+        now=now,
+        retry_of_id=original.id,
+    )
+    logger.info(
+        "command retry created",
+        extra={
+            "event": "command_retry_created",
+            "command_id": str(new_command.id),
+            "retry_of_id": str(original.id),
+            "device_id": str(original.device_id),
+            "command_name": new_command.name,
+        },
+    )
+    return new_command

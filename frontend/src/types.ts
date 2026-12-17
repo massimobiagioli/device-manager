@@ -132,6 +132,8 @@ export interface CommandDetail {
   attempts: number;
   late_result: Record<string, unknown> | null;
   late_result_at: string | null;
+  retry_of_id?: string | null;
+  dispatch_attempts?: number;
 }
 
 export interface CommandAccepted {

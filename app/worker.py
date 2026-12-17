@@ -17,6 +17,12 @@ from app.messaging.rabbitmq import RabbitMQTransport
 from app.messaging.worker import IngestWorker
 from app.persistence.session import create_db_engine, create_session_factory
 from app.state.service import offline_sweep, update_worker_heartbeat
+from app.stats.service import (
+    prune_retention,
+    recompute_fleet_rollups,
+    recompute_message_rollups,
+    record_fleet_sample,
+)
 
 logger = get_logger(__name__)
 
@@ -78,6 +84,9 @@ def run_worker(
     last_heartbeat = 0.0
     last_sweep = 0.0
     last_command_sweep = 0.0
+    last_rollup = 0.0
+    last_fleet_sample = 0.0
+    last_retention = 0.0
     logger.info("worker starting", extra={"event": "worker_start", "worker_id": settings.worker_id})
     try:
         while not stop.is_set():
@@ -114,6 +123,42 @@ def run_worker(
                                 session.rollback()
                                 raise
                         last_command_sweep = now_mono
+                    if now_mono - last_rollup >= settings.rollup_interval_s:
+                        with session_factory() as session:
+                            try:
+                                now = utcnow()
+                                recompute_message_rollups(session, settings, now=now)
+                                recompute_fleet_rollups(session, settings, now=now)
+                            except Exception:
+                                session.rollback()
+                                raise
+                        last_rollup = now_mono
+                    if now_mono - last_fleet_sample >= settings.fleet_sample_interval_s:
+                        dlq_depth = 0
+                        try:
+                            dlq_depth = RabbitMQTransport.queue_depth(settings, settings.ingest_dlq)
+                        except Exception:
+                            dlq_depth = 0
+                        with session_factory() as session:
+                            try:
+                                record_fleet_sample(
+                                    session,
+                                    settings,
+                                    now=utcnow(),
+                                    dlq_depth=dlq_depth,
+                                )
+                            except Exception:
+                                session.rollback()
+                                raise
+                        last_fleet_sample = now_mono
+                    if now_mono - last_retention >= settings.retention_interval_s:
+                        with session_factory() as session:
+                            try:
+                                prune_retention(session, settings, now=utcnow())
+                            except Exception:
+                                session.rollback()
+                                raise
+                        last_retention = now_mono
             except Exception as exc:
                 if stop.is_set():
                     break

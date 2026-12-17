@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.api.devices import (
     ClockDep,
@@ -23,7 +24,8 @@ from app.api.schemas import (
     CommandListResponse,
 )
 from app.clock import ensure_utc
-from app.commands.service import CommandError, create_command, sanitize_issued_by
+from app.commands.service import CommandError, create_command, retry_command, sanitize_issued_by
+from app.config import Settings
 from app.logging import get_logger, sanitize_text
 from app.persistence.models import Command
 
@@ -32,48 +34,27 @@ router = APIRouter(prefix="/api/v1", tags=["commands"])
 COMMAND_STATUSES = {"pending", "sent", "acked", "succeeded", "failed", "timeout"}
 
 
-@router.post(
-    "/devices/{device_id}/commands",
-    response_model=CommandAccepted,
-    status_code=202,
-)
-def post_command(
-    device_id: uuid.UUID,
-    body: CommandCreateRequest,
-    request: Request,
-    session: SessionDep,
-    settings: SettingsDep,
-    clock: ClockDep,
-) -> CommandAccepted:
-    now = ensure_utc(clock())
-    assert now is not None
+def _issued_by_for_request(request: Request, settings: Settings) -> str:
+    authenticated = getattr(request.state, "authenticated_operator", None)
+    if settings.api_auth_enabled and authenticated:
+        return sanitize_issued_by(str(authenticated))
     trusted_header = settings.authenticated_operator_header.strip()
     raw_principal = request.headers.get(trusted_header) if trusted_header else None
-    issued_by = sanitize_issued_by(raw_principal)
-    try:
-        command = create_command(
-            session,
-            device_id,
-            name=body.name,
-            params=body.params,
-            issued_by=issued_by,
-            settings=settings,
-            now=now,
-        )
-    except CommandError as exc:
-        raise ProblemException(
-            exc.status_code,
-            exc.title,
-            exc.detail,
-            exc.code,
-            extensions={"errors": exc.errors} if exc.errors else None,
-        ) from exc
+    return sanitize_issued_by(raw_principal)
+
+
+def _enqueue_or_fail(
+    request: Request,
+    session: Session,
+    command,
+    settings: Settings,
+    now,
+) -> CommandAccepted:
     publisher = getattr(request.app.state, "command_publisher", None)
+    publisher_error: Exception | None = None
     if publisher is None:
-        publisher_error: Exception | None = RuntimeError("command publisher is not configured")
+        publisher_error = RuntimeError("command publisher is not configured")
     else:
-        publisher_error = None
-    if publisher_error is None and publisher is not None:
         try:
             publisher.publish_command(command.id)
         except Exception as exc:
@@ -84,7 +65,7 @@ def post_command(
             extra={
                 "event": "command_publish_failed",
                 "command_id": str(command.id),
-                "device_id": str(device_id),
+                "device_id": str(command.device_id),
                 "error": sanitize_text(f"{type(publisher_error).__name__}: {publisher_error}")[
                     :300
                 ],
@@ -105,6 +86,77 @@ def post_command(
         status=command.status,
         expires_at=command.expires_at,
     )
+
+
+@router.post(
+    "/devices/{device_id}/commands",
+    response_model=CommandAccepted,
+    status_code=202,
+)
+def post_command(
+    device_id: uuid.UUID,
+    body: CommandCreateRequest,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    clock: ClockDep,
+) -> CommandAccepted:
+    now = ensure_utc(clock())
+    assert now is not None
+    issued_by = _issued_by_for_request(request, settings)
+    try:
+        command = create_command(
+            session,
+            device_id,
+            name=body.name,
+            params=body.params,
+            issued_by=issued_by,
+            settings=settings,
+            now=now,
+        )
+    except CommandError as exc:
+        raise ProblemException(
+            exc.status_code,
+            exc.title,
+            exc.detail,
+            exc.code,
+            extensions={"errors": exc.errors} if exc.errors else None,
+        ) from exc
+    return _enqueue_or_fail(request, session, command, settings, now)
+
+
+@router.post(
+    "/commands/{command_id}/retry",
+    response_model=CommandAccepted,
+    status_code=202,
+)
+def post_command_retry(
+    command_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    clock: ClockDep,
+) -> CommandAccepted:
+    now = ensure_utc(clock())
+    assert now is not None
+    issued_by = _issued_by_for_request(request, settings)
+    try:
+        command = retry_command(
+            session,
+            command_id,
+            issued_by=issued_by,
+            settings=settings,
+            now=now,
+        )
+    except CommandError as exc:
+        raise ProblemException(
+            exc.status_code,
+            exc.title,
+            exc.detail,
+            exc.code,
+            extensions={"errors": exc.errors} if exc.errors else None,
+        ) from exc
+    return _enqueue_or_fail(request, session, command, settings, now)
 
 
 @router.get("/devices/{device_id}/commands", response_model=CommandListResponse)

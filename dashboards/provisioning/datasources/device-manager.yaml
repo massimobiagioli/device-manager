@@ -1,0 +1,17 @@
+apiVersion: 1
+
+# Credentials come only from Grafana environment/vault (never commit secrets).
+datasources:
+  - name: Device Manager PostgreSQL
+    uid: device-manager-postgres
+    type: postgres
+    access: proxy
+    url: ${DM_DB_HOST}:${DM_DB_PORT}
+    database: ${DM_DB_NAME}
+    user: ${DM_DB_READER_USER}
+    secureJsonData:
+      password: ${DM_DB_READER_PASSWORD}
+    jsonData:
+      sslmode: disable
+      postgresVersion: 1800
+    editable: false

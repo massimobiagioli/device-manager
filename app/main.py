@@ -10,11 +10,13 @@ from fastapi.responses import JSONResponse
 from app.api.commands import router as commands_router
 from app.api.devices import router as devices_router
 from app.api.errors import install_error_handlers
+from app.api.ops import router as ops_router
 from app.clock import Clock, utcnow
 from app.config import Settings, get_settings
 from app.frontend import mount_frontend
 from app.health import QueueHealthCheck, health_payload
 from app.logging import configure_logging
+from app.messaging.dlq import RabbitDLQStore
 from app.messaging.rabbitmq import RabbitCommandPublisher, RabbitMQTransport
 from app.persistence.migrations import run_migrations
 from app.persistence.session import create_db_engine, create_session_factory
@@ -28,6 +30,7 @@ def create_app(
     session_factory=None,
     queue_health_check: QueueHealthCheck | None = None,
     command_publisher=None,
+    dlq_store=None,
     clock: Clock = utcnow,
     run_startup_migrations: bool | None = None,
 ) -> FastAPI:
@@ -45,6 +48,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         configure_logging(settings.log_level)
+        if settings.environment.lower() == "production" and not settings.api_auth_enabled:
+            raise RuntimeError("API_AUTH_PASSWORD is required when ENVIRONMENT=production")
         should_migrate = (
             settings.run_migrations_on_startup
             if run_startup_migrations is None
@@ -70,15 +75,31 @@ def create_app(
     application.state.session_factory = session_factory
     application.state.queue_health_check = queue_check
     application.state.command_publisher = resolved_command_publisher
+    application.state.dlq_store = dlq_store or RabbitDLQStore(settings)
     application.state.clock = clock
 
     install_error_handlers(application)
     install_security_middleware(application, settings)
     application.include_router(devices_router)
     application.include_router(commands_router)
+    application.include_router(ops_router)
 
     @application.get("/health", tags=["health"])
     def health(request: Request) -> JSONResponse:
+        status_code, payload = health_payload(
+            session_factory=request.app.state.session_factory,
+            settings=request.app.state.settings,
+            queue_check=request.app.state.queue_health_check,
+            clock=request.app.state.clock,
+        )
+        return JSONResponse(status_code=status_code, content=payload)
+
+    @application.get("/health/live", tags=["health"])
+    def health_live() -> JSONResponse:
+        return JSONResponse(status_code=200, content={"status": "ok"})
+
+    @application.get("/health/ready", tags=["health"])
+    def health_ready(request: Request) -> JSONResponse:
         status_code, payload = health_payload(
             session_factory=request.app.state.session_factory,
             settings=request.app.state.settings,

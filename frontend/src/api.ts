@@ -146,3 +146,10 @@ export function listCommands(
 export function getCommand(id: string): Promise<CommandDetail> {
   return request<CommandDetail>(`/api/v1/commands/${encodeURIComponent(id)}`);
 }
+
+
+export function retryCommand(id: string): Promise<CommandAccepted> {
+  return request<CommandAccepted>(`/api/v1/commands/${encodeURIComponent(id)}/retry`, {
+    method: 'POST',
+  });
+}

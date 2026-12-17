@@ -15,6 +15,10 @@ URL: `https://magicbox.local/device-manager`
 - [.docs/m1-test-evidence.md](.docs/m1-test-evidence.md) — M1 test evidence and story traceability.
 - [.docs/m2-technical-notes.md](.docs/m2-technical-notes.md) — M2 channels, commands, timeout/guards, fake-device and frontend notes.
 - [.docs/m2-test-evidence.md](.docs/m2-test-evidence.md) — M2 traceability and verification commands.
+- [.docs/m3-technical-notes.md](.docs/m3-technical-notes.md) — M3 auth/token, rollups/retention, DLQ/retry, dashboards and soak notes.
+- [.docs/m3-test-evidence.md](.docs/m3-test-evidence.md) — M3 traceability, test counts and open sign-off items.
+- [.docs/operations-runbook.md](.docs/operations-runbook.md) — v1 operations runbook (auth, onboarding, dashboards, token rotation, DLQ, retry, logs).
+- [.docs/analysis/performance-report.md](.docs/analysis/performance-report.md) — M3 local synthetic performance benchmark and gaps.
 - [.docs/analysis/m1-qa-test-plan.md](.docs/analysis/m1-qa-test-plan.md) — M1 QA test plan (35 cases).
 - [.docs/analysis/m1-security-review.md](.docs/analysis/m1-security-review.md) — M1 security review (Gate T findings, Gate P residual risks).
 - [.docs/adr/registry.md](.docs/adr/registry.md) — Architecture Decision Records.
@@ -36,8 +40,14 @@ state, read API and fake-device lifecycle. Milestone 2 adds:
 - a responsive React + TypeScript + Vite console in `frontend/`, built into the
   service image and served by FastAPI with SPA fallback behind Kong.
 
-M3 (rollups, Grafana dashboards, security hardening, operations) is not
-implemented; `app/stats/` remains a skeleton.
+Milestone 3 adds hourly message rollups, fleet samples/rollups and retention;
+provisioned Grafana dashboards in `dashboards/`; app-level Basic API auth with
+fail-closed production; per-device token verification and rotation; per-device
+ingest rate limiting; DLQ inspect/requeue API; explicit command retry (new
+`command_id`, `retry_of_id`); bounded dispatcher retries; `/health/live` and
+`/health/ready`; deterministic fake-device `soak`; and the operations runbook.
+Real devices/actuators/production remain NO-GO until Gate P broker isolation
+and owner/security sign-off are recorded.
 
 ### Layout
 
@@ -53,7 +63,9 @@ app/
   persistence/  SQLAlchemy models, sessions, Alembic migration runner
   fake_device/  fake-device client, broker guard, scenarios and CLI
   frontend.py   static SPA serving and deep-link fallback
-  stats/        M3 skeleton
+  stats/        rollups, fleet samples, retention and aggregation helpers
+  operations/   (package) operational helpers; DLQ APIs live in api/ops.py
+  security.py   Basic auth, security headers and request body cap
   main.py       API app factory (`uvicorn app.main:app`)
   worker.py     worker entry point (`python -m app.worker`)
 frontend/       React + TypeScript + Vite operator console
@@ -114,19 +126,38 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
 - `GET /api/v1/devices/{id}/commands` — command history; filter `status`;
   pagination.
 - `GET /api/v1/commands/{id}` — command status, timestamps, params, result,
-  error and optional `late_result` / `late_result_at`.
-- `GET /health`, `/docs`, `/openapi.json`; static SPA assets and client-route
-  fallback are served last (unknown `/api/...` and missing assets return 404,
-  never HTML).
+  error, optional `late_result` / `late_result_at`, `retry_of_id` and
+  `dispatch_attempts`.
+- `POST /api/v1/commands/{id}/retry` — explicit retry for `failed`/`timeout` only;
+  returns `202` with a new `command_id` (`retry_of_id` audit link); `409`
+  `command_not_retryable` for non-terminal/succeeded; no silent auto-retry.
+- `POST /api/v1/devices/{id}/rotate-token` — rotates the device bearer token and
+  returns the new token once (`Cache-Control: no-store`); old token is invalid
+  immediately; only the hash is stored.
+- `GET /api/v1/ops/dlq` and `POST /api/v1/ops/dlq/requeue` — inspect (does not
+  remove) and requeue dead letters (operator auth protected).
+- `GET /health`, `/health/live` (liveness), `/health/ready` (DB/queue/worker),
+  `/docs`, `/openapi.json`; static SPA assets and client-route fallback are
+  served last (unknown `/api/...` and missing assets return 404, never HTML).
 
 List responses use `{ "items": [...], "total": N, "limit": L, "offset": O }`.
-`issued_by` defaults to `operator` and ignores client-supplied headers; if the
-authenticated gateway is configured to overwrite a trusted principal header,
-set `AUTHENTICATED_OPERATOR_HEADER` (for example `X-Consumer-Username`) and the
-app uses its sanitized value. Gateway/API authentication is still required
-before M2 sign-off (F-10 / M2-SEC-01). Write endpoints also enforce
-`MAX_REQUEST_BODY_BYTES` (default 64 KiB) and all console/API responses set
-CSP, nosniff, frame-deny and referrer-policy headers.
+### Authentication and audit identity (M3)
+
+- App-level HTTP Basic auth is enabled when `API_AUTH_PASSWORD` is set (from the
+  vault; `API_AUTH_USERNAME` default `operator`). It protects `/`, `/docs`,
+  `/api/v1/**` and `/ops/**`, returning RFC 7807 `401 unauthorized` with
+  `WWW-Authenticate: Basic`; `/health`, `/health/live` and `/health/ready` stay
+  public for Jenkins/probes. In `ENVIRONMENT=production` the app fails closed at
+  startup if `API_AUTH_PASSWORD` is empty. Browser users get the native Basic
+  prompt; no credential is embedded in the frontend bundle.
+- `issued_by` is the authenticated Basic username when app auth is enabled;
+  `X-Operator-Id` is always ignored. If a gateway overwrites a trusted header
+  and app Basic auth is disabled, set `AUTHENTICATED_OPERATOR_HEADER` (for
+  example `X-Consumer-Username`). It is a single shared operator label, not
+  per-user RBAC.
+- Write endpoints enforce `MAX_REQUEST_BODY_BYTES` (default 64 KiB, `413
+  payload_too_large`); all console/API responses set CSP, nosniff, frame-deny
+  and referrer-policy headers.
 
 ### Queue, MQTT and worker topology
 
@@ -151,7 +182,10 @@ CSP, nosniff, frame-deny and referrer-policy headers.
   `(device_id, message_id)` in `messages`; a duplicate delivery is acknowledged
   without side effects.
 - Uplink types: `enroll`, `register`, `heartbeat`, `channel_data`,
-  `command_ack`, `command_result`. Replies on
+  `command_ack`, `command_result`. Non-enroll envelopes may carry
+  `device_token`; with `REQUIRE_DEVICE_TOKEN=true` (default) the worker verifies
+  it against the stored SHA-256 hash and rejects missing/wrong tokens with
+  `unauthorized` (without updating contact or storing the token). Replies on
   `dm/v1/enroll/{hardware_uid}/reply`, `dm/v1/{device_id}/down/register-ack`;
   downlink commands on `dm/v1/{device_id}/down/command`.
 - Channel data is validated against the active descriptor channel fields:
@@ -167,6 +201,15 @@ CSP, nosniff, frame-deny and referrer-policy headers.
   terminal status intact. No automatic command retry is implemented in M2.
 - Timeout sweep runs in the worker every `COMMAND_TIMEOUT_SWEEP_INTERVAL_S`
   (default 5 s); offline sweep every 10 s.
+- M3 worker jobs: message rollups and fleet rollups every 5 minutes (2-hour
+  lookback, idempotent), fleet minute sample every 60 s with DLQ depth and
+  rejected count, retention prune hourly (raw messages 30 d, rollups 2 y,
+  minute samples 14 d, commands 180 d; all configurable).
+- Per-device ingest rate limit: token bucket (default 10 msg/s, burst 20);
+  excess uplinks are acknowledged and dropped before DB with a `rate_limited`
+  log event. Queue prefetch remains bounded; normal/enroll size limits 16/64 KiB.
+- Dispatcher publish failures are bounded (`COMMAND_DISPATCH_MAX_ATTEMPTS=3`,
+  0.5 s backoff), then the command is marked `failed`; no infinite hot requeue.
 
 ### Fake-device
 
@@ -191,6 +234,10 @@ uv run python -m app.fake_device command-fail --robotfile examples/robotfile.exa
   --allow-test-broker --duration 30
 uv run python -m app.fake_device command-timeout --robotfile examples/robotfile.example.yaml \
   --allow-test-broker --duration 30
+
+# Deterministic multi-device soak
+uv run python -m app.fake_device soak --robotfile examples/robotfile.example.yaml \
+  --allow-test-broker --device-count 50 --interval 1 --duration 60 --seed 1
 
 # Channel scenarios and manual send
 uv run python -m app.fake_device lossy --robotfile examples/robotfile.example.yaml \
@@ -219,8 +266,9 @@ FastAPI (built into the image; Node is build-only and not present at runtime):
 - `/devices/:id` — state, active descriptor (channels, fields, commands),
   disable/enable, command form with typed validation and confirmation, command
   history and recent messages with channel filter.
-- `/commands/:id` — status timeline, params, result/error, late-result banner
-  and an explicit "new command" link (new `command_id`, no silent retry).
+- `/commands/:id` — status timeline, params, result/error, late-result banner,
+  `retry_of_id` audit link, explicit **Riprova comando** for failed/timeout
+  (new `command_id`) and a "new command" link (no silent retry).
 - Mobile-first layout from 360 px, labelled controls, keyboard focus styling,
   skip link and error boundary; polling pauses when the tab is hidden.
 - Same-origin API calls use `${BASE_URL}api/v1/...` so the app works under Kong
@@ -243,7 +291,19 @@ to run frontend lint, type-check, tests and the production build, then copies
 only `frontend/dist` into the Python runtime image. `FRONTEND_DIST_DIR` points
 FastAPI at `/app/frontend/dist`.
 
-### Security notes and M1/M2 scope
+### Grafana dashboards and operations
+
+- `dashboards/` holds provisioned Grafana dashboards (`overview.json`,
+  `messages.json`, `commands.json`) and provisioning templates for a read-only
+  PostgreSQL datasource whose password comes only from Grafana environment/vault.
+  Long-range volume/fleet panels use rollups. Wiring steps are in
+  `dashboards/README.md`; operations procedures (auth, onboarding, disable,
+  token rotation, DLQ, retry, logs, troubleshooting) are in
+  `.docs/operations-runbook.md`.
+- Optional Prometheus `/metrics` and Grafana alert rules (M3-US-08 Could) are
+  deferred per ADR-0004; dashboards plus `/health*` are the v1 monitoring path.
+
+### Security notes and M1/M2/M3 scope
 
 - RobotFile parsing uses a safe YAML 1.2 loader (true/false only, no YAML 1.1
   `on`/`yes` booleans or leading-zero ints), rejects custom tags, anchors,
@@ -255,11 +315,15 @@ FastAPI at `/app/frontend/dist`.
 - Logs are structured JSON and redact sensitive keys and DSN credentials; noisy
   broker/HTTP/SQL loggers are quieted. Missing MQTT/AMQP credentials fail closed
   (no `guest/guest` fallback). TLS verifies the MagicBox CA and hostname.
-- **M1/M2 remain test-broker only** until Gate P items (per-device broker auth,
-  device token verification and re-enrollment recovery) are closed in M3;
-  gateway/API authentication (F-10) must be closed or explicitly accepted
-  before real data/commands. Do not enroll real devices or use production
-  credentials in M1/M2 tests.
+- **M3 adds mandatory-in-production Basic API auth, per-device token
+  verification and token rotation, rate limits, security headers/body caps,
+  DLQ/requeue and explicit retry.** M3 test-lab deployment still needs
+  `API_AUTH_PASSWORD` from the vault and live `401`/authenticated `200`
+  verification before any production-facing use.
+- **Real devices/actuators/production remain NO-GO** until Gate P closes
+  per-device broker ACLs/mTLS, credential rotation for real hardware and
+  security/owner sign-off; M3 test-broker scope uses fake devices only. See
+  `.docs/analysis/m2-acceptance-note.md` and `.docs/m3-technical-notes.md`.
 
 ## CI/CD on MagicBox
 
@@ -282,6 +346,8 @@ apps registry) to container port 8000; Kong serves it at
 port, change 8000 in `Dockerfile` and `deploy/stack.yml`.
 
 Runtime deployment needs the database/broker/MQTT environment (from the vault),
-the durable `dm.commands` queue and a worker process from the same image
-(`python -m app.worker`); these infrastructure values and topology belong to
-Neeskens/Cruyff. See `.docs/m2-technical-notes.md` for M2 operational notes.
+`API_AUTH_USERNAME`/`API_AUTH_PASSWORD` (mandatory in production),
+`REQUIRE_DEVICE_TOKEN=true`, the durable `dm.commands` queue and a worker process
+from the same image (`python -m app.worker`); these infrastructure values and
+topology belong to Neeskens/Cruyff. See `.docs/m3-technical-notes.md` and
+`.docs/operations-runbook.md` for M3 operational notes.
