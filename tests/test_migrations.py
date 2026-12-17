@@ -41,3 +41,22 @@ def test_alembic_upgrade_is_idempotent_on_sqlite(tmp_path) -> None:
         assert "uq_messages_device_message" in unique_names
     finally:
         engine.dispose()
+
+
+def test_alembic_upgrade_accepts_percent_encoded_url(tmp_path) -> None:
+    target_dir = tmp_path / "encoded dir"
+    db_file = target_dir / "migrate.db"
+    target_dir.mkdir()
+    encoded_url = f"sqlite:///{str(db_file).replace(' ', '%20')}"
+    settings = Settings(
+        _env_file=None,
+        database_url=encoded_url,
+        run_migrations_on_startup=False,
+    )
+    run_migrations(settings)
+    engine = create_db_engine(settings)
+    try:
+        assert set(inspect(engine).get_table_names()) == EXPECTED_TABLES
+    finally:
+        engine.dispose()
+    assert db_file.exists()
