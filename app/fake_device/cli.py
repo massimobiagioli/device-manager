@@ -76,7 +76,10 @@ def _common_options(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--ca-file",
-        default=os.environ.get("FAKE_DEVICE_MQTT_CA_FILE") or os.environ.get("MQTT_CA_CERT"),
+        default=os.environ.get("FAKE_DEVICE_MQTT_CA_FILE")
+        or os.environ.get("FAKE_DEVICE_MQTT_TLS_CA_PATH")
+        or os.environ.get("MQTT_CA_CERT")
+        or os.environ.get("MQTT_TLS_CA_PATH"),
     )
     parser.add_argument("--vhost", default=None)
     parser.add_argument("--allow-test-broker", action="store_true")
