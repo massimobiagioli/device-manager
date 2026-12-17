@@ -12,6 +12,13 @@ Change them deliberately and re-run the pipeline.
 | uv | `0.13.6` | `Dockerfile` (`ghcr.io/astral-sh/uv`) | Lockfile-based dependency manager |
 | FastAPI | `0.162.0` | `pyproject.toml` | REST API framework |
 | uvicorn | `0.54.0` | `pyproject.toml` | ASGI server |
+| SQLAlchemy | `2.1.10` | `pyproject.toml` | ORM and schema metadata (`app/persistence/models.py`) |
+| Alembic | `1.20.1` | `pyproject.toml` | Database migrations (`alembic.ini`, `migrations/`) |
+| psycopg (binary) | `3.3.10` | `pyproject.toml` | PostgreSQL driver (sync + async) |
+| pika | `1.5.2` | `pyproject.toml` | AMQP 0-9-1 client for the worker (`app/messaging/rabbitmq.py`) |
+| paho-mqtt | `2.2.0` | `pyproject.toml` | MQTT client (`app/messaging/mqtt.py`, fake-device transport) |
+| pydantic-settings | `2.16.4` | `pyproject.toml` | Typed settings from environment (`app/config.py`) |
+| PyYAML | `6.0.5` | `pyproject.toml` | Safe RobotFile YAML parsing (`app/descriptor/parser.py`) |
 | ruff | `0.17.3` | `pyproject.toml` (dev) | Lint + format (`E F I UP B`, line-length 100) |
 | pytest | `9.2.0` | `pyproject.toml` (dev) | Unit and integration tests |
 | httpx | `0.28.1` | `pyproject.toml` (dev) | Test client / HTTP calls |
@@ -31,15 +38,22 @@ Change them deliberately and re-run the pipeline.
 | Docker registry | `registry:3.1.2` | `magicbox.local:5000/<app>:<commit>` images |
 | Docker Engine | `29.x` | Host runtime |
 
-## MQTT broker (pending decision)
+## MQTT broker
 
-The entry point for devices is **not yet pinned** and is decided by Neeskens'
-increment-0 spike (see ADR-0005):
-
-| Option | State |
-|--------|-------|
-| RabbitMQ MQTT plugin (4.3.7) | Preferred; to be validated by the spike |
-| Mosquitto in front of RabbitMQ | Fallback if the plugin does not fit |
+Accepted (ADR-0005, validated by the M1-US-01 spike and live smoke):
+**RabbitMQ MQTT plugin** (`rabbitmq_mqtt`) bundled with RabbitMQ 4.3.7,
+TLS-only on `magicbox.local:8883` with the MagicBox CA (128 KiB authenticated
+packet limit). MQTT topic `dm/v1/...` maps to `amq.topic` routing key
+`dm.v1...`; durable queues `dm.ingest`, `dm.ingest.dlq`,
+`dm.ingest.retry.1..3`; `dm.ingest` is bound only to `dm.v1.enroll` and
+`dm.v1.*.up.#`. AMQPS `magicbox:5671` is loopback-only for the worker;
+AMQP/management are loopback-only too. Anonymous access is disabled; MQTT
+users have `amq.topic` write/read plus topic permissions (least privilege,
+shared test credentials pending Gate P per-device ACLs). Broker config and
+credentials live in the MagicBox infrastructure (vault and git-ignored
+`.env.local` / `.env.app.local`), never in this repo. Operational notes and
+smoke test: `.docs/analysis/mqtt-spike.md` and `scripts/mqtt_smoke.py`.
+Mosquitto + bridge remains the documented fallback.
 
 ## Not used in v1
 
