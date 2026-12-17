@@ -4,11 +4,15 @@
 |------|-------|
 | Project | `device-manager` |
 | Document | Implementation plan |
-| Version | 1.0 |
+| Version | 1.1 |
 | Date | 2026-12-17 |
 | Author | Krol (Software Analyst) |
 | Source | [Functional and technical analysis](.docs/analysis/functional-technical-analysis.md) |
 | Status | Active plan — 3 milestones |
+
+> Change note (v1.1): added the responsive React + TypeScript + Vite frontend
+> in `frontend/`, built into the service image and served by FastAPI, as part of
+> Milestone 2.
 
 ## How to use this plan
 
@@ -173,7 +177,8 @@ timeout; the fake-device covers normal and failure scenarios.
 
 **Exit criteria:** channel data is validated and stored; a command completes end
 to end through the fake-device; timeout, failure, offline/disabled rejection and
-duplicate command execution are verified; end-to-end suite is green in CI.
+duplicate command execution are verified; the responsive frontend is served by
+FastAPI through Kong; end-to-end suite is green in CI.
 
 - [ ] **M2-US-01 — Channel ingestion with descriptor validation**
   `(FR-05, US-04)`
@@ -262,13 +267,50 @@ duplicate command execution are verified; end-to-end suite is green in CI.
     - Test report template / README section explaining how to run it locally.
     - QA verification note with PASS/FAIL per Milestone 2 exit criterion.
 
-- [ ] **M2-US-08 — Milestone 2 acceptance review**
+- [ ] **M2-US-08 — Frontend scaffold and FastAPI serving** `(FR-20, US-08)`
+  - **Story:** As an operator, I want a React + TypeScript + Vite app in
+    `frontend/` served by FastAPI so that the UI ships with the single service
+    image and works behind Kong.
+  - **Deliverables:**
+    - `frontend/` scaffold: React + TypeScript (strict) + Vite with router,
+      typed API client, lint/type-check/test scripts and committed lockfile.
+    - Vite `base` and router `basename` configurable (`/device-manager/` for the
+      MagicBox image, `/` locally via build-time env, e.g. `VITE_BASE_PATH`).
+    - Multi-stage Dockerfile: Node build stage runs `npm ci` + `npm run build`;
+      runtime image copies `frontend/dist`; Node not present at runtime.
+    - FastAPI serves the static build with `StaticFiles(html=True)` and SPA
+      fallback after `/api`, `/health`, `/docs`, `/openapi.json`; missing assets
+      return 404; no-cache for `index.html`.
+    - Vite dev server proxy for `/api`; Jenkins runs frontend lint, type-check,
+      tests and production build; tests for static serving and SPA fallback.
+
+- [ ] **M2-US-09 — Responsive device and command console** `(FR-21, FR-22, US-08)`
+  - **Story:** As an operator, I want to monitor devices and send commands from
+    desktop or phone so that I do not need API calls or raw database access.
+  - **Deliverables:**
+    - Device list with filters (status, hardware, firmware), pagination and
+      online/offline/disabled badges; loading, empty and error states.
+    - Device detail with state, active descriptor (channels, fields, commands),
+      recent messages with channel filter, and command history.
+    - Command form generated/validated from the active descriptor with typed
+      inputs, field errors, confirmation for actuating commands, and status view
+      (`pending → sent → acked → succeeded/failed/timeout`) with explicit retry
+      when enabled.
+    - Responsive layout from 360 px to desktop, keyboard navigation, labelled
+      controls and accessible contrast; same-origin `/api/v1` calls; no secrets
+      in the bundle (`VITE_*` is public).
+    - Component tests, production build in CI, and a smoke test (manual or e2e)
+      through `https://magicbox.local/device-manager/` covering list → detail →
+      command and deep-link refresh.
+
+- [ ] **M2-US-10 — Milestone 2 acceptance review**
   - **Story:** As the product owner, I want Milestone 2 demonstrated end to end
     so that the platform can control devices safely.
   - **Deliverables:**
     - Deployed service healthy; CI green on main.
     - Demo script showing one command success and one timeout from API to
-      fake-device.
+      fake-device, plus the responsive web UI working through Kong on mobile
+      and desktop widths.
     - Acceptance note with residual risks and decisions.
 
 ---
@@ -407,4 +449,5 @@ and QA sign-off recorded.
   Q6 (retention), Q7 (timezone) and Q8 (OTA) should be answered before
   Milestone 3 starts. Defaults from analysis section 19 apply until decided.
 - **Out of scope for this plan:** custom downlink channels beyond commands,
-  firmware OTA, full web UI, multi-tenant support.
+  firmware OTA, native mobile apps, SSR/offline PWA behaviour, multi-tenant
+  support and multi-user RBAC screens.

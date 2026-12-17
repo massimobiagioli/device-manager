@@ -4,7 +4,7 @@
 |------|-------|
 | Project | `device-manager` |
 | Document | Functional and technical analysis |
-| Version | 0.1 (draft for review) |
+| Version | 0.2 (draft for review) |
 | Date | 2026-12-17 |
 | Author | Krol (Software Analyst) |
 | Reviewers | Rep (Lead Dev), Neeskens (DevOps), Cruyff (Owner), Michels (AI Engineer) |
@@ -13,6 +13,10 @@
 > Convention: document written in English per the MagicBox golden rules.
 > All numeric targets and defaults are **proposals** to confirm; they are not
 > measured facts. No secrets, credentials or fixed IPs appear in this document.
+>
+> Change note (v0.2): added the responsive web frontend requirement — a React +
+> TypeScript + Vite app in `frontend/`, built to static assets and served by
+> FastAPI (sections 8.6 and 12.1). Q5 is resolved.
 
 ---
 
@@ -26,8 +30,10 @@ the server creates or updates the device record and keeps its state current.
 
 The server ingests messages from a queue, validates and dispatches them to the
 owning handlers (registry, state, channels, commands), exposes a small REST API
-for reading devices and sending commands, and feeds Grafana dashboards. A
-**fake-device** application connects to the same queue and speaks the same
+for reading devices and sending commands, serves a responsive web frontend, and
+feeds Grafana dashboards. The frontend is a React + TypeScript + Vite app kept
+in `frontend/`, built to static assets and served by FastAPI on the same origin.
+A **fake-device** application connects to the same queue and speaks the same
 protocol, so the whole path can be tested without physical hardware.
 
 **Recommended shape for the first increment**
@@ -41,6 +47,8 @@ protocol, so the whole path can be tested without physical hardware.
   `device_id` and device token out.
 - Fixed protocol v1: standard topics, JSON envelope, QoS 1 where it matters,
   idempotency by `message_id`, command tracking with ack/result/timeout.
+- Responsive web UI: React + TypeScript + Vite app in `frontend/`, built into
+  the service image and served by FastAPI with SPA fallback (section 8.6).
 - Manual-first dashboards: messages per day/month/year, online devices,
   registrations, command success rate, by hardware and firmware.
 
@@ -73,11 +81,17 @@ or fleet health.
   devices, fleet composition, command health.
 - **G8 — Fake-device.** A test application exercises the same protocol in both
   directions, including failure scenarios.
+- **G9 — Responsive web frontend.** Operators use a responsive React + TypeScript
+  + Vite application in `frontend/`, built into the service image and served by
+  FastAPI, to monitor devices and issue commands without a separate web server.
 
 ### 2.3 Non-goals (v1)
 
 - Firmware over-the-air (OTA) updates.
-- Device provisioning portal or end-user web UI (Grafana + REST API only).
+- Native mobile apps, offline-first PWA behaviour, and multi-user role
+  management beyond the gateway-level operator access.
+- Server-side rendering (SSR) for the frontend: the UI is a client-side
+  single-page app served as static files by FastAPI.
 - Multi-tenant or multi-site separation (assumed single fleet; confirm Q10).
 - Long-term raw message analytics beyond the retention window.
 - Replacing the MQTT broker, or custom downlink channels beyond commands.
@@ -93,6 +107,10 @@ or fleet health.
   and must be added or enabled by Neeskens.
 - MagicBox apps are FastAPI services built by Jenkins and served by Kong at
   `https://magicbox.local/<app>` with the prefix stripped.
+- The frontend lives in `frontend/` inside the repository, is built with Vite
+  into static assets and is served by the FastAPI app on the same origin (no
+  separate web server, no CORS). This follows the FastAPI "serve a frontend"
+  pattern: https://fastapi.tiangolo.com/tutorial/frontend/#serve-a-frontend.
 
 ---
 
@@ -110,6 +128,7 @@ or fleet health.
 | Uplink / downlink | Device → server / server → device. |
 | Command | Named action declared in the RobotFile, sent by the server to one device. |
 | Fake-device | Test application that speaks the device protocol over MQTT/queue. |
+| Frontend (SPA) | Responsive React + TypeScript + Vite app in `frontend/`, built to static assets and served by FastAPI. |
 | DLQ | Dead-letter queue for messages that failed processing repeatedly. |
 
 ---
@@ -119,10 +138,10 @@ or fleet health.
 | Actor | Goal |
 |-------|------|
 | Device (firmware) | Enroll, register its descriptor, send heartbeats and channel data, receive commands and report outcomes. |
-| Operator / developer | See devices and state, inspect descriptors and messages, send commands, read dashboards. |
-| Platform service (Device Manager) | Validate, register, dispatch, persist, monitor and command devices. |
-| QA / developer | Run the fake-device to test normal and failure paths end to end. |
-| Infra (Neeskens) | Provide broker, queue, database, Grafana datasource, route and deployment. |
+| Operator / developer | Use the responsive web frontend or REST API to see devices and state, inspect descriptors and messages, send commands; read Grafana dashboards. |
+| Platform service (Device Manager) | Validate, register, dispatch, persist, monitor and command devices; build and serve the web frontend. |
+| QA / developer | Run the fake-device to test normal and failure paths end to end; test the frontend on desktop and mobile viewports. |
+| Infra (Neeskens) | Provide broker, queue, database, Grafana datasource, route and deployment; CI builds the frontend with the backend. |
 
 ### Use case diagram (context)
 
@@ -135,10 +154,11 @@ flowchart LR
   worker --> db[(PostgreSQL)]
   worker -- MQTT publish --> broker
   broker -- downlink --> dev
-  api[Device Manager API] --> db
+  api[Device Manager API<br/>FastAPI + frontend static files] --> db
   api -- command queue --> qcmd[(RabbitMQ command queue)]
   qcmd --> worker
-  ops[Operator] --> api
+  ops[Operator] --> browser[Responsive web frontend<br/>React + TypeScript + Vite]
+  browser --> api
   ops --> grafana[Grafana]
   grafana --> db
   api --> qcmd
@@ -164,11 +184,15 @@ flowchart LR
 | FR-10 | Messages and fleet state feed Grafana dashboards: messages per day/month/year, online devices, registrations, hardware/firmware mix, command health. | Must |
 | FR-11 | A fake-device enrolls, runs, sends channel data, receives and answers commands, and supports failure scenarios. | Must |
 | FR-12 | Broker authentication, transport encryption, device token verification, payload size limits and safe YAML parsing protect the path. | Must |
+| FR-20 | A responsive single-page frontend built with React, TypeScript and Vite lives in `frontend/`; its static assets are built into the service image and served by FastAPI at `/` with SPA fallback, working behind the Kong `/device-manager` route. | Must |
+| FR-21 | The frontend lets the operator list/filter devices, open device detail (state, descriptor, recent messages), send declared commands with validation, and see command status; it consumes the same-origin `/api/v1` API. | Must |
 | FR-13 | The server exposes structured JSON logs (Loki) and health endpoints; queue/DLQ depth and ingestion errors are visible in dashboards. | Should |
 | FR-14 | The operator can disable/enable a device; disabled devices cannot send commands or be counted online. | Should |
 | FR-15 | Raw messages and hourly rollups have configurable retention; rollups cover the year view. | Should |
+| FR-22 | The frontend handles loading, empty and error states, is usable on mobile, tablet and desktop widths, and supports keyboard navigation, labelled controls and sufficient contrast. | Should |
 | FR-16 | The operator can retry a failed/timed-out command explicitly (new command id; no silent auto-retry). | Could |
 | FR-17 | Prometheus `/metrics` endpoint and Grafana alert rules (device offline, DLQ growing). | Could |
+| FR-23 | Live device/command updates in the UI through polling or server-sent events without a full page reload. | Could |
 | FR-18 | Custom downlink channels beyond declared commands. | Won't (v1) |
 | FR-19 | Firmware OTA delivery. | Won't (v1) |
 
@@ -186,7 +210,7 @@ manual setup.
   and the reply carries `status: rejected` with an error code and field path.
 - Given the same `hardware_uid` enrolls again while already enrolled, then the
   server does not issue a new token (`already_enrolled`); recovery requires an
-  operator action (reset/re-enroll flow, to be specified in increment 4).
+  operator action (reset/re-enroll flow, to be specified in increment 5).
 - Enrollment messages are idempotent by `message_id`: processing twice yields one
   device and one descriptor.
 
@@ -252,6 +276,27 @@ As QA, I want a fake-device so that the full flow can run without hardware.
   descriptor, command failure, duplicate delivery.
 - It refuses to start against a production broker unless an explicit test flag
   and non-production credentials are provided (see 14.4).
+
+**US-08 — Responsive web frontend (FR-20, FR-21, FR-22)**
+As an operator, I want a responsive web app served by FastAPI so that I can
+monitor devices and send commands from a desktop or phone.
+- Given the `frontend/` app is built with Vite, when the FastAPI service starts,
+  then `/` serves `index.html`, hashed assets load under the configured base
+  path, and client-side routes fall back to `index.html` without shadowing
+  `/api`, `/health`, `/docs` or `/openapi.json`.
+- Given the app is opened through Kong at
+  `https://magicbox.local/device-manager/`, when the browser loads assets or a
+  deep link, then Vite `base` and the router `basename` match the public path
+  after the Kong prefix strip.
+- Given the operator opens the device list on phone, tablet or desktop, then
+  devices are listed and filterable, the detail shows state, active descriptor
+  and recent messages, the command form validates against the active descriptor,
+  and the resulting command status is visible.
+- Given API errors, empty data or slow responses, then the UI shows readable
+  loading, empty and error states; the frontend bundle never contains secrets.
+- Given a client-side deep link is refreshed, then the server returns the SPA
+  shell (HTTP 200) and the client router renders the requested view; unknown
+  asset paths return 404.
 
 ---
 
@@ -497,8 +542,8 @@ Error codes: `invalid_payload`, `invalid_robotfile`, `unsupported_schema`,
 | RabbitMQ 4.3.7 | Queue for ingestion, command dispatch, DLQ. **No MQTT listener today.** |
 | PostgreSQL 18.6 | Registry, descriptors, state, messages, commands, rollups. |
 | Grafana + Loki + Alloy | Dashboards over PostgreSQL; structured logs in Loki. |
-| Kong | Route `/device-manager` → API. |
-| Jenkins + registry | Build and deploy the service image. |
+| Kong | Route `/device-manager` → FastAPI (API + frontend static assets). |
+| Jenkins + registry | Build frontend and backend, build and deploy the single service image. |
 | Dkron | Available, not required if the worker loop handles sweeps and rollups. |
 | No Prometheus | Dashboards read PostgreSQL rollups in v1; `/metrics` deferred. |
 
@@ -533,7 +578,8 @@ flowchart TB
   end
 
   subgraph service[device-manager service]
-    api[API process<br/>FastAPI]
+    browser[Operator browser<br/>React + TypeScript + Vite SPA]
+    api[API process<br/>FastAPI + static frontend]
     worker[Worker process<br/>dispatcher]
     modules[Shared modules<br/>descriptor · registry · state · commands · stats]
   end
@@ -550,6 +596,7 @@ flowchart TB
   modules --> pg
   worker -- MQTT publish --> mqtt
   mqtt -- downlink --> d1
+  browser -- HTTP same origin --> api
   api --> modules
   api -- enqueue command --> cmdq
   cmdq --> worker
@@ -572,6 +619,9 @@ flowchart TB
   later split easy without paying microservice costs now.
 - **Stack alignment:** built from the MagicBox FastAPI app template, Jenkins
   pipeline, image in the local registry, Kong route `/device-manager`.
+- **Single image includes the frontend:** the multi-stage Docker build compiles
+  the `frontend/` app and copies its static output into the FastAPI runtime
+  image; there is no separate frontend server or runtime Node process.
 - **Database migrations:** versioned SQL/Alembic migrations run at deploy or
   startup in a controlled migration step, not implicitly on every request.
 
@@ -596,6 +646,57 @@ flowchart TB
   device dedupes by `command_id`.
 - `ingest` exchange naming details depend on the broker choice (8.2) and are
   validated in the spike.
+
+### 8.6 Frontend build and serving
+
+The frontend is a responsive **React + TypeScript** single-page application
+built with **Vite**, kept in `frontend/` inside the repository. Exact React,
+TypeScript, Vite and Node versions are pinned in `frontend/package.json` and its
+lockfile when the scaffold is created (not guessed in this analysis).
+
+```text
+device-manager/
+  app/                 # FastAPI API + worker
+  frontend/            # React + TypeScript + Vite app
+    src/
+    public/
+    index.html
+    package.json
+    vite.config.ts
+    dist/              # build output, generated, not committed
+  tests/
+```
+
+- **Build (multi-stage Docker):** a Node build stage runs `npm ci` and
+  `npm run build`; the output `frontend/dist` is copied into the Python runtime
+  image (e.g. `/app/frontend/dist`). Node is build-only and is not part of the
+  runtime image.
+- **Serving:** FastAPI registers `/api/v1/...`, `/health`, `/docs` and
+  `/openapi.json` first, then mounts the built directory with
+  `StaticFiles(directory=..., html=True)` at `/` and adds a catch-all route
+  returning `index.html` for client-side routes, following
+  https://fastapi.tiangolo.com/tutorial/frontend/#serve-a-frontend. API routes
+  always win over the SPA fallback; unknown asset paths return 404, never HTML.
+- **Public base path:** Kong strips the `/device-manager` prefix before
+  forwarding to FastAPI, while the browser still sees
+  `https://magicbox.local/device-manager/`. Vite `base` and the React router
+  `basename` must therefore use the public path (`/device-manager/` in the
+  MagicBox image, `/` for local development, configurable at build time through
+  a variable such as `VITE_BASE_PATH`). Without this, hashed assets and deep
+  links resolve outside the Kong route.
+- **Caching:** `index.html` is served no-cache; content-hashed files under
+  `assets/` are immutable and cached long.
+- **Local development:** `npm run dev` runs the Vite dev server with `/api`
+  proxied to the local FastAPI server; production uses only the FastAPI origin.
+- **CI:** Jenkins runs frontend lint, type-check, tests and the production build
+  before building the image; the lockfile is committed and Node/npm versions are
+  pinned.
+- **Same-origin API:** the browser calls `/api/v1/...` (or `${base}api/v1/...`
+  derived from the configured base path) on the same origin; no CORS
+  configuration and no proxy in production.
+- **Secrets:** Vite `VITE_*` variables are embedded in the public bundle; they
+  may hold public configuration only (base path, API prefix, feature flags),
+  never credentials or tokens.
 
 ---
 
@@ -927,6 +1028,49 @@ Content-Type: application/json
 }
 ```
 
+### 12.1 Frontend application (React + TypeScript + Vite)
+
+The operator interface is a responsive SPA in `frontend/`. It talks only to the
+same-origin REST API; it has no direct MQTT or database access and no separate
+backend-for-frontend.
+
+**v1 screens and capabilities**
+
+| View | Content and actions |
+|------|---------------------|
+| Device list `/devices` | Table/cards with name, hardware, firmware, status (online/offline/disabled), last seen; filters by status, hardware, firmware; pagination; loading, empty and error states. |
+| Device detail `/devices/:id` | Header with state and actions (disable/enable, refresh); tabs/sections for overview, active descriptor (channels, fields, commands), recent messages with channel filter, command history. |
+| Send command | Form generated from the commands in the active descriptor: typed inputs, required/range validation before submit, validation errors mapped to fields, confirmation step for actuating commands, success/error feedback with `command_id`. |
+| Command detail `/commands/:id` | Status timeline (`pending → sent → acked → succeeded/failed/timeout`), params, result/error, timestamps; explicit retry action when enabled (FR-16). |
+| App shell | Responsive navigation, backend health/indicator, global error boundary and retry, no dead ends on small screens. |
+
+**UX and responsiveness**
+
+- Mobile-first layout; usable from 360 px to desktop widths; tables adapt with
+  horizontal scroll or card layout; touch targets comfortably sized; no
+  horizontal page scroll.
+- Loading skeletons or spinners, empty states with guidance, RFC 7807 API errors
+  shown in plain language with correlation details.
+- Accessibility: semantic HTML, labelled inputs, keyboard navigation, visible
+  focus, adequate contrast (WCAG 2.1 AA target, proposal).
+- Status freshness: v1 refreshes device/command data by polling (proposal:
+  every 10 s on detail views, 30 s on lists, pause when the tab is hidden) plus
+  a manual refresh; SSE/live updates are a Could (FR-23).
+
+**Technical conventions**
+
+- Vite + React + TypeScript with `strict` mode; a single typed API client module
+  wrapping `fetch`, base path handling, JSON parsing and problem+json errors.
+- Client-side routes use a router `basename` matched to the public base path
+  (`/device-manager` under Kong, `/` locally). Route paths in this table are
+  relative to that basename.
+- No secrets, tokens or environment credentials in the bundle or source;
+  authentication is the same gateway-level operator access as the API.
+- Suggested test setup (proposals): unit/component tests with Vitest and Testing
+  Library, production build + type-check in CI, and one Playwright smoke test
+  through the FastAPI/Kong path covering list → detail → command.
+- Out of scope in v1: SSR, offline PWA, native apps, admin/RBAC screens.
+
 ---
 
 ## 13. Grafana dashboards
@@ -1073,8 +1217,14 @@ they are goals, not measured benchmarks.
 | NFR-OBS-1 | Logs | JSON logs to stdout with `message_id`/`command_id` correlation; shipped to Loki by Alloy. |
 | NFR-OBS-2 | Health | `/health` reflects API, DB and queue connectivity; worker exposes a liveness signal (heartbeat row/log). |
 | NFR-OBS-3 | Metrics (Could) | `/metrics` Prometheus endpoint for ingest rate, handler latency, queue lag, DLQ depth. |
-| NFR-MAINT-1 | Tests | Unit tests for descriptor validation and command state machine; integration tests with fake-device; coverage target agreed with QA. |
-| NFR-MAINT-2 | Deploy | Same template/CI/CD as MagicBox apps; idempotent deploy; pinned base image and dependencies via lockfile. |
+| NFR-MAINT-1 | Tests | Unit tests for descriptor validation and command state machine; integration tests with fake-device; frontend lint, type-check, component tests and a smoke test through FastAPI/Kong; coverage target agreed with QA. |
+| NFR-MAINT-2 | Deploy | Same template/CI/CD as MagicBox apps; idempotent deploy; multi-stage image build includes frontend static assets; pinned base image and dependencies via lockfile. |
+| NFR-FE-1 | Responsiveness | Frontend usable from 360 px to desktop widths without horizontal page scroll; tables adapt; touch-friendly controls *(proposal)*. |
+| NFR-FE-2 | Frontend performance | Initial gzipped JS+CSS bundle ≤ 300 kB *(proposal to validate after scaffold)*; fast route transitions; polling interval configurable. |
+| NFR-FE-3 | Accessibility | Keyboard navigation, visible focus, labelled controls, WCAG 2.1 AA contrast target *(proposal)*. |
+| NFR-FE-4 | Static serving | Frontend built into the same image and served by FastAPI at `/`; SPA fallback excludes `/api`, `/health`, `/docs`, `/openapi.json`; works behind Kong `/device-manager`. |
+| NFR-FE-5 | Frontend security | No secrets in the bundle (`VITE_*` is public); same-origin API calls; React output escaping; no tokens in URLs; a restrictive CSP/frame policy where feasible. |
+| NFR-FE-6 | Frontend maintainability | TypeScript strict mode, lint and type-check in CI, committed lockfile; versions recorded in `frontend/package.json` and `.docs/STACK.md` when scaffolded. |
 | NFR-IOT-1 | Device limits | Protocol fits ESP32/Pico W: MQTT 3.1.1, small JSON payloads, QoS 0/1, no shared subscriptions required. |
 | NFR-IOT-2 | Offline tolerance | Devices retry enrollment/registration with backoff and buffer/continue when broker is unreachable (firmware responsibility; contract documented). |
 
@@ -1097,6 +1247,10 @@ they are goals, not measured benchmarks.
 | Broker restarts | Durable queues/bindings; devices reconnect and re-send unacked QoS 1 messages; heartbeat refreshes state. |
 | Malformed JSON on any topic | Rejected at deserialization; not retried; logged, DLQ optional/after validation failure (never looped). |
 | Device clock wrong | `sent_at` only informational; server receive time used for state, ordering and rollups. |
+| Browser refreshes a client-side route (`/devices/:id`) | FastAPI returns `index.html` (SPA fallback, HTTP 200); API/health/docs paths are never swallowed by the fallback. |
+| Frontend opened through Kong `/device-manager/` with wrong base | Vite `base` and router `basename` match the public path; smoke test hits the Kong URL, not only loopback. |
+| Request for a missing asset | 404 from static serving, never the SPA HTML. |
+| API unavailable or returns 4xx/5xx | Frontend shows an error state with retry and the RFC 7807 detail; no blank screen or crash. |
 
 ---
 
@@ -1112,7 +1266,10 @@ they are goals, not measured benchmarks.
 | Grafana year query slow on raw data | Poor dashboards | Query rollups only; validate with seeded data; indexes/PK on bucket. |
 | Command duplication on crash | Double actuation | Device dedupes by `command_id`; no silent server retries; explicit retry only. |
 | Payload abuse / oversized YAML | DoS/memory | Size caps, safe loader, rate limits, broker limits, queue prefetch. |
-| Scope creep (OTA, UI, custom downlink channels) | MVP slips | Explicit non-goals; defer to post-MVP backlog. |
+| Frontend served from the wrong base path behind Kong (assets 404, deep links break) | Broken UI in production though local works | Configurable Vite `base` + router `basename`, smoke test through `https://magicbox.local/device-manager/`, static/fallback tests in CI. |
+| Frontend/backend contract drift (fields, command params, status values) | Wrong data or failed commands in UI | Server-side validation always authoritative; typed API client + contract tests against FastAPI schema. |
+| Node/Vite build slows CI or unpinned dependencies | Unreproducible builds | Pinned Node/npm and lockfile, multi-stage build (Node not in runtime image), CI cache. |
+| Scope creep (OTA, custom downlink channels, SSR, native apps) | MVP slips | Explicit non-goals; defer to post-MVP backlog. |
 | Pico W availability / network assumption | Hardware test gap | Confirm hardware (Q2); fake-device covers software path; hardware smoke test by device builder. |
 
 ---
@@ -1148,14 +1305,29 @@ they are goals, not measured benchmarks.
 - **Exit criteria:** command completes end to end through fake-device; timeout
   works; offline device command returns 409; duplicate command executes once.
 
-### Increment 3 — Dashboards (MVP-3)
+### Increment 3 — Responsive web frontend (MVP-3)
+- React + TypeScript + Vite app in `frontend/`; strict TS, router, typed API
+  client, Vite base path configured for the Kong route.
+- Multi-stage Docker build compiles the frontend and copies `frontend/dist` into
+  the FastAPI image; FastAPI serves static assets with SPA fallback without
+  shadowing `/api`, `/health`, `/docs`, `/openapi.json`.
+- UI: device list/filters, device detail (state, descriptor, recent messages),
+  command form validated against the descriptor, command status view; loading,
+  empty and error states; responsive mobile/tablet/desktop layout.
+- Frontend lint, type-check, component tests and a smoke test through
+  `https://magicbox.local/device-manager/`.
+- **Exit criteria:** UI usable on mobile and desktop through Kong; device data
+  and command status match the API; deep-link refresh works; CI builds the
+  frontend and the service image; no secrets in the bundle.
+
+### Increment 4 — Dashboards (MVP-4)
 - Rollup job for messages and fleet samples; retention/pruning job.
 - Grafana datasource (PostgreSQL) + provisioned dashboards in
   `dashboards/` (overview, messages, commands).
 - **Exit criteria:** seeded dataset shows correct day/month/year counts, online
   count and trends; dashboards provisioned by deploy.
 
-### Increment 4 — Hardening (MVP-4, Should/Could)
+### Increment 5 — Hardening (MVP-5, Should/Could)
 - TLS + broker ACL verification with a real device or TLS test client.
 - Device disable/enable; token rotation/re-enrollment recovery flow.
 - Rate limits, oversized/burst tests, DLQ inspection/requeue.
@@ -1164,13 +1336,18 @@ they are goals, not measured benchmarks.
   results documented.
 
 **Definition of Done (all increments):** code reviewed, tests (unit +
-fake-device integration) passing in CI, descriptor/messaging contract updated,
-docs updated, no secrets, deployed via the standard pipeline with a health check,
-acceptance criteria of the increment demonstrated.
+fake-device integration + frontend build/component tests) passing in CI,
+descriptor/messaging contract updated, docs updated, no secrets, deployed via
+the standard pipeline with a health check, acceptance criteria of the increment
+demonstrated.
 
 ---
 
 ## 19. Open questions and decisions needed
+
+**Resolved since v0.1:** Q5 — a web UI is required in v1: a responsive React +
+TypeScript + Vite app in `frontend/`, built into the service image and served by
+FastAPI (sections 8.6 and 12.1).
 
 | ID | Question | Why it matters | Proposed default | Owner |
 |----|----------|----------------|------------------|-------|
@@ -1178,11 +1355,10 @@ acceptance criteria of the increment demonstrated.
 | Q2 | Pico model: Pico W / network module? Which MQTT client library on devices? | Classic Pico has no network; affects payload size and TLS feasibility on device. | Assume Pico W, MQTT 3.1.1, small JSON. | Cruyff / firmware owner |
 | Q3 | Expected fleet size and message rates (devices, msgs/s, burst)? | Confirms/revises NFR performance targets and retention. | Design for 50 devices / 10 msg/s avg, 100 msg/s burst. | Product owner |
 | Q4 | How is the enrollment credential provisioned and rotated per device/batch? | Security of lazy enrollment; anti-cloning. | Fleet enrollment secret in vault + per-device token; phase 2 per-device broker credentials/mTLS. | Neeskens + Cruyff |
-| Q5 | Is a web UI for devices/commands required in v1, or API + Grafana only? | Major scope decision. | API + Grafana only in v1. | Product owner |
 | Q6 | Retention values (raw 30 d, rollups 2 y, commands 180 d)? | Storage sizing and year dashboard. | As proposed in section 11. | Product owner + Neeskens |
 | Q7 | Dashboard timezone: UTC or local (e.g. Europe/Rome)? | Day/month/year boundaries affect counts. | UTC stored; dashboard configurable, default UTC. | Product owner |
 | Q8 | Is firmware OTA in scope now or later? | If now, adds a large downlink workflow. | Out of scope v1. | Product owner |
-| Q9 | Per-device broker authentication (dynamic users vs app-layer token) in which increment? | Affects topic isolation and implementation. | App-layer validation + broker ACL in MVP; per-device broker credentials in increment 4. | Neeskens + Rep |
+| Q9 | Per-device broker authentication (dynamic users vs app-layer token) in which increment? | Affects topic isolation and implementation. | App-layer validation + broker ACL in MVP; per-device broker credentials in increment 5. | Neeskens + Rep |
 | Q10 | Multi-site / multi-tenant needed? | Data model and ACL scope. | Single fleet in v1. | Product owner |
 
 ---
@@ -1199,6 +1375,7 @@ MagicBox repo `.docs/adr/` and are owned by Neeskens).
 | ADR-P3 | RobotFile v1 + lazy enrollment over MQTT with server-assigned `device_id` | Manual pre-registration; REST registration | No manual setup vs need a sound enrollment credential and recovery flow. |
 | ADR-P4 | Grafana reads PostgreSQL rollups in v1 | Prometheus + exporters; Loki-derived metrics | No new stack and simple queries vs less flexible metric modelling; `/metrics` deferred. |
 | ADR-P5 | At-least-once messaging + idempotent handlers and device dedupe | Exactly-once (not achievable simply) | Robustness with small dedupe bookkeeping vs no exactly-once guarantee. |
+| ADR-P6 | Responsive React + TypeScript + Vite frontend in `frontend/`, built into the service image and served by FastAPI (StaticFiles + SPA fallback) | API + Grafana only; separate Node web server; Next.js SSR | One origin and one deployable vs adding Node/Vite build tooling and base-path handling behind Kong. |
 
 ---
 
@@ -1208,6 +1385,8 @@ MagicBox repo `.docs/adr/` and are owned by Neeskens).
    Grafana datasource, deploy, firewall), Cruyff (hardware/security).
 2. Neeskens runs the increment-0 MQTT spike; Rep validates the RobotFile schema
    and messaging contract with a skeleton parser.
-3. Answers to Q1–Q4 unblock increment 1; Q5–Q8 can be answered before increment 3.
+3. Answers to Q1–Q4 unblock increment 1; Q6–Q8 can be answered before
+   increment 4. Q5 is resolved: responsive React + TypeScript + Vite frontend in
+   `frontend/`, served by FastAPI (increment 3).
 
 No production code or infrastructure has been changed by this analysis.
