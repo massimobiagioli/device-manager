@@ -1,13 +1,63 @@
 # Portainer stack deployed by the Jenkinsfile (deploy/portainer_deploy.py).
 # APP_NAME (Jenkins job = app name), IMAGE_TAG (commit) and APP_PORT (from the
-# MagicBox apps registry) are set by the pipeline. The image is pushed to the
-# MagicBox registry by the pipeline and pulled from it by Portainer, which has
-# the registry login (ADR-0020). Loopback only: reachable from the LAN through
-# Kong at https://magicbox.local/<app>.
+# MagicBox apps registry) are set by the pipeline. Runtime settings/secrets
+# (DATABASE_URL, QUEUE_*, MQTT_*) are stored once in the Portainer stack
+# environment (from the vault) and preserved by portainer_deploy.py on updates.
+#
+# Host network keeps the API on loopback (127.0.0.1:${APP_PORT}, behind Kong)
+# and lets API and worker reach the loopback-only AMQPS listener as `magicbox`
+# (127.0.1.1, matching the MagicBox certificate SAN). Do not publish the
+# service on 0.0.0.0.
+x-app-environment: &app-environment
+  ENVIRONMENT: "${ENVIRONMENT:-production}"
+  LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+  DATABASE_URL: "${DATABASE_URL}"
+  RUN_MIGRATIONS_ON_STARTUP: "${RUN_MIGRATIONS_ON_STARTUP:-true}"
+  QUEUE_HOST: "${QUEUE_HOST:-magicbox}"
+  QUEUE_PORT: "${QUEUE_PORT:-5671}"
+  QUEUE_VHOST: "${QUEUE_VHOST:-/}"
+  QUEUE_USERNAME: "${QUEUE_USERNAME}"
+  QUEUE_PASSWORD: "${QUEUE_PASSWORD}"
+  QUEUE_TLS_ENABLED: "${QUEUE_TLS_ENABLED:-true}"
+  QUEUE_TLS_CA_PATH: "${QUEUE_TLS_CA_PATH:-/run/magicbox-ca.crt}"
+  QUEUE_DECLARE_TOPOLOGY: "${QUEUE_DECLARE_TOPOLOGY:-false}"
+  INGEST_BINDING_KEYS: "${INGEST_BINDING_KEYS:-dm.v1.enroll,dm.v1.*.up.#}"
+  MQTT_HOST: "${MQTT_HOST:-magicbox.local}"
+  MQTT_PORT: "${MQTT_PORT:-8883}"
+  MQTT_USERNAME: "${MQTT_USERNAME}"
+  MQTT_PASSWORD: "${MQTT_PASSWORD}"
+  MQTT_TLS_ENABLED: "${MQTT_TLS_ENABLED:-true}"
+  MQTT_TLS_CA_PATH: "${MQTT_TLS_CA_PATH:-/run/magicbox-ca.crt}"
+
 services:
   app:
     image: magicbox.local:5000/${APP_NAME}:${IMAGE_TAG}
     container_name: ${APP_NAME}
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:${APP_PORT}:8000"
+    network_mode: host
+    command:
+      - sh
+      - -c
+      - exec uvicorn app.main:app --host 127.0.0.1 --port ${APP_PORT}
+    environment: *app-environment
+    volumes:
+      - /opt/magicbox/portainer/certs/ca.crt:/run/magicbox-ca.crt:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:${APP_PORT}/health', timeout=2)\""]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  worker:
+    image: magicbox.local:5000/${APP_NAME}:${IMAGE_TAG}
+    container_name: ${APP_NAME}-worker
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      app:
+        condition: service_healthy
+    command: ["python", "-m", "app.worker"]
+    environment: *app-environment
+    volumes:
+      - /opt/magicbox/portainer/certs/ca.crt:/run/magicbox-ca.crt:ro

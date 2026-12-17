@@ -12,6 +12,10 @@ the LAN, not from Docker networks. A container on the host network reaches it on
 the loopback interface, and the MagicBox CA validates its certificate. The host
 port of the app comes from the MagicBox apps registry (apps.json, `make deploy`).
 
+Runtime settings and secrets (DATABASE_URL, QUEUE_*, MQTT_*) are provisioned
+once in the Portainer stack environment from the vault; this script preserves
+them on every Jenkins update and only overrides APP_NAME, APP_PORT and IMAGE_TAG.
+
 Environment:
     PORTAINER_TOKEN     API token (Jenkins credential "portainer-api-token"), required
     APP_NAME            app name = Jenkins job = Portainer stack, required
@@ -78,15 +82,26 @@ class Portainer:
             sys.exit(f"{method} {path}: HTTP {error.code} {error.read().decode(errors='replace')}")
 
 
+def merged_env(overrides: dict[str, str], existing: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Keep stack runtime settings/secrets while overriding pipeline values."""
+    merged = {
+        item["name"]: item["value"]
+        for item in existing
+        if item.get("name") and item["name"] not in overrides
+    }
+    merged.update(overrides)
+    return [{"name": name, "value": value} for name, value in sorted(merged.items())]
+
+
 def main() -> None:
     app_name = env("APP_NAME")
     endpoint_name = env("PORTAINER_ENDPOINT", "homelab")
     port = app_port(env("APPS_REGISTRY", "/run/magicbox-apps/apps.json"), app_name)
-    stack_env = [
-        {"name": "APP_NAME", "value": app_name},
-        {"name": "APP_PORT", "value": str(port)},
-        {"name": "IMAGE_TAG", "value": env("IMAGE_TAG")},
-    ]
+    overrides = {
+        "APP_NAME": app_name,
+        "APP_PORT": str(port),
+        "IMAGE_TAG": env("IMAGE_TAG"),
+    }
     portainer = Portainer(
         env("PORTAINER_URL", "https://magicbox.local:9443"),
         env("PORTAINER_TOKEN"),
@@ -108,6 +123,8 @@ def main() -> None:
     ]
     compose = STACK_FILE.read_text(encoding="utf-8")
     if stacks:
+        existing = portainer.call("GET", f"/api/stacks/{stacks[0]['Id']}")
+        stack_env = merged_env(overrides, existing.get("Env") or [])
         portainer.call(
             "PUT",
             f"/api/stacks/{stacks[0]['Id']}?endpointId={endpoint_id}",
@@ -115,6 +132,7 @@ def main() -> None:
         )
         action = "Updated"
     else:
+        stack_env = merged_env(overrides, [])
         portainer.call(
             "POST",
             f"/api/stacks/create/standalone/string?endpointId={endpoint_id}",
