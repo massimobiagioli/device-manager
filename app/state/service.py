@@ -51,12 +51,16 @@ def compute_online(
     heartbeat_interval_s: int,
     settings: Settings,
     now: datetime,
+    contact_required_from: datetime | None = None,
 ) -> bool:
     if device_status != "active" or last_seen_at is None:
         return False
     last_seen = ensure_utc(last_seen_at)
     current = ensure_utc(now)
     assert last_seen is not None and current is not None
+    gate = ensure_utc(contact_required_from)
+    if gate is not None and last_seen <= gate:
+        return False
     threshold = online_threshold_s(heartbeat_interval_s, settings)
     return (current - last_seen).total_seconds() <= threshold
 
@@ -91,11 +95,13 @@ def touch_contact(
         heartbeat_interval_s=interval,
         settings=settings,
         now=now,
+        contact_required_from=state.contact_required_from,
     )
     state.last_seen_at = now
     device.last_seen_at = now
     device.updated_at = now
     state.updated_at = now
+    state.contact_required_from = None
     if heartbeat:
         state.last_heartbeat_at = now
     is_active = device.status == "active"
@@ -136,6 +142,7 @@ def offline_sweep(
             heartbeat_interval_s=interval,
             settings=settings,
             now=current,
+            contact_required_from=state.contact_required_from,
         )
         if state.online and not is_online:
             state.online = False

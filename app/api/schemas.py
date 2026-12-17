@@ -90,3 +90,51 @@ class MessageListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class CommandDetail(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    device_id: uuid.UUID
+    descriptor_id: uuid.UUID | None
+    name: str
+    params: dict[str, Any]
+    status: str
+    issued_by: str | None
+    issued_at: datetime
+    sent_at: datetime | None
+    acked_at: datetime | None
+    completed_at: datetime | None
+    expires_at: datetime
+    result: dict[str, Any] | None
+    error: str | None
+    attempts: int
+    late_result: dict[str, Any] | None = None
+    late_result_at: datetime | None = None
+
+
+class CommandAccepted(BaseModel):
+    command_id: uuid.UUID
+    status: str
+    expires_at: datetime
+
+
+class CommandListResponse(BaseModel):
+    items: list[CommandDetail]
+    total: int
+    limit: int
+    offset: int
+
+
+class CommandCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    params: dict[str, Any] = {}
+
+
+class DevicePatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: str

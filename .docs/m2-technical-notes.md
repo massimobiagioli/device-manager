@@ -1,0 +1,100 @@
+# M2 technical notes — channels, commands and operator console
+
+## Scope delivered
+
+- **M2-US-01 channel ingestion**: `app/channels/validation.py` validates channel
+  payloads against the active RobotFile fields (string, integer, number,
+  boolean, enum, required, min/max, min_length/max_length, strict extra-field
+  rejection). `app/channels/service.py` dedupes by `(device_id, message_id)`,
+  persists `ok` and `rejected` rows in `messages` with structured error JSON,
+  updates contact only on accepted messages, rejects disabled devices and
+  undeclared channels, and leaves rejected rows out of valid traffic.
+- **M2-US-02 fake-device channels/lossy/duplicate**: fake-device simulates all
+  uplink channels, supports manual `send <channel> <json>`, deterministic
+  `lossy` drops/delays, and `duplicate` publishes the same `message_id` twice.
+- **M2-US-03 command API**: `POST /api/v1/devices/{id}/commands` validates the
+  command and params against the active descriptor at issue time, stores
+  `descriptor_id`, `issued_by` (`X-Operator-Id` header or `operator`),
+  `issued_at`, `expires_at = issued_at + timeout_s`, returns `202` with
+  `command_id`/`expires_at`, and returns RFC 7807 `404/409/422/503` as
+  appropriate. `GET /api/v1/commands/{id}` and
+  `GET /api/v1/devices/{id}/commands` expose history and full lifecycle fields.
+- **M2-US-04 dispatch/lifecycle**: API publishes `{"command_id": ...}` to
+  durable queue `dm.commands`; `CommandDispatcher` in the worker consumes it,
+  publishes the downlink document on `dm/v1/{device_id}/down/command` (QoS 1)
+  and marks the command `sent` after commit. Ack/result handlers drive
+  `pending -> sent -> acked -> succeeded|failed`; rejected ack marks `failed`;
+  duplicates are processed once; timeout sweep marks expired commands `timeout`
+  and late results are stored in `late_result`/`late_result_at` without
+  overwriting terminal states. If the process crashes between MQTT publish and
+  DB commit, queue redelivery may publish the same `command_id` again; the
+  device dedupes execution by `command_id`.
+- **M2-US-05 disable/enable**: `PATCH /api/v1/devices/{id}` validates
+  `status` (`active`/`disabled`). Disabled devices are never online and reject
+  commands (`409 device_disabled`) and ingest messages (`device_disabled`
+  rejected rows). Re-enabled devices stay offline (`contact_required_from`
+  gate) until a fresh valid message. Disabled state is also checked at dispatch.
+- **M2-US-06 fake-device commands**: fake-device subscribes to its downlink
+  topic after enrollment, dedupes by `command_id`, sends ack then result, and
+  supports delay, failure, rejection and silence/timeout; CLI scenarios
+  `command-fail`, `command-timeout`, `lossy`, `duplicate`, `offline`, manual
+  `send`.
+- **M2-US-07 end-to-end suite**: `tests/test_m2_integration.py` runs enroll,
+  channel data, duplicate/rejected messages, command success/failure/rejection,
+  timeout + late result, offline/disabled guards, duplicate command delivery
+  through the in-memory broker/queue/DB stack. Failure/timeout paths are covered
+  in `tests/test_commands.py` and `tests/test_channels.py`.
+- **M2-US-08 frontend scaffold/serving**: `frontend/` is React + TypeScript
+  strict + Vite with router, typed same-origin API client, lint/typecheck/test
+  scripts and committed source; Dockerfile builds it in a pinned Node stage and
+  copies only `frontend/dist` into the runtime image. `app/frontend.py` serves
+  static assets with no-cache `index.html`, immutable hashed assets, SPA
+  fallback for client routes, 404 for missing assets/unknown API paths, and
+  keeps `/api`, `/health`, `/docs`, `/openapi.json` ahead of the mount.
+- **M2-US-09 console**: screens `/devices`, `/devices/:id`, `/commands/:id`
+  with filters/pagination, descriptor viewer, messages with channel filter,
+  typed command form, confirmation, command timeline and explicit new-command
+  link; loading/empty/error states, skip link, labelled controls, keyboard focus
+  and mobile-first 360 px layout.
+- **Migration**: `0002_m2_commands` adds `commands.late_result`,
+  `commands.late_result_at`, timeout sweep index and
+  `device_state.contact_required_from`.
+
+## Queue / broker requirements for deployment (infra owner)
+
+- Declare durable queue `dm.commands` on RabbitMQ (default exchange routing key
+  `dm.commands`); the API publishes command ids to it and the worker consumes
+  from it with manual ack/nack.
+- Grant the shared queue user used by API+worker consume/write permissions for
+  `dm.commands` in addition to `dm.ingest`, retry/DLQ and `amq.topic`
+  publication rights. `QUEUE_DECLARE_TOPOLOGY=true` only on a local/dev broker.
+- MQTT ACL intent unchanged: server publishes replies and `down/command`;
+  test device subscribes to `down/command`. Gate P per-device isolation remains
+  M3; real-device/production enrollment and real commands remain NO-GO.
+
+## Frontend build/runtime notes
+
+- Public base path is build-time: `VITE_BASE_PATH=/device-manager/` in the
+  MagicBox image (default Dockerfile ARG), `/` locally. Vite `base`,
+  `import.meta.env.BASE_URL` and the BrowserRouter basename all derive from it;
+  API calls use `${BASE_URL}api/v1/...` on the same origin.
+- `node`/`npm` are build-only in the Dockerfile (`node:26.15.0-trixie-slim`);
+  FastAPI serves `frontend/dist` at runtime (`FRONTEND_DIST_DIR`). No Node in
+  the runtime image.
+- The repository working machine for Rep does not currently have Node/npm
+  installed; frontend lint/typecheck/test/build and lockfile generation are
+  run by the Docker frontend stage/Jenkins once Node tooling is available.
+  Python tests verify static serving, SPA fallback, cache headers and scaffold
+  invariants.
+
+## Known M2 limitations / deferred to M3
+
+- No explicit command retry endpoint (`FR-16` Could is M3-US-06); UI links to a
+  new command form that creates a new `command_id`.
+- No automatic command retry; timeouts are terminal.
+- API/gateway authentication (F-10) remains an explicit M1/M2 decision; app
+  records `X-Operator-Id` or `operator`.
+- Gate P residual risks remain: shared enrollment/device credentials, no
+  per-device broker ACLs, no device token verification on ingest, no
+  re-enrollment recovery, TLS server-auth only.
+- Rollups/dashboards/retention are M3 (`app/stats` skeleton only).

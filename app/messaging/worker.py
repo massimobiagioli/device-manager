@@ -7,7 +7,9 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.channels.service import ingest_channel_data
 from app.clock import Clock, utcnow
+from app.commands.service import apply_command_ack, apply_command_result
 from app.config import Settings
 from app.descriptor import RobotFileError
 from app.logging import get_logger, sanitize_text
@@ -113,11 +115,15 @@ class IngestWorker:
             self._handle_register(envelope, now)
         elif envelope.type == "heartbeat":
             self._handle_heartbeat(envelope, now)
+        elif envelope.type == "channel_data":
+            self._handle_channel(envelope, now)
+        elif envelope.type == "command_ack":
+            self._handle_command_event("command_ack", envelope, now)
+        elif envelope.type == "command_result":
+            self._handle_command_event("command_result", envelope, now)
         else:
-            # Channel data and command events belong to M2/M3. They are acknowledged
-            # as rejected during M1 and never retried as poison messages.
             logger.info(
-                "message type not implemented in M1",
+                "message type unsupported",
                 extra={
                     "event": "message_rejected",
                     "message_id": str(envelope.message_id),
@@ -207,6 +213,51 @@ class IngestWorker:
                 "device_id": str(envelope.device_id) if envelope.device_id else None,
                 "status": result.status,
                 "outcome": result.outcome,
+            },
+        )
+
+    def _handle_channel(self, envelope: Envelope, now: datetime) -> None:
+        with self.session_factory() as session:
+            try:
+                result = ingest_channel_data(session, envelope, self.settings, now=now)
+            except Exception:
+                session.rollback()
+                raise
+        logger.info(
+            "channel message handled",
+            extra={
+                "event": "channel_handled",
+                "message_id": str(envelope.message_id),
+                "device_id": str(envelope.device_id) if envelope.device_id else None,
+                "channel": envelope.channel,
+                "status": result.status,
+                "outcome": result.outcome,
+                "error_code": result.error.get("code") if result.error else None,
+            },
+        )
+
+    def _handle_command_event(self, event_kind: str, envelope: Envelope, now: datetime) -> None:
+        with self.session_factory() as session:
+            try:
+                if event_kind == "command_ack":
+                    result = apply_command_ack(session, envelope, self.settings, now=now)
+                else:
+                    result = apply_command_result(session, envelope, self.settings, now=now)
+            except Exception:
+                session.rollback()
+                raise
+        logger.info(
+            "command event handled",
+            extra={
+                "event": "command_event_handled",
+                "message_id": str(envelope.message_id),
+                "device_id": str(envelope.device_id) if envelope.device_id else None,
+                "message_type": envelope.type,
+                "command_id": str(result.command_id) if result.command_id else None,
+                "command_status": result.command_status,
+                "status": result.status,
+                "outcome": result.outcome,
+                "late": result.late,
             },
         )
 

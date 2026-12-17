@@ -266,3 +266,166 @@ def test_cli_refuses_plaintext_for_non_local_broker(monkeypatch, capsys) -> None
     )
     assert exit_code == 2
     assert "plaintext" in capsys.readouterr().err
+
+
+class CaptureTransport:
+    def __init__(self) -> None:
+        self.published: list[tuple[str, dict, int]] = []
+        self.subscribed: list[str] = []
+
+    def publish(self, topic: str, payload: dict, qos: int = 1) -> None:
+        self.published.append((topic, payload, qos))
+
+    def subscribe(self, topic_filter: str, qos: int = 1) -> None:
+        self.subscribed.append(topic_filter)
+
+    def wait_for_message(self, topic_filter: str, *, timeout: float = 10.0):
+        return None
+
+    def close(self) -> None:
+        pass
+
+
+def _loaded_client(tmp_path, robotfile):
+    state_path = tmp_path / "m2-state.json"
+    FakeDeviceState(
+        hardware_uid="fake-m2-state-01",
+        device_id="11111111-1111-4111-8111-111111111111",
+        device_token="secret",
+        enrolled_at="2026-12-17T12:00:00Z",
+        heartbeat_interval_s=30,
+    ).save(state_path)
+    transport = CaptureTransport()
+    client = FakeDeviceClient(transport, robotfile, state_file=state_path, timeout_s=0.1)
+    return client, transport
+
+
+def test_fake_device_lossy_duplicate_and_manual_send(tmp_path) -> None:
+    robotfile = parse_robotfile_yaml(VALID_ROBOTFILE.read_text(encoding="utf-8"))
+    client, transport = _loaded_client(tmp_path, robotfile)
+    first = client.run_lossy_channels(count=6, seed=11, delay_s=0, sleep_fn=lambda _: None)
+    assert len(transport.published) == first["sent"]
+    transport.published.clear()
+    second = client.run_lossy_channels(count=6, seed=11, delay_s=0, sleep_fn=lambda _: None)
+    assert first == second
+    assert first["sent"] + first["dropped"] == 6
+    assert first["delayed"] <= first["sent"]
+    assert len(transport.published) == second["sent"]
+    assert all(
+        topic.startswith("dm/v1/11111111-1111-4111-8111-111111111111/up/channel/")
+        for topic, _, _ in transport.published
+    )
+
+    transport.published.clear()
+    result = client.run_duplicate_channel(channel="telemetry", seed=1)
+    assert len(transport.published) == 2
+    payloads = [payload for _, payload, _ in transport.published]
+    assert payloads[0]["message_id"] == payloads[1]["message_id"] == result["message_id"]
+    assert payloads[0]["payload"] == payloads[1]["payload"]
+
+    envelope = client.send_channel_data("telemetry", {"temperature": 21, "relay_on": False})
+    assert envelope["type"] == "channel_data"
+    assert envelope["channel"] == "telemetry"
+    assert transport.published[-1][0].endswith("/up/channel/telemetry")
+
+
+def test_fake_device_command_behaviors_and_deduplication(tmp_path) -> None:
+    robotfile = parse_robotfile_yaml(VALID_ROBOTFILE.read_text(encoding="utf-8"))
+    client, transport = _loaded_client(tmp_path, robotfile)
+    command = {
+        "spec_version": "1",
+        "command_id": "c1a2b3c4-d5e6-4f70-8a9b-0c1d2e3f4a5b",
+        "device_id": client.device_id,
+        "name": "set_relay",
+        "params": {"on": True},
+    }
+    outcome = client.handle_command(command)
+    assert outcome["status"] == "succeeded"
+    kinds = [payload["type"] for _, payload, _ in transport.published]
+    assert kinds == ["command_ack", "command_result"]
+    assert transport.published[0][1]["payload"]["status"] == "accepted"
+    assert transport.published[1][1]["payload"]["status"] == "succeeded"
+
+    # Same command_id delivered again is not executed or answered twice.
+    before = len(transport.published)
+    duplicate = client.handle_command(command)
+    assert duplicate["status"] == "duplicate"
+    assert duplicate["executed"] is False
+    assert len(transport.published) == before
+
+    # Failure, rejection and silence behaviors.
+    fail_cmd = {**command, "command_id": "c0000000-0000-4000-8000-000000000001"}
+    assert client.handle_command(fail_cmd, behavior="fail")["status"] == "failed"
+    assert transport.published[-1][1]["payload"]["status"] == "failed"
+    assert transport.published[-1][1]["payload"]["error"] == "simulated command failure"
+
+    reject_cmd = {**command, "command_id": "c0000000-0000-4000-8000-000000000002"}
+    assert (
+        client.handle_command(reject_cmd, behavior="reject", error="nope")["status"] == "rejected"
+    )
+    assert transport.published[-1][1]["type"] == "command_ack"
+    assert transport.published[-1][1]["payload"]["status"] == "rejected"
+    assert transport.published[-1][1]["payload"]["reason"] == "nope"
+
+    silent_cmd = {**command, "command_id": "c0000000-0000-4000-8000-000000000003"}
+    before = len(transport.published)
+    assert client.handle_command(silent_cmd, behavior="silence")["status"] == "silent"
+    assert len(transport.published) == before
+
+    unknown_cmd = {
+        **command,
+        "command_id": "c0000000-0000-4000-8000-000000000004",
+        "name": "not_declared",
+    }
+    assert client.handle_command(unknown_cmd)["status"] == "rejected"
+    assert transport.published[-1][1]["payload"]["reason"] == "unknown command"
+
+
+def test_cli_manual_send_and_scenarios(monkeypatch, tmp_path, capsys) -> None:
+    robotfile = parse_robotfile_yaml(VALID_ROBOTFILE.read_text(encoding="utf-8"))
+    client, transport = _loaded_client(tmp_path, robotfile)
+    monkeypatch.setenv("FAKE_DEVICE_MQTT_USERNAME", "dm-test-device")
+    monkeypatch.setenv("FAKE_DEVICE_MQTT_PASSWORD", "secret")
+    monkeypatch.setattr(cli, "_build_transport", lambda *a, **k: transport)
+    code = cli.main(
+        [
+            "send",
+            "--robotfile",
+            str(VALID_ROBOTFILE),
+            "--state-file",
+            str(tmp_path / "m2-state.json"),
+            "--hardware-uid",
+            "fake-m2-state-01",
+            "--allow-test-broker",
+            "telemetry",
+            '{"temperature": 20.5, "relay_on": true}',
+        ]
+    )
+    assert code == 0
+    output = json.loads(capsys.readouterr().out.strip())
+    assert output["status"] == "sent"
+    assert output["channel"] == "telemetry"
+    assert transport.published[-1][0].endswith("/up/channel/telemetry")
+
+    transport.published.clear()
+    code = cli.main(
+        [
+            "duplicate",
+            "--robotfile",
+            str(VALID_ROBOTFILE),
+            "--state-file",
+            str(tmp_path / "m2-state.json"),
+            "--hardware-uid",
+            "fake-m2-state-01",
+            "--allow-test-broker",
+            "--channel",
+            "telemetry",
+            "--seed",
+            "1",
+        ]
+    )
+    assert code == 0
+    output = json.loads(capsys.readouterr().out.strip())
+    assert output["sent"] == 2
+    assert len(transport.published) == 2
+    assert transport.published[0][1]["message_id"] == transport.published[1][1]["message_id"]

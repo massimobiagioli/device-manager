@@ -19,10 +19,12 @@ from app.api.schemas import (
     DeviceDetail,
     DeviceListItem,
     DeviceListResponse,
+    DevicePatchRequest,
     MessageItem,
     MessageListResponse,
 )
 from app.clock import Clock, ensure_utc
+from app.commands.service import CommandError, set_device_status
 from app.config import Settings
 from app.descriptor.parser import HARDWARE_VALUES
 from app.messaging.envelope import (
@@ -110,6 +112,7 @@ def _device_item(
         heartbeat_interval_s=interval,
         settings=settings,
         now=now,
+        contact_required_from=state.contact_required_from if state else None,
     )
     descriptor_version = active.version if active else None
     return DeviceListItem(
@@ -207,17 +210,12 @@ def _get_device_or_404(session: Session, device_id: uuid.UUID) -> Device:
     return device
 
 
-@router.get("/devices/{device_id}", response_model=DeviceDetail)
-def get_device(
-    device_id: uuid.UUID,
-    request: Request,
-    session: SessionDep,
-    settings: SettingsDep,
-    clock: ClockDep,
+def _device_detail(
+    session: Session,
+    device: Device,
+    settings: Settings,
+    now: datetime,
 ) -> DeviceDetail:
-    device = _get_device_or_404(session, device_id)
-    now = ensure_utc(clock())
-    assert now is not None
     state = session.get(DeviceState, device.id)
     base = _device_item(session, device, state, settings, now)
     active = (
@@ -245,6 +243,44 @@ def get_device(
         active_descriptor=active_detail,
         last_command=last_command,
     )
+
+
+@router.get("/devices/{device_id}", response_model=DeviceDetail)
+def get_device(
+    device_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    clock: ClockDep,
+) -> DeviceDetail:
+    device = _get_device_or_404(session, device_id)
+    now = ensure_utc(clock())
+    assert now is not None
+    return _device_detail(session, device, settings, now)
+
+
+@router.patch("/devices/{device_id}", response_model=DeviceDetail)
+def patch_device(
+    device_id: uuid.UUID,
+    body: DevicePatchRequest,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    clock: ClockDep,
+) -> DeviceDetail:
+    now = ensure_utc(clock())
+    assert now is not None
+    try:
+        device = set_device_status(session, device_id, body.status, now=now)
+    except CommandError as exc:
+        raise ProblemException(
+            exc.status_code,
+            exc.title,
+            exc.detail,
+            exc.code,
+            extensions={"errors": exc.errors} if exc.errors else None,
+        ) from exc
+    return _device_detail(session, device, settings, now)
 
 
 @router.get("/devices/{device_id}/descriptors", response_model=DescriptorListResponse)

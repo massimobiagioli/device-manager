@@ -228,6 +228,83 @@ class MemoryDeviceTransport:
         pass
 
 
+class MemoryCommandQueue:
+    """In-memory dm.commands queue with manual ack/nack/requeue semantics."""
+
+    def __init__(self, settings: Settings, clock: Callable[[], datetime]) -> None:
+        self.settings = settings
+        self.clock = clock
+        self.ready: deque[Delivery] = deque()
+        self.acked: list[int | None] = []
+        self.nacked: list[tuple[int | None, bool]] = []
+        self._tag = 0
+        self._active: dict[int, Delivery] = {}
+
+    def _next_tag(self) -> int:
+        self._tag += 1
+        return self._tag
+
+    def enqueue_command(self, command_id: uuid.UUID | str) -> Delivery:
+        body = json.dumps({"command_id": str(command_id)}, separators=(",", ":")).encode("utf-8")
+        delivery = Delivery(
+            body=body,
+            routing_key=self.settings.commands_queue,
+            headers={},
+            delivery_tag=self._next_tag(),
+        )
+        self.ready.append(delivery)
+        return delivery
+
+    def ack(self, delivery_tag: int | None) -> None:
+        self.acked.append(delivery_tag)
+        if delivery_tag is not None:
+            self._active.pop(delivery_tag, None)
+
+    def nack(self, delivery_tag: int | None, *, requeue: bool = True) -> None:
+        self.nacked.append((delivery_tag, requeue))
+        if delivery_tag is None:
+            return
+        delivery = self._active.pop(delivery_tag, None)
+        if delivery is None:
+            return
+        if requeue:
+            delivery.redelivered = True
+            self.ready.append(delivery)
+
+    def deliver_one(self, dispatcher) -> bool:
+        if not self.ready:
+            return False
+        delivery = self.ready.popleft()
+        if delivery.delivery_tag is not None:
+            self._active[delivery.delivery_tag] = delivery
+        dispatcher.process_delivery(delivery, self)
+        return True
+
+    def drain(self, dispatcher) -> int:
+        processed = 0
+        while self.ready:
+            self.deliver_one(dispatcher)
+            processed += 1
+        return processed
+
+
+class MemoryCommandPublisher:
+    """API-side command publisher that writes command_id messages to MemoryCommandQueue."""
+
+    def __init__(self, queue: MemoryCommandQueue) -> None:
+        self.queue = queue
+        self.fail_next = False
+        self.closed = False
+
+    def publish_command(self, command_id: uuid.UUID) -> None:
+        if self.fail_next:
+            raise RuntimeError("command queue unavailable")
+        self.queue.enqueue_command(command_id)
+
+    def close(self) -> None:
+        self.closed = True
+
+
 class BusPublisher:
     def __init__(self, broker: InMemoryMqttBroker) -> None:
         self.broker = broker

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import ssl
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -114,6 +116,7 @@ class RabbitMQTransport:
                 routing_key=binding_key,
             )
         channel.queue_declare(queue=settings.ingest_dlq, durable=True)
+        channel.queue_declare(queue=settings.commands_queue, durable=True)
         for index, delay_s in enumerate(settings.retry_backoffs, start=1):
             retry_queue = f"{settings.retry_queue_prefix}.{index}"
             channel.queue_declare(
@@ -131,15 +134,13 @@ class RabbitMQTransport:
                 "event": "queue_topology_declared",
                 "ingest_queue": settings.ingest_queue,
                 "dlq": settings.ingest_dlq,
+                "commands_queue": settings.commands_queue,
                 "exchange": exchange,
                 "binding_keys": list(settings.ingest_binding_key_list),
             },
         )
 
-    def start_consuming(self, on_message) -> None:
-        channel = self.channel
-        channel.basic_qos(prefetch_count=self.settings.worker_prefetch)
-
+    def _delivery_callback(self, callback):
         def _callback(ch, method, properties, body) -> None:
             headers = dict(properties.headers or {})
             delivery = Delivery(
@@ -149,13 +150,24 @@ class RabbitMQTransport:
                 delivery_tag=method.delivery_tag,
                 redelivered=bool(method.redelivered),
             )
-            on_message(delivery, self)
+            callback(delivery, self)
 
+        return _callback
+
+    def start_consuming(self, on_message, on_command=None) -> None:
+        channel = self.channel
+        channel.basic_qos(prefetch_count=self.settings.worker_prefetch)
         channel.basic_consume(
             queue=self.settings.ingest_queue,
-            on_message_callback=_callback,
+            on_message_callback=self._delivery_callback(on_message),
             auto_ack=False,
         )
+        if on_command is not None:
+            channel.basic_consume(
+                queue=self.settings.commands_queue,
+                on_message_callback=self._delivery_callback(on_command),
+                auto_ack=False,
+            )
 
     def process_events(self, timeout: float = 1.0) -> None:
         if self._connection is not None and self._connection.is_open:
@@ -165,6 +177,23 @@ class RabbitMQTransport:
         if delivery_tag is None:
             return
         self.channel.basic_ack(delivery_tag=delivery_tag)
+
+    def nack(self, delivery_tag: int | None, *, requeue: bool = True) -> None:
+        if delivery_tag is None:
+            return
+        self.channel.basic_nack(delivery_tag=delivery_tag, requeue=requeue)
+
+    def publish_command_id(self, command_id: uuid.UUID) -> None:
+        body = json.dumps({"command_id": str(command_id)}, separators=(",", ":")).encode("utf-8")
+        self.channel.basic_publish(
+            exchange="",
+            routing_key=self.settings.commands_queue,
+            body=body,
+            properties=pika.BasicProperties(
+                content_type="application/json",
+                delivery_mode=2,
+            ),
+        )
 
     def _publish(self, routing_key: str, body: bytes, headers: dict[str, Any]) -> None:
         safe_headers = {
@@ -214,3 +243,21 @@ class RabbitMQTransport:
             return False, "unavailable"
         finally:
             transport.close()
+
+
+class RabbitCommandPublisher:
+    """Publishes command ids to dm.commands from the API process."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+
+    def publish_command(self, command_id: uuid.UUID) -> None:
+        transport = RabbitMQTransport(self.settings)
+        try:
+            transport.connect(timeout=self.settings.queue_health_timeout_s)
+            transport.publish_command_id(command_id)
+        finally:
+            transport.close()
+
+    def close(self) -> None:
+        return None

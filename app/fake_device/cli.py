@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -94,11 +96,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="scenario", required=True)
 
-    normal = subparsers.add_parser("normal", help="Enroll if needed and send heartbeats")
+    normal = subparsers.add_parser(
+        "normal", help="Enroll if needed, send heartbeats/channel data and answer commands"
+    )
     _common_options(normal)
     normal.add_argument("--heartbeat-count", type=int, default=None)
+    normal.add_argument("--channel-interval", type=float, default=5.0)
+    normal.add_argument("--channel-count", type=int, default=0)
     normal.add_argument("--duration", type=float, default=None)
     normal.add_argument("--speed", type=float, default=1.0)
+    normal.add_argument("--seed", type=int, default=0)
+    normal.add_argument(
+        "--command-behavior",
+        choices=["normal", "fail", "reject", "silence"],
+        default="normal",
+    )
+    normal.add_argument("--command-delay", type=float, default=0.0)
     normal.add_argument("--force-enroll", action="store_true")
 
     offline = subparsers.add_parser("offline", help="Stop heartbeats for a while, then resume")
@@ -116,7 +129,135 @@ def build_parser() -> argparse.ArgumentParser:
 
     reregister = subparsers.add_parser("re-register", help="Send register with a new RobotFile")
     _common_options(reregister)
+
+    lossy = subparsers.add_parser(
+        "lossy", help="Send channel data dropping/delaying a deterministic subset"
+    )
+    _common_options(lossy)
+    lossy.add_argument("--count", type=int, default=6)
+    lossy.add_argument("--seed", type=int, default=0)
+    lossy.add_argument("--drop-rate", type=float, default=0.34)
+    lossy.add_argument("--delay-rate", type=float, default=0.34)
+    lossy.add_argument("--delay-seconds", type=float, default=0.05)
+
+    duplicate = subparsers.add_parser("duplicate", help="Publish the same channel message_id twice")
+    _common_options(duplicate)
+    duplicate.add_argument("--channel", default=None)
+    duplicate.add_argument("--seed", type=int, default=0)
+
+    for name, help_text in (
+        ("command-fail", "Answer commands with a failed result"),
+        ("command-timeout", "Ignore commands so they time out"),
+    ):
+        scenario = subparsers.add_parser(name, help=help_text)
+        _common_options(scenario)
+        scenario.add_argument("--heartbeat-count", type=int, default=None)
+        scenario.add_argument("--channel-interval", type=float, default=5.0)
+        scenario.add_argument("--channel-count", type=int, default=0)
+        scenario.add_argument("--duration", type=float, default=30.0)
+        scenario.add_argument("--speed", type=float, default=1.0)
+        scenario.add_argument("--seed", type=int, default=0)
+        scenario.add_argument("--command-delay", type=float, default=0.0)
+        scenario.add_argument("--force-enroll", action="store_true")
+
+    manual_send = subparsers.add_parser(
+        "send", help="Publish a manual channel payload (send <channel> <json>)"
+    )
+    _common_options(manual_send)
+    manual_send.add_argument("channel")
+    manual_send.add_argument("payload", help="JSON object payload")
     return parser
+
+
+def _ensure_enrolled(client: FakeDeviceClient, args: argparse.Namespace) -> int | None:
+    if client.device_id and not getattr(args, "force_enroll", False):
+        return None
+    device_transport = client.transport
+    enroll_transport = None
+    if _has_separate_enroll_credentials():
+        enroll_transport = _build_transport(
+            args, client.device_id or client.hardware_uid, enroll=True
+        )
+        client.transport = enroll_transport
+    try:
+        reply = client.enroll()
+    finally:
+        if enroll_transport is not None:
+            enroll_transport.close()
+            client.transport = device_transport
+    if reply.get("status") != "accepted":
+        print(json.dumps(_safe_reply(reply), sort_keys=True))
+        return 2
+    print(
+        json.dumps(
+            {"status": "enrolled", **client.state.public_dict()},
+            sort_keys=True,
+        )
+    )
+    return None
+
+
+def _run_live_session(
+    client: FakeDeviceClient,
+    args: argparse.Namespace,
+    *,
+    command_behavior: str,
+) -> dict[str, Any]:
+    client.subscribe_commands()
+    speed = max(0.01, args.speed)
+    heartbeat_interval = max(0.01, client.robotfile.heartbeat_interval_s / speed)
+    channel_interval = max(0.01, args.channel_interval / speed)
+    started = time.monotonic()
+    next_heartbeat = started
+    next_channel = started if args.channel_count else None
+    heartbeats = 0
+    channel_messages = 0
+    commands = 0
+    stop = threading.Event()
+    try:
+        while not stop.is_set():
+            handled = client.handle_pending_commands(
+                behavior=command_behavior,
+                delay_s=args.command_delay,
+                timeout=0.02,
+            )
+            commands += len(handled)
+            now = time.monotonic()
+            if args.duration is not None and now - started >= args.duration:
+                break
+            if args.heartbeat_count is not None and heartbeats >= args.heartbeat_count:
+                if not args.channel_count or channel_messages >= args.channel_count:
+                    if args.duration is None:
+                        break
+            if next_heartbeat is not None and now >= next_heartbeat:
+                if args.heartbeat_count is None or heartbeats < args.heartbeat_count:
+                    client.send_heartbeat(uptime_s=heartbeats * int(heartbeat_interval))
+                    heartbeats += 1
+                next_heartbeat = now + heartbeat_interval
+                if args.heartbeat_count is not None and heartbeats >= args.heartbeat_count:
+                    next_heartbeat = None
+            if next_channel is not None and now >= next_channel:
+                if channel_messages < args.channel_count:
+                    for channel in client.robotfile.channels:
+                        if channel_messages >= args.channel_count:
+                            break
+                        rng = random.Random(args.seed + channel_messages)
+                        payload = client.generate_channel_payload(channel.name, rng=rng)
+                        client.send_channel_data(channel.name, payload)
+                        channel_messages += 1
+                next_channel = now + channel_interval
+                if channel_messages >= args.channel_count:
+                    next_channel = None
+            time.sleep(0.02)
+    except KeyboardInterrupt:
+        stop.set()
+    return {
+        "status": "ok",
+        "heartbeats": heartbeats,
+        "channel_messages": channel_messages,
+        "commands_handled": commands,
+        **client.state.public_dict(),
+    }
 
 
 def _credentials(args: argparse.Namespace, *, enroll: bool = False) -> tuple[str, str, str]:
@@ -251,46 +392,64 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
 
             if args.scenario == "normal":
-                if args.force_enroll or not client.device_id:
-                    device_transport = transport
-                    enroll_transport = None
-                    if _has_separate_enroll_credentials():
-                        enroll_transport = _build_transport(
-                            args,
-                            client.device_id or client.hardware_uid,
-                            enroll=True,
-                        )
-                        client.transport = enroll_transport
-                    try:
-                        reply = client.enroll()
-                    finally:
-                        if enroll_transport is not None:
-                            enroll_transport.close()
-                            client.transport = device_transport
-                    if reply.get("status") != "accepted":
-                        print(json.dumps(_safe_reply(reply), sort_keys=True))
-                        return 2
-                    print(
-                        json.dumps(
-                            {"status": "enrolled", **client.state.public_dict()},
-                            sort_keys=True,
-                        )
-                    )
-                speed = max(0.01, args.speed)
-                interval = max(0.01, robotfile.heartbeat_interval_s / speed)
-                stop = threading.Event()
+                enroll_code = _ensure_enrolled(client, args)
+                if enroll_code is not None:
+                    return enroll_code
+                result = _run_live_session(client, args, command_behavior=args.command_behavior)
+                print(json.dumps(result, sort_keys=True))
+                return 0
+
+            if args.scenario in ("command-fail", "command-timeout"):
+                enroll_code = _ensure_enrolled(client, args)
+                if enroll_code is not None:
+                    return enroll_code
+                result = _run_live_session(
+                    client,
+                    args,
+                    command_behavior=("fail" if args.scenario == "command-fail" else "silence"),
+                )
+                print(json.dumps(result, sort_keys=True))
+                return 0
+
+            if args.scenario == "lossy":
+                if not client.device_id:
+                    raise SystemExit("State file has no enrolled device_id; enroll first")
+                result = client.run_lossy_channels(
+                    count=args.count,
+                    seed=args.seed,
+                    drop_rate=args.drop_rate,
+                    delay_rate=args.delay_rate,
+                    delay_s=args.delay_seconds,
+                )
+                print(json.dumps(result, sort_keys=True))
+                return 0
+
+            if args.scenario == "duplicate":
+                if not client.device_id:
+                    raise SystemExit("State file has no enrolled device_id; enroll first")
+                result = client.run_duplicate_channel(channel=args.channel, seed=args.seed)
+                print(json.dumps(result, sort_keys=True))
+                return 0
+
+            if args.scenario == "send":
+                if not client.device_id:
+                    raise SystemExit("State file has no enrolled device_id; enroll first")
                 try:
-                    client.send_heartbeats(
-                        count=args.heartbeat_count,
-                        interval_s=interval,
-                        duration_s=args.duration,
-                        stop_event=stop,
-                    )
-                except KeyboardInterrupt:
-                    stop.set()
+                    payload = json.loads(args.payload)
+                except json.JSONDecodeError as exc:
+                    print(f"fake-device error: invalid JSON payload: {exc}", file=sys.stderr)
+                    return 2
+                if not isinstance(payload, dict):
+                    print("fake-device error: payload must be a JSON object", file=sys.stderr)
+                    return 2
+                envelope = client.send_channel_data(args.channel, payload)
                 print(
                     json.dumps(
-                        {"status": "ok", **client.state.public_dict()},
+                        {
+                            "status": "sent",
+                            "channel": args.channel,
+                            "message_id": envelope["message_id"],
+                        },
                         sort_keys=True,
                     )
                 )

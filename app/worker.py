@@ -8,6 +8,8 @@ import time
 from types import FrameType
 
 from app.clock import utcnow
+from app.commands.dispatcher import CommandDispatcher
+from app.commands.service import command_timeout_sweep
 from app.config import Settings, get_settings
 from app.logging import configure_logging, get_logger, sanitize_text
 from app.messaging.mqtt import MqttPublisher, PahoMqttPublisher
@@ -33,6 +35,7 @@ def run_worker(
     mqtt_publisher = publisher or PahoMqttPublisher(settings)
     queue_transport = transport or RabbitMQTransport(settings)
     worker = IngestWorker(session_factory, settings, mqtt_publisher, clock=utcnow)
+    command_dispatcher = CommandDispatcher(session_factory, settings, mqtt_publisher, clock=utcnow)
     stop = stop_event or threading.Event()
 
     if stop_event is None:
@@ -59,16 +62,29 @@ def run_worker(
                 },
             )
 
+    def _on_command(delivery, ops) -> None:
+        try:
+            command_dispatcher.process_delivery(delivery, ops)
+        except Exception as exc:
+            logger.error(
+                "unhandled error in command consumer callback",
+                extra={
+                    "event": "command_callback_error",
+                    "error": sanitize_text(f"{type(exc).__name__}: {exc}")[:300],
+                },
+            )
+
     reconnect_delay = 1.0
     last_heartbeat = 0.0
     last_sweep = 0.0
+    last_command_sweep = 0.0
     logger.info("worker starting", extra={"event": "worker_start", "worker_id": settings.worker_id})
     try:
         while not stop.is_set():
             try:
                 queue_transport.connect()
                 queue_transport.declare_topology()
-                queue_transport.start_consuming(_on_message)
+                queue_transport.start_consuming(_on_message, _on_command)
                 reconnect_delay = 1.0
                 logger.info("worker connected to queue", extra={"event": "worker_connected"})
                 while not stop.is_set():
@@ -90,6 +106,14 @@ def run_worker(
                                 session.rollback()
                                 raise
                         last_sweep = now_mono
+                    if now_mono - last_command_sweep >= settings.command_timeout_sweep_interval_s:
+                        with session_factory() as session:
+                            try:
+                                command_timeout_sweep(session, settings, now=utcnow())
+                            except Exception:
+                                session.rollback()
+                                raise
+                        last_command_sweep = now_mono
             except Exception as exc:
                 if stop.is_set():
                     break

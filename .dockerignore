@@ -13,3 +13,5 @@ README.md
 .fake-device*.json
 fake-device-state*.json
 magicbox-ca.crt
+frontend/node_modules
+frontend/dist

@@ -1,5 +1,16 @@
 # syntax=docker/dockerfile:1
 
+# Frontend build stage: compile the React + TypeScript + Vite app to static assets.
+# Node is build-only and never present in the runtime image.
+FROM node:26.15.0-trixie-slim AS frontend-build
+WORKDIR /frontend
+COPY frontend/package*.json ./
+RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+COPY frontend/ ./
+ARG VITE_BASE_PATH=/device-manager/
+ENV VITE_BASE_PATH=${VITE_BASE_PATH}
+RUN npm run lint && npm run typecheck && npm test && npm run build
+
 # Build stage: resolve dependencies from uv.lock into /app/.venv.
 FROM python:3.15.2-slim-trixie AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /usr/local/bin/uv
@@ -24,13 +35,15 @@ COPY examples ./examples
 COPY deploy ./deploy
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Runtime stage: same Python, no uv, non-root user.
+# Runtime stage: same Python, built frontend static files, no uv or Node.
 FROM python:3.15.2-slim-trixie
 RUN useradd --system --uid 10001 --no-create-home app
 WORKDIR /app
 COPY --from=build --chown=app:app /app /app
+COPY --from=frontend-build --chown=app:app /frontend/dist /app/frontend/dist
 ENV PATH="/app/.venv/bin:$PATH" \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    FRONTEND_DIST_DIR=/app/frontend/dist
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \

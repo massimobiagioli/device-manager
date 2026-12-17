@@ -7,13 +7,15 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.api.commands import router as commands_router
 from app.api.devices import router as devices_router
 from app.api.errors import install_error_handlers
 from app.clock import Clock, utcnow
 from app.config import Settings, get_settings
+from app.frontend import mount_frontend
 from app.health import QueueHealthCheck, health_payload
 from app.logging import configure_logging
-from app.messaging.rabbitmq import RabbitMQTransport
+from app.messaging.rabbitmq import RabbitCommandPublisher, RabbitMQTransport
 from app.persistence.migrations import run_migrations
 from app.persistence.session import create_db_engine, create_session_factory
 
@@ -24,6 +26,7 @@ def create_app(
     engine=None,
     session_factory=None,
     queue_health_check: QueueHealthCheck | None = None,
+    command_publisher=None,
     clock: Clock = utcnow,
     run_startup_migrations: bool | None = None,
 ) -> FastAPI:
@@ -36,6 +39,7 @@ def create_app(
         session_factory = create_session_factory(resolved_engine)
 
     queue_check = queue_health_check or (lambda: RabbitMQTransport.check_health(settings))
+    resolved_command_publisher = command_publisher or RabbitCommandPublisher(settings)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -47,7 +51,12 @@ def create_app(
         )
         if should_migrate:
             run_migrations(settings)
-        yield
+        try:
+            yield
+        finally:
+            close_publisher = getattr(resolved_command_publisher, "close", None)
+            if callable(close_publisher):
+                close_publisher()
 
     application = FastAPI(
         title=settings.app_name,
@@ -59,10 +68,12 @@ def create_app(
     application.state.engine = resolved_engine
     application.state.session_factory = session_factory
     application.state.queue_health_check = queue_check
+    application.state.command_publisher = resolved_command_publisher
     application.state.clock = clock
 
     install_error_handlers(application)
     application.include_router(devices_router)
+    application.include_router(commands_router)
 
     @application.get("/health", tags=["health"])
     def health(request: Request) -> JSONResponse:
@@ -74,6 +85,8 @@ def create_app(
         )
         return JSONResponse(status_code=status_code, content=payload)
 
+    # Mount last so /api, /health, /docs and /openapi.json always win.
+    mount_frontend(application, settings.frontend_dist_dir)
     return application
 
 

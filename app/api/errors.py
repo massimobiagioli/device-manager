@@ -24,6 +24,7 @@ class ProblemException(Exception):
         *,
         type_uri: str = "about:blank",
         headers: dict[str, str] | None = None,
+        extensions: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(detail)
         self.status_code = status_code
@@ -32,6 +33,7 @@ class ProblemException(Exception):
         self.code = code
         self.type_uri = type_uri
         self.headers = headers
+        self.extensions = extensions
 
 
 def problem_response(
@@ -71,6 +73,7 @@ def install_error_handlers(app: FastAPI) -> None:
             code=exc.code,
             type_uri=exc.type_uri,
             headers=exc.headers,
+            extensions=exc.extensions,
         )
 
     @app.exception_handler(RequestValidationError)

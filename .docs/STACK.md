@@ -22,6 +22,13 @@ Change them deliberately and re-run the pipeline.
 | ruff | `0.17.3` | `pyproject.toml` (dev) | Lint + format (`E F I UP B`, line-length 100) |
 | pytest | `9.2.0` | `pyproject.toml` (dev) | Unit and integration tests |
 | httpx | `0.28.1` | `pyproject.toml` (dev) | Test client / HTTP calls |
+| Node.js (frontend build only) | `26.15.0` (`node:26.15.0-trixie-slim`) | `Dockerfile` | Builds React + TypeScript + Vite assets; not in runtime image |
+| React / React DOM | `19.3.1` | `frontend/package.json` | Operator console UI |
+| React Router DOM | `7.18.8` | `frontend/package.json` | Client-side routes with Kong base path |
+| Vite / plugin-react | `8.4.4` / `6.3.1` | `frontend/package.json` | Frontend dev/build and asset hashing |
+| TypeScript | `6.0.3` | `frontend/package.json` | Strict type-check (`tsc --noEmit`) |
+| Vitest / jsdom / Testing Library | `5.1.2` / `31.3.0` / `16.3.3` | `frontend/package.json` | Frontend component tests |
+| ESLint / typescript-eslint | `10.17.0` / `8.76.0` | `frontend/package.json` | Frontend lint |
 
 ## Platform (MagicBox, provided by infra)
 
@@ -46,7 +53,8 @@ TLS-only on `magicbox.local:8883` with the MagicBox CA (128 KiB authenticated
 packet limit). MQTT topic `dm/v1/...` maps to `amq.topic` routing key
 `dm.v1...`; durable queues `dm.ingest`, `dm.ingest.dlq`,
 `dm.ingest.retry.1..3`; `dm.ingest` is bound only to `dm.v1.enroll` and
-`dm.v1.*.up.#`. AMQPS `magicbox:5671` is loopback-only for the worker;
+`dm.v1.*.up.#`; durable `dm.commands` carries API command ids to the worker
+(infra declaration/ACL required for M2 deploy). AMQPS `magicbox:5671` is loopback-only for the worker;
 AMQP/management are loopback-only too. Anonymous access is disabled; MQTT
 users have `amq.topic` write/read plus topic permissions (least privilege,
 shared test credentials pending Gate P per-device ACLs). Broker config and

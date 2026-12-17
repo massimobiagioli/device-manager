@@ -35,10 +35,14 @@ class Settings(BaseSettings):
     max_descriptor_payload_bytes: int = 64 * 1024
     max_robotfile_bytes: int = 64 * 1024
 
+    # Built React frontend (copied into the runtime image by the Dockerfile)
+    frontend_dist_dir: str = "frontend/dist"
+
     # Device state
     online_threshold_multiplier: float = 2.0
     online_threshold_floor_s: int = 60
     offline_sweep_interval_s: float = 10.0
+    command_timeout_sweep_interval_s: float = 5.0
 
     # Broker / queue (AMQP side used by the worker)
     queue_host: str = "magicbox.local"
@@ -51,6 +55,7 @@ class Settings(BaseSettings):
     queue_health_timeout_s: float = 2.0
 
     ingest_queue: str = "dm.ingest"
+    commands_queue: str = "dm.commands"
     ingest_dlq: str = "dm.ingest.dlq"
     ingest_exchange: str = "amq.topic"
     # Narrow bindings: uplink only. Server replies/downlink must never enter dm.ingest.

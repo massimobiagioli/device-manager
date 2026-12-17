@@ -39,6 +39,10 @@ def test_alembic_upgrade_is_idempotent_on_sqlite(tmp_path) -> None:
         }
         assert "uq_messages_dedupe_key" in unique_names
         assert "uq_messages_device_message" in unique_names
+        command_columns = {column["name"] for column in inspect(engine).get_columns("commands")}
+        assert {"late_result", "late_result_at"} <= command_columns
+        state_columns = {column["name"] for column in inspect(engine).get_columns("device_state")}
+        assert "contact_required_from" in state_columns
     finally:
         engine.dispose()
 

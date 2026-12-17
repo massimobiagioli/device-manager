@@ -94,6 +94,9 @@ class DeviceState(Base):
     online: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    # After an operator re-enables a device it stays offline until a new valid
+    # contact arrives; a timestamp newer than this gate clears the gate.
+    contact_required_from: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
 
 
@@ -158,7 +161,10 @@ class FleetRollupHourly(Base):
 
 class Command(Base):
     __tablename__ = "commands"
-    __table_args__ = (Index("ix_commands_device_issued", "device_id", "issued_at"),)
+    __table_args__ = (
+        Index("ix_commands_device_issued", "device_id", "issued_at"),
+        Index("ix_commands_status_expires", "status", "expires_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     device_id: Mapped[uuid.UUID] = mapped_column(
@@ -181,6 +187,8 @@ class Command(Base):
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    late_result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    late_result_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
 class WorkerHeartbeat(Base):

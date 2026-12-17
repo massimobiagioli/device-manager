@@ -9,7 +9,12 @@ from app.config import Settings
 from app.descriptor import parse_robotfile_yaml
 from app.main import create_app
 from app.persistence import Base, create_db_engine, create_session_factory
-from tests.support import FakeClock, RecordingPublisher
+from tests.support import (
+    FakeClock,
+    MemoryCommandPublisher,
+    MemoryCommandQueue,
+    RecordingPublisher,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "robotfiles"
@@ -57,12 +62,23 @@ def publisher() -> RecordingPublisher:
 
 
 @pytest.fixture
-def client(settings, engine, session_factory, clock, publisher) -> TestClient:
+def command_queue(settings, clock) -> MemoryCommandQueue:
+    return MemoryCommandQueue(settings, clock)
+
+
+@pytest.fixture
+def command_publisher(command_queue) -> MemoryCommandPublisher:
+    return MemoryCommandPublisher(command_queue)
+
+
+@pytest.fixture
+def client(settings, engine, session_factory, clock, publisher, command_publisher) -> TestClient:
     app = create_app(
         settings,
         engine=engine,
         session_factory=session_factory,
         queue_health_check=lambda: (True, "ok"),
+        command_publisher=command_publisher,
         clock=clock,
         run_startup_migrations=False,
     )
