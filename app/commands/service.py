@@ -149,6 +149,14 @@ def _active_robotfile(
     return descriptor, robotfile
 
 
+def sanitize_issued_by(value: str | None) -> str:
+    """Normalize the audit actor; client-supplied headers are never trusted here."""
+    if not value:
+        return "operator"
+    cleaned = "".join(ch for ch in str(value) if ch.isprintable()).strip()
+    return cleaned[:128] or "operator"
+
+
 def create_command(
     session: Session,
     device_id: uuid.UUID,
@@ -238,7 +246,7 @@ def create_command(
         name=command_def.name,
         params=validated,
         status="pending",
-        issued_by=(issued_by or "operator")[:128],
+        issued_by=sanitize_issued_by(issued_by),
         issued_at=current,
         expires_at=current + timedelta(seconds=command_def.timeout_s),
         attempts=0,

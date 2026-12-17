@@ -12,6 +12,7 @@ from app.commands.dispatcher import CommandDispatcher
 from app.commands.service import (
     command_timeout_sweep,
     create_command,
+    sanitize_issued_by,
     set_device_status,
 )
 from app.messaging.worker import IngestWorker
@@ -155,7 +156,8 @@ def test_command_api_validation_lifecycle_and_queue_enqueue(
     assert detail["name"] == "set_relay"
     assert detail["params"] == {"on": True}
     assert detail["status"] == "pending"
-    assert detail["issued_by"] == "alice"
+    # X-Operator-Id is client-controlled and must not be trusted for audit.
+    assert detail["issued_by"] == "operator"
     assert detail["attempts"] == 0
     assert detail["sent_at"] is None and detail["completed_at"] is None
     issued_at = detail["issued_at"]
@@ -702,3 +704,33 @@ def test_command_timeout_sweep_logs_and_ignores_unexpired_and_terminal(
         # Sweeping again is idempotent.
         result = command_timeout_sweep(session, settings, now=clock.current)
         assert result.timed_out == []
+
+
+def test_issued_by_uses_only_configured_authenticated_principal(
+    client, settings, session_factory, robotfile, clock, command_queue
+) -> None:
+    descriptor = _robotfile_with_command(robotfile)
+    device_id, _, _, _ = _seed_online(
+        session_factory, settings, descriptor, clock, hardware_uid="esp32-api-command-02"
+    )
+    spoofed = client.post(
+        f"/api/v1/devices/{device_id}/commands",
+        headers={"X-Operator-Id": "mallory", "X-Authenticated-User": "eve"},
+        json={"name": "set_relay", "params": {"on": True}},
+    )
+    assert spoofed.status_code == 202
+    spoofed_detail = client.get(f"/api/v1/commands/{spoofed.json()['command_id']}").json()
+    assert spoofed_detail["issued_by"] == "operator"
+
+    settings.authenticated_operator_header = "X-Authenticated-User"
+    trusted = client.post(
+        f"/api/v1/devices/{device_id}/commands",
+        headers={"X-Operator-Id": "mallory", "X-Authenticated-User": "  alice  "},
+        json={"name": "set_relay", "params": {"on": False}},
+    )
+    assert trusted.status_code == 202
+    trusted_detail = client.get(f"/api/v1/commands/{trusted.json()['command_id']}").json()
+    assert trusted_detail["issued_by"] == "alice"
+    assert sanitize_issued_by("") == "operator"
+    assert sanitize_issued_by(" bad\x00name\n") == "badname"
+    assert len(sanitize_issued_by("x" * 300)) == 128

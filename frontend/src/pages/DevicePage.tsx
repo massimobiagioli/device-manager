@@ -352,8 +352,9 @@ export function DevicePage() {
                 <tr>
                   <th scope="col">Comando</th>
                   <th scope="col">Stato</th>
-                  <th scope="col">Inviato</th>
                   <th scope="col">Creato</th>
+                  <th scope="col">Inviato</th>
+                  <th scope="col">Completato</th>
                 </tr>
               </thead>
               <tbody>
@@ -369,6 +370,7 @@ export function DevicePage() {
                       <CommandStatusBadge status={command.status} />
                     </td>
                     <td>{formatDate(command.issued_at)}</td>
+                    <td>{formatDate(command.sent_at)}</td>
                     <td>{formatDate(command.completed_at)}</td>
                   </tr>
                 ))}

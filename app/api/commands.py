@@ -23,7 +23,7 @@ from app.api.schemas import (
     CommandListResponse,
 )
 from app.clock import ensure_utc
-from app.commands.service import CommandError, create_command
+from app.commands.service import CommandError, create_command, sanitize_issued_by
 from app.logging import get_logger, sanitize_text
 from app.persistence.models import Command
 
@@ -47,7 +47,9 @@ def post_command(
 ) -> CommandAccepted:
     now = ensure_utc(clock())
     assert now is not None
-    issued_by = request.headers.get("X-Operator-Id") or "operator"
+    trusted_header = settings.authenticated_operator_header.strip()
+    raw_principal = request.headers.get(trusted_header) if trusted_header else None
+    issued_by = sanitize_issued_by(raw_principal)
     try:
         command = create_command(
             session,

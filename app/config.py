@@ -28,12 +28,18 @@ class Settings(BaseSettings):
     database_url: SecretStr = SecretStr("sqlite:///./device-manager.db")
     run_migrations_on_startup: bool = True
 
-    # API limits
+    # API limits and trusted gateway identity
     api_page_default: int = Field(default=20, ge=1)
     api_page_max: int = Field(default=100, ge=1)
     max_normal_payload_bytes: int = 16 * 1024
     max_descriptor_payload_bytes: int = 64 * 1024
     max_robotfile_bytes: int = 64 * 1024
+    max_request_body_bytes: int = 64 * 1024
+
+    # Header set/overwritten by the authenticated gateway after Kong auth (for
+    # example X-Consumer-Username). Empty by default so client headers are never
+    # trusted and issued_by falls back to "operator".
+    authenticated_operator_header: str = ""
 
     # Built React frontend (copied into the runtime image by the Dockerfile)
     frontend_dist_dir: str = "frontend/dist"

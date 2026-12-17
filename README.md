@@ -120,8 +120,13 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   never HTML).
 
 List responses use `{ "items": [...], "total": N, "limit": L, "offset": O }`.
-`issued_by` comes from `X-Operator-Id` when provided (default `operator`);
-gateway authentication is still a platform decision (M1 security review F-10).
+`issued_by` defaults to `operator` and ignores client-supplied headers; if the
+authenticated gateway is configured to overwrite a trusted principal header,
+set `AUTHENTICATED_OPERATOR_HEADER` (for example `X-Consumer-Username`) and the
+app uses its sanitized value. Gateway/API authentication is still required
+before M2 sign-off (F-10 / M2-SEC-01). Write endpoints also enforce
+`MAX_REQUEST_BODY_BYTES` (default 64 KiB) and all console/API responses set
+CSP, nosniff, frame-deny and referrer-policy headers.
 
 ### Queue, MQTT and worker topology
 

@@ -209,3 +209,36 @@ def test_health_error_details_are_sanitized(session_factory, settings, clock) ->
         assert "credentials" not in text
         assert "guest" not in text
         assert "traceback" not in text
+
+
+def test_security_headers_and_write_body_limit(client, settings) -> None:
+    for path in ("/health", "/api/v1/devices", "/not-a-route"):
+        response = client.get(path)
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert "default-src 'self'" in response.headers["content-security-policy"]
+    docs = client.get("/docs")
+    assert docs.status_code == 200
+    assert docs.headers["x-content-type-options"] == "nosniff"
+    assert "content-security-policy" not in docs.headers
+
+    oversized = "x" * (settings.max_request_body_bytes + 1)
+    device_id = uuid.uuid4()
+    for method, path, body in (
+        (
+            "post",
+            f"/api/v1/devices/{device_id}/commands",
+            {"name": "set_relay", "params": {"on": True}, "pad": oversized},
+        ),
+        (
+            "patch",
+            f"/api/v1/devices/{device_id}",
+            {"status": "disabled", "pad": oversized},
+        ),
+    ):
+        response = getattr(client, method)(path, json=body)
+        assert response.status_code == 413, response.text
+        assert response.headers["content-type"].startswith("application/problem+json")
+        assert response.json()["code"] == "payload_too_large"
+        assert response.headers["x-content-type-options"] == "nosniff"

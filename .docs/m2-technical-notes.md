@@ -14,7 +14,8 @@
   `lossy` drops/delays, and `duplicate` publishes the same `message_id` twice.
 - **M2-US-03 command API**: `POST /api/v1/devices/{id}/commands` validates the
   command and params against the active descriptor at issue time, stores
-  `descriptor_id`, `issued_by` (`X-Operator-Id` header or `operator`),
+  `descriptor_id`, `issued_by` (`operator` by default; only a configured
+  gateway-overwritten principal header is trusted, never `X-Operator-Id`),
   `issued_at`, `expires_at = issued_at + timeout_s`, returns `202` with
   `command_id`/`expires_at`, and returns RFC 7807 `404/409/422/503` as
   appropriate. `GET /api/v1/commands/{id}` and
@@ -84,7 +85,7 @@
   the runtime image.
 - `frontend/package-lock.json` is committed. With Node/npm available, checks
   were verified locally: `npm run lint`, `npm run typecheck`, `npm test`
-  (7 frontend tests) and `VITE_BASE_PATH=/device-manager/ npm run build` all
+  (8 frontend tests) and `VITE_BASE_PATH=/device-manager/ npm run build` all
   pass; the build emits `dist/index.html` and hashed assets. The Dockerfile
   frontend stage uses `npm ci` and runs the same checks before copying only
   `dist` into the runtime image. Python tests verify static serving, SPA
@@ -95,8 +96,13 @@
 - No explicit command retry endpoint (`FR-16` Could is M3-US-06); UI links to a
   new command form that creates a new `command_id`.
 - No automatic command retry; timeouts are terminal.
-- API/gateway authentication (F-10) remains an explicit M1/M2 decision; app
-  records `X-Operator-Id` or `operator`.
+- API/gateway authentication (F-10 / M2-SEC-01) remains an infranet decision and
+  M2 security blocker; app records `operator` by default and ignores
+  `X-Operator-Id`. `AUTHENTICATED_OPERATOR_HEADER` can be set only after Kong
+  auth overwrites/strips that upstream header. Security headers (CSP, nosniff,
+  frame-deny, referrer-policy) and a 64 KiB write-body cap are enforced in app
+  middleware (M2-SEC-05). Dispatcher MQTT hot-requeue remains tracked M3
+  (M2-SEC-04).
 - Gate P residual risks remain: shared enrollment/device credentials, no
   per-device broker ACLs, no device token verification on ingest, no
   re-enrollment recovery, TLS server-auth only.
@@ -109,3 +115,23 @@ on 2026-12-17 (see `.docs/m2-test-evidence.md`): SPA root/deep links served,
 fake-device enroll + channel data accepted, command `set_relay` issued (202),
 dispatched through `dm.commands` to MQTT, acked and completed `succeeded`, and
 disabled-device command rejection returned 409 `device_disabled`.
+
+## M2 security hardening (Rep follow-up)
+
+In response to `.docs/analysis/m2-security-review.md`:
+
+- **M2-SEC-02 fixed:** `X-Operator-Id` is ignored; `issued_by` is `operator`
+  unless `AUTHENTICATED_OPERATOR_HEADER` is configured for a gateway-overwritten
+  header, and values are sanitized/truncated to 128 printable characters. Tests
+  cover spoofed headers, trusted principal and sanitization.
+- **M2-SEC-05 partially fixed:** `app/security.py` middleware adds CSP,
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer` and `Permissions-Policy`, and rejects
+  POST/PUT/PATCH bodies above `MAX_REQUEST_BODY_BYTES` (64 KiB) with RFC 7807
+  `413 payload_too_large`. Gateway-level limits remain defense in depth.
+- **Krol frontend conditions fixed:** `<html lang="it">`; command history table
+  maps `Creato=issued_at`, `Inviato=sent_at`, `Completato=completed_at`.
+- **Still open (not code-only):** M2-SEC-01/F-10 gateway/API authentication
+  (Neeskens/Cruyff/Krol decision, credential only in vault); M2-SEC-03 Gate P
+  test-only residual-risk acceptance; M2-SEC-04 hot-requeue tracked for M3;
+  branch CI running frontend checks is a Jenkins template/infra item.

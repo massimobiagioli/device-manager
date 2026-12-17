@@ -18,6 +18,7 @@ from app.logging import configure_logging
 from app.messaging.rabbitmq import RabbitCommandPublisher, RabbitMQTransport
 from app.persistence.migrations import run_migrations
 from app.persistence.session import create_db_engine, create_session_factory
+from app.security import install_security_middleware
 
 
 def create_app(
@@ -72,6 +73,7 @@ def create_app(
     application.state.clock = clock
 
     install_error_handlers(application)
+    install_security_middleware(application, settings)
     application.include_router(devices_router)
     application.include_router(commands_router)
 

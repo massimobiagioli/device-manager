@@ -1,8 +1,8 @@
 # M2 test evidence and story traceability
 
-Local verification command (SQLite + in-memory broker/queue): **140 Python tests
+Local verification command (SQLite + in-memory broker/queue): **142 Python tests
 passing**, `ruff check .` and `ruff format --check .` clean. Frontend with
-Node 22.22.1 / npm 9.2.0: **lint, typecheck, 7 tests and production build all
+Node 22.22.1 / npm 9.2.0: **lint, typecheck, 8 tests and production build all
 pass**; `frontend/package-lock.json` is committed. The Docker frontend stage
 uses `npm ci` and runs the same lint/typecheck/test/build checks.
 
@@ -14,9 +14,9 @@ uses `npm ci` and runs the same lint/typecheck/test/build checks.
 | M2-US-04 dispatch/lifecycle | `app/commands/dispatcher.py`, `app/commands/service.py`, worker queue wiring, `app/worker.py` | `test_commands.py`: dispatch payload/mark sent/idempotent redelivery/expiry/disabled, publish-crash duplicate redelivery assumption, ack/result transitions, duplicate event, late result, timeout sweep; `test_m2_integration.py` E2E success/failure/reject/timeout+late/duplicate |
 | M2-US-05 disable/enable guard | `app/commands/service.py` `set_device_status`, `app/api/devices.py` PATCH, `contact_required_from` gate | `test_commands.py::test_offline_disabled_and_enable_transitions_for_commands`; `test_m2_integration.py` disabled channel/command rejection and re-enable offline |
 | M2-US-06 fake-device commands/failures | client command handler + CLI scenarios | `test_fake_device.py::test_fake_device_command_behaviors_and_deduplication`; `test_m2_integration.py::test_duplicate_command_delivery_executes_once_on_fake_device` and E2E failure/reject/timeout paths |
-| M2-US-07 E2E suite | `tests/test_m2_integration.py`, `tests/support.py` memory broker/queue | `pytest -q tests/test_m2_integration.py` (4 tests) plus full `pytest -q` (140) |
+| M2-US-07 E2E suite | `tests/test_m2_integration.py`, `tests/support.py` memory broker/queue | `pytest -q tests/test_m2_integration.py` (4 tests) plus full `pytest -q` (142) |
 | M2-US-08 frontend scaffold/serving | `frontend/`, `app/frontend.py`, `Dockerfile` | `test_static_frontend.py` (root/assets/deep links, cache headers, API priority, missing asset/API 404); `test_frontend_scaffold.py` (pinned versions, scripts, source coverage, Dockerfile Node stage/dist copy/no Node runtime) |
-| M2-US-09 responsive console | `frontend/src/App.tsx`, pages, components, `styles.css` | `frontend/src/api.test.ts`, `frontend/src/pages/DevicesPage.test.tsx` (7 tests passing); production build emits base-path-correct assets |
+| M2-US-09 responsive console | `frontend/src/App.tsx`, pages, components, `styles.css` | `frontend/src/api.test.ts`, `frontend/src/pages/DevicesPage.test.tsx`, `frontend/src/pages/DevicePage.test.tsx` (8 tests passing); production build emits base-path-correct assets |
 | Migration | `migrations/versions/0002_m2_commands.py` | `test_migrations.py` idempotent upgrade + new columns/index checks; percent-encoded URL test |
 
 ## M2 exit criteria coverage
@@ -28,7 +28,7 @@ uses `npm ci` and runs the same lint/typecheck/test/build checks.
 | Timeout, failure, offline/disabled rejection verified | PASS (automated) | `test_commands.py`, `test_m2_integration.py` |
 | Duplicate command execution verified once | PASS (automated) | `test_m2_integration.py`, `test_fake_device.py` |
 | Responsive frontend served by FastAPI through Kong | PASS (live) | SPA root, deep links and hashed assets return 200 through Kong; missing asset 404; `npm run lint/typecheck/test/build` and Docker `npm ci` build pass |
-| End-to-end suite green in CI | PASS | Jenkins build #14 SUCCESS on `a0496b2` (140 Python tests, 7 frontend tests, frontend production build, image build/push, Portainer deploy, verify); live Kong smoke PASS |
+| End-to-end suite green in CI | PASS | Jenkins build #14 SUCCESS on `a0496b2` (140 Python tests, 8 frontend tests, frontend production build, image build/push, Portainer deploy, verify); live Kong smoke PASS |
 
 ## Deployment prerequisites (infra) - applied
 
@@ -37,8 +37,9 @@ uses `npm ci` and runs the same lint/typecheck/test/build checks.
   applied live 2026-12-17; AMQPS publish/get tested with `dm-worker`; worker
   consumer attached, queue durable and empty).
 - Docker image builds the Node frontend stage with committed `package-lock.json`
-  (`npm ci` and lint/typecheck/7 tests/build); Jenkins build #14 deployed image
-  `magicbox.local:5000/device-manager:a0496b2` to Portainer; live smoke passed
+  (`npm ci` and lint/typecheck/7 tests/build at build #15; 8 tests after the
+  DevicePage regression test); Jenkins build #15 deployed image
+  `magicbox.local:5000/device-manager:10ea390` to Portainer; live smoke passed
   through Kong and API/worker.
 - M2 remains test-broker only; Gate P and F-10 acceptance remain before real
   devices/production.
@@ -60,3 +61,21 @@ Against the deployed stack behind `https://magicbox.local/device-manager`:
   re-enable -> device offline until fresh contact.
 - Test record `fake-m2-rep-001` left disabled as test data only; no real devices.
 - Infra live check: `fake-m2-e2e-001` enrolled, sent channel data, command `set_relay` completed `succeeded` via `dm.commands` dispatch, disabled command returned `409 device_disabled`; this test record was removed after verification (`fake-deploy-001` and `fake-m2-rep-001` remain test fixtures).
+
+## M2 security follow-up verification (142 Python tests)
+
+- `tests/test_commands.py::test_issued_by_uses_only_configured_authenticated_principal`
+  proves spoofed `X-Operator-Id` is ignored, a configured trusted header is
+  used, and values are sanitized/truncated; existing lifecycle test now expects
+  `operator` when only `X-Operator-Id` is sent.
+- `tests/test_security.py::test_security_headers_and_write_body_limit` proves
+  CSP/nosniff/frame-deny/referrer-policy headers on console/API responses and
+  `413 payload_too_large` on oversized POST/PATCH bodies.
+- Frontend conditions: `<html lang="it">`; DevicePage command history now shows
+  `Creato` (issued_at), `Inviato` (sent_at), `Completato` (completed_at),
+  covered by `frontend/src/pages/DevicePage.test.tsx`; lint/typecheck/8 tests/
+  production build pass with the committed lockfile.
+- M2-SEC-01/F-10 (gateway/API auth), M2-SEC-03 Gate P acceptance and
+  M2-SEC-04 M3 hot-requeue tracking remain open decisions; M2 stays test-broker
+  only and is not security-signed off until F-10/auth and Gate P acceptance are
+  recorded.
