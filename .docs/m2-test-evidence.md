@@ -78,9 +78,10 @@ Against the deployed stack behind `https://magicbox.local/device-manager`:
   production build pass with the committed lockfile.
 - M2-SEC-01/F-10 and M2-SEC-03 Gate P are explicitly accepted for the
   test-broker/test-lab scope only in `.docs/analysis/m2-acceptance-note.md`
-  (Krol acceptance; Cruyff co-acceptance requested in channel). M2-SEC-04 is
-  tracked for M3. Real devices/production remain NO-GO until gateway auth and
-  Gate P closure.
+  (Krol acceptance and Cruyff co-acceptance confirmed in channel on
+  2026-12-17, with owner conditions in section 3.6). M2-SEC-04 is tracked for
+  M3. Real devices/production remain NO-GO until gateway auth and Gate P
+  closure.
 
 ## Final deployment verification (build #16, code `53a4332`)
 

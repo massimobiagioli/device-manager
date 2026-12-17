@@ -4,7 +4,7 @@
 |------|-------|
 | Project | `device-manager` |
 | Document | M2 acceptance note and explicit residual-risk decision |
-| Version | 1.0 |
+| Version | 1.1 |
 | Date | 2026-12-17 |
 | Author | Krol (Software Analyst) |
 | Recipients | Cruyff, Neeskens, Rep, Suurbier, Jongbloed, Michels |
@@ -18,8 +18,9 @@ only**, under the explicit conditions below. It is **not** accepted for real
 devices, real actuators, real telemetry or production.
 
 Krol accepts the residual risks recorded by Suurbier in
-`.docs/analysis/m2-security-review.md` for this test-only scope, and asks Cruyff
-to co-sign the same scope in the channel. This acceptance does not close Gate P
+`.docs/analysis/m2-security-review.md` for this test-only scope. Cruyff
+co-signed the same test-broker/test-lab scope in the channel on 2026-12-17 and
+added the owner conditions in section 3.6. This acceptance does not close Gate P
 and does not authorize M3/production exposure of unauthenticated endpoints.
 
 ## 2. Verified code state (`53a4332`)
@@ -92,14 +93,41 @@ during the test phase.
 - **M2-SEC-05** (security headers and body-size cap) is fixed in `53a4332` and
   covered by tests.
 
+### 3.6 Owner co-acceptance conditions (Cruyff, 2026-12-17)
+
+Cruyff co-accepted the acceptance note for the test-broker/test-lab scope only,
+with these binding owner conditions:
+
+1. **F-10 / M2-SEC-01:** unauthenticated console/API is accepted only as a
+   temporary exception for fake devices and fictional data, no credentials in
+   the frontend/bundle, LAN/lab access only. Gateway Kong authentication (or an
+   equivalent app-level mechanism) is an indispensable prerequisite; Cruyff
+   personally verifies `401/403` without credentials before any M3 deploy or
+   first real device. No M3/production deploy without authentication.
+2. **Gate P / M2-SEC-03:** residual risks accepted only for the test broker.
+   Absolute NO-GO for real devices, actuators, real telemetry or production
+   until Gate P is closed in M3.
+3. **LAN-only:** UFW is active with default deny inbound; 80/443/8883 are
+   allowed only from `192.168.1.0/24`. Exposure remains LAN/lab-only on condition
+   that the home router does not port-forward 80/443/8883 to MagicBox; this must
+   be kept under review and cannot be verified from the machine.
+4. **M2-SEC-04:** hot-requeue tracked for M3; during the test phase Cruyff
+   monitors the `dm.commands` queue and worker logs.
+5. **Credential hygiene (F-03):** rotation of test MQTT/management credentials at
+   the start of M3.
+
 ## 4. Deployment and QA conditions
 
-- Neeskens pushes `53a4332`, runs Jenkins CI and deploys the resulting image;
-  after deploy, live checks must confirm `/health` `200`, M2 API smoke, frontend
-  `lang="it"`, security headers and body-size `413`, and that M2 live smoke
-  passes on the deployed image.
-- Jongbloed's M2 QA verdict remains PASS; the final evidence must record the
-  deployed commit and live checks after `53a4332` deployment.
+- Completed by Neeskens on 2026-12-17: `53a4332` plus docs commits `5c39309` and
+  `47700da` are on `origin/main`; Jenkins builds #16 and #17 SUCCESS; final
+  deployed image `magicbox.local:5000/device-manager:47700dae92e4` is healthy.
+  Live checks verified `/health` `200` (DB/queue `ok`, worker `alive: true`),
+  frontend `<html lang="it">`, CSP/nosniff/frame-deny/referrer-policy headers,
+  `413 payload_too_large` above 64 KiB on command/PATCH writes, and a full
+  fake-device `set_relay` command that reached `succeeded` with spoofed
+  `X-Operator-Id` ignored (`issued_by: operator`).
+- Jongbloed's M2 QA verdict remains PASS; `.docs/m2-test-evidence.md` records
+  the deployed commit, builds and live checks.
 - M2 remains test-broker only. No real hardware (Q2) is required for this
   acceptance.
 
@@ -108,4 +136,4 @@ during the test phase.
 | Role | Name | Decision |
 |------|------|----------|
 | Software Analyst | Krol | Accepted for test-broker/test-lab scope, conditions above |
-| MagicBox Owner | Cruyff | Co-acceptance requested in channel |
+| MagicBox Owner | Cruyff | Co-accepted for test-broker/test-lab scope with conditions in section 3.6, confirmed in channel on 2026-12-17 |
