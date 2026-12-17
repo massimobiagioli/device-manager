@@ -24,6 +24,8 @@ project exists and what it will never do.
 - Device registry, descriptor versioning, live online/offline state, and
   command tracking (pending/sent/acked/succeeded/failed/timeout).
 - A REST API for listing/reading devices and sending declared commands.
+- A responsive web frontend (React + TypeScript + Vite) served by FastAPI for
+  listing devices, reading state and sending commands.
 - Grafana dashboards over PostgreSQL rollups (messages per day/month/year,
   online devices, fleet composition, command health).
 - A fake-device test application and its failure scenarios.
@@ -33,7 +35,8 @@ project exists and what it will never do.
 ### Out of scope (v1)
 
 - Firmware over-the-air (OTA) updates.
-- A device provisioning portal or end-user web UI (REST API + Grafana only).
+- A device provisioning portal or server-side-rendered UI (the console is a
+  client-side SPA served by FastAPI; no SSR).
 - Multi-tenant or multi-site separation (single fleet in v1).
 - Custom downlink channels beyond commands declared in the RobotFile.
 - Long-term raw message analytics beyond the configured retention window.
