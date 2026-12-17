@@ -248,7 +248,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(sampled_at, '5m'), online AS \"online\" FROM fleet_samples_minute WHERE $__timeFilter(sampled_at) GROUP BY 1 ORDER BY 1;",
+          "rawSql": "SELECT $__timeGroupAlias(sampled_at, '5m'), max(online) AS \"online\" FROM fleet_samples_minute WHERE $__timeFilter(sampled_at) GROUP BY 1 ORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -291,7 +291,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(bucket, '1h'), avg_online AS \"avg_online\", max_online AS \"max_online\" FROM fleet_rollup_hourly WHERE $__timeFilter(bucket) GROUP BY 1 ORDER BY 1;",
+          "rawSql": "SELECT $__timeGroupAlias(bucket, '1h'), avg(avg_online) AS \"avg_online\", max(max_online) AS \"max_online\" FROM fleet_rollup_hourly WHERE $__timeFilter(bucket) GROUP BY 1 ORDER BY 1;",
           "refId": "A"
         }
       ],
