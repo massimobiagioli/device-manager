@@ -8,7 +8,7 @@ URL: `https://magicbox.local/device-manager`
 - [.docs/CONSTITUTION.md](.docs/CONSTITUTION.md) — purpose, scope, non-negotiable requirements.
 - [.docs/PRINCIPLES.md](.docs/PRINCIPLES.md) — engineering principles.
 - [.docs/STACK.md](.docs/STACK.md) — pinned stack and versions.
-- [docs/functional-technical-analysis.md](docs/functional-technical-analysis.md) — functional and technical analysis.
+- [.docs/analysis/functional-technical-analysis.md](.docs/analysis/functional-technical-analysis.md) — functional and technical analysis.
 - [.docs/adr/registry.md](.docs/adr/registry.md) — Architecture Decision Records.
 
 FastAPI template: Python 3.15, uv-managed `.venv`, `GET /health`, Docker image,

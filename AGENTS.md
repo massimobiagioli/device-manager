@@ -17,7 +17,7 @@ testing. See the analysis for the full picture.
 - [.docs/CONSTITUTION.md](.docs/CONSTITUTION.md) — purpose, scope (in/out), non-negotiable requirements.
 - [.docs/PRINCIPLES.md](.docs/PRINCIPLES.md) — Lean, Agile, XP, DDD, TDD, Security-First, No AI-Slop.
 - [.docs/STACK.md](.docs/STACK.md) — the pinned technology stack.
-- [docs/functional-technical-analysis.md](docs/functional-technical-analysis.md) — functional and technical analysis (Krol): domain model, RobotFile v1, MQTT contract, REST API, dashboards, delivery plan.
+- [.docs/analysis/functional-technical-analysis.md](.docs/analysis/functional-technical-analysis.md) — functional and technical analysis (Krol): domain model, RobotFile v1, MQTT contract, REST API, dashboards, delivery plan.
 - [.docs/adr/registry.md](.docs/adr/registry.md) — every Architecture Decision Record.
 
 ## Skills and conventions
