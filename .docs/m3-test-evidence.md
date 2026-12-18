@@ -631,6 +631,12 @@ simulator and firmware RAD/IDE:
   App route/menu test; widget inspector editing and persisted properties across
   all palette widgets; elastic wire paths/bends/UI and persistence; total
   **199 Python tests** and **71 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
+- Embedded assistant live evidence (commit `f4369ae`, bundle
+  `index-CpLoxQdQ.js` / `index-CNd7xoWc.css`): assistant panel/upload/apply/
+  error strings live; status endpoint returns deepseek/deepseek-chat with
+  `ready:false` and Italian key-missing message; propose returns 503
+  `assistant_api_key_missing`; `/health` ok; actual DeepSeek call pending
+  `DEEPSEEK_API_KEY` in deployed env.
 - Elastic wires live evidence (commit `3d85fd7`, bundle `index-BVJh8NKp.js` /
   `index-CGavskRm.css`): wire inspector/bend/handle/straighten strings and
   classes present; `/health` ok; 6 templates, 0 simulator devices, 2 devices

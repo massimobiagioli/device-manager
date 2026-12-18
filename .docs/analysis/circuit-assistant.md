@@ -102,8 +102,19 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
   `api.test.ts` multipart CSRF/no-JSON-content-type/status. Total **71 frontend
   tests in 10 files**; lint, typecheck, build and `VITE_BASE_PATH=/device-manager/`
   build green.
-- Live verification: recorded after deployment below; a real DeepSeek call
-  requires the owner-provided `DEEPSEEK_API_KEY` in the deployed environment.
+- Live verification (commit `f4369ae`, bundle `index-CpLoxQdQ.js` /
+  `index-CNd7xoWc.css`): bundle/CSS contain `Assistente AI`, `Chiedi proposta`,
+  `Applica proposta`, `Scarta proposta`, `Richiesta all’assistente`,
+  `Allega file (opzionale)`, `Proposta pronta`, `config/assistant.yaml`,
+  `DEEPSEEK_API_KEY`, panel/result/textarea classes and error mappings;
+  `GET /api/v1/simulator/assistant/status` returns provider `deepseek`, model
+  `deepseek-chat` (from `config/assistant.yaml`), base URL
+  `https://api.deepseek.com`, `ready: false`, `api_key_configured: false`
+  with the Italian key-missing message; `POST .../propose` returns 503
+  `assistant_api_key_missing` (proposal-only endpoint reachable, no device/data
+  change); `/health` ok. Real DeepSeek call awaits the owner-provided
+  `DEEPSEEK_API_KEY` in the deployed environment (Portainer stack env owned by
+  Neeskens/Cruyff).
 
 ## Known environment requirement
 
