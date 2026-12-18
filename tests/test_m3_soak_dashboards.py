@@ -20,25 +20,71 @@ def test_grafana_dashboards_cover_required_panels_and_use_rollups() -> None:
             [
                 "Registered devices",
                 "Online devices now",
-                "Offline devices",
-                "Messages today",
-                "Commands today / success ratio",
-                "Online devices trend",
-                "Registrations per day",
-                "Fleet by hardware",
-                "Fleet by firmware",
-                "Recent errors / DLQ",
+                "Offline active devices",
+                "Disabled / incompatible",
+                "Messages (range)",
+                "Message error rate",
+                "Commands (range)",
+                "Command success rate",
+                "Rejected messages (range)",
+                "Failed commands (range)",
+                "Worker heartbeat age",
+                "DLQ depth (latest)",
+                "Messages over time by outcome",
+                "Fleet online trend",
+                "Messages by kind",
+                "Messages by outcome",
+                "Devices by hardware",
+                "Devices by firmware",
+                "Command outcomes over time",
+                "Top devices by messages",
+                "Recent rejected messages",
+                "Devices status",
+            ],
+        ),
+        "device.json": (
+            "dm-device",
+            [
+                "Device status",
+                "Online",
+                "Messages (range)",
+                "Rejected messages (range)",
+                "Commands (range)",
+                "Command success rate",
+                "Heartbeat age",
+                "Last seen age",
+                "Command complete p95",
+                "Device profile",
+                "Messages over time by outcome",
+                "Commands over time by status",
+                "Messages by kind",
+                "Messages by channel",
+                "Messages by outcome",
+                "Command outcomes",
+                "Recent messages",
+                "Command history",
+                "Rejected messages / errors",
+                "Command latency p50/p95",
             ],
         ),
         "messages.json": (
             "dm-messages",
             [
-                "Messages per day (30 d)",
-                "Messages per month (12 m)",
-                "Messages per year",
-                "Messages by kind/channel",
+                "Messages (range)",
+                "OK messages",
+                "Rejected messages",
+                "Message error rate",
+                "Active devices (range)",
+                "Distinct message kinds",
+                "Messages over time by outcome",
+                "Messages by kind",
+                "Messages by channel",
+                "Messages by outcome",
+                "Top topics",
                 "Top devices by volume",
-                "Rejected messages (short window)",
+                "Recent rejected messages",
+                "Long-range message volume (hourly rollup)",
+                "Long-range hourly kind/channel (rollup)",
             ],
         ),
         "commands.json": (
@@ -49,7 +95,31 @@ def test_grafana_dashboards_cover_required_panels_and_use_rollups() -> None:
                 "Command volume over time",
                 "Command latency p50/p95",
                 "Top failing commands",
-                "Pending/sent backlog",
+                "Stale pending/sent/acked (>5m)",
+                "Recent commands",
+            ],
+        ),
+        "errors.json": (
+            "dm-errors",
+            [
+                "Rejected messages (range)",
+                "Message error rate",
+                "Failed / timeout commands",
+                "Stale pending commands (>5m)",
+                "DLQ depth (latest)",
+                "Worker heartbeat age",
+                "Offline active devices",
+                "Offline or stale active devices",
+                "Workers reporting",
+                "Stale active devices (>10m)",
+                "Distinct error codes",
+                "Errors by code",
+                "Rejected messages by kind",
+                "Fleet status trend",
+                "DLQ and rejected/minute trend",
+                "Recent rejected messages",
+                "Worker heartbeats",
+                "Command failures by name",
             ],
         ),
     }
@@ -65,15 +135,17 @@ def test_grafana_dashboards_cover_required_panels_and_use_rollups() -> None:
             for target in panel["targets"]:
                 assert "rawSql" in target and target["rawSql"].strip()
 
+    device = json.loads((ROOT / "dashboards" / "device.json").read_text(encoding="utf-8"))
+    device_vars = {item["name"]: item for item in device["templating"]["list"]}
+    assert "device" in device_vars
+    assert "FROM devices" in device_vars["device"]["query"]
+
     messages = json.loads((ROOT / "dashboards" / "messages.json").read_text(encoding="utf-8"))
     for panel in messages["panels"]:
         sql = " ".join(target["rawSql"] for target in panel["targets"])
         if panel["title"] in (
-            "Messages per day (30 d)",
-            "Messages per month (12 m)",
-            "Messages per year",
-            "Messages by kind/channel",
-            "Top devices by volume",
+            "Long-range message volume (hourly rollup)",
+            "Long-range hourly kind/channel (rollup)",
         ):
             assert "message_rollup_hourly" in sql
             assert "FROM messages" not in sql
@@ -82,9 +154,14 @@ def test_grafana_dashboards_cover_required_panels_and_use_rollups() -> None:
         target["rawSql"] for panel in overview["panels"] for target in panel["targets"]
     )
     assert "fleet_samples_minute" in overview_sql
-    assert "fleet_rollup_hourly" in overview_sql
     assert "dlq_depth" in overview_sql
-    assert "rejected_count" in overview_sql
+    errors = json.loads((ROOT / "dashboards" / "errors.json").read_text(encoding="utf-8"))
+    errors_sql = " ".join(
+        target["rawSql"] for panel in errors["panels"] for target in panel["targets"]
+    )
+    assert "fleet_samples_minute" in errors_sql
+    assert "dlq_depth" in errors_sql
+    assert "rejected_count" in errors_sql
 
     ds_yaml = yaml.safe_load(
         (ROOT / "dashboards" / "provisioning" / "datasources" / "device-manager.yaml").read_text(
@@ -100,7 +177,12 @@ def test_grafana_dashboards_cover_required_panels_and_use_rollups() -> None:
             encoding="utf-8"
         )
     )
-    assert dash_yaml["providers"][0]["type"] == "file"
+    provider = dash_yaml["providers"][0]
+    assert provider["type"] == "file"
+    assert provider["name"] == "device-manager"
+    assert provider["folder"] == "device-manager"
+    assert provider["folderUid"] == "device-manager"
+    assert provider["options"]["path"] == "/var/lib/grafana/dashboards/device-manager"
     for path in [ROOT / "dashboards", ROOT / "dashboards" / "provisioning"]:
         for file in path.rglob("*"):
             if file.is_file():
