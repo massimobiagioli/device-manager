@@ -21,6 +21,7 @@ import type { CommandDetail, DeviceDetail, MessageItem } from '../types';
 import { CircuitCanvas } from '../simulator/CircuitCanvas';
 import { FlashWizard } from '../simulator/FlashWizard';
 import { PlaybookPanel } from '../simulator/PlaybookPanel';
+import { SimRunPanel, type SimulationSessionState } from '../simulator/SimRunPanel';
 import { SimulatorCodeEditor } from '../simulator/SimulatorCodeEditor';
 import {
   createDefaultProject,
@@ -40,6 +41,11 @@ import type {
 } from '../simulator/types';
 
 const STORAGE_KEY = 'device-manager.simulator.project.v1';
+
+function formatSimElapsed(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(totalSeconds / 60)).padStart(2, '0')}:${String(totalSeconds % 60).padStart(2, '0')}`;
+}
 
 function readStoredProject(): {
   project: SimulatorProject | null;
@@ -118,6 +124,21 @@ export function SimulatorPage() {
     useState<SimulatorAssistantResponse | null>(null);
   const [assistantApplied, setAssistantApplied] = useState<string | null>(null);
   const assistantFileRef = useRef<HTMLInputElement>(null);
+  const [sessionState, setSessionState] = useState<SimulationSessionState>('idle');
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [runBusy, setRunBusy] = useState(false);
+  const [runAlert, setRunAlert] = useState<string | null>(null);
+  const [problemsOpen, setProblemsOpen] = useState(false);
+  const [consoleOpen, setConsoleOpen] = useState(false);
+  const [consoleAutoOpen, setConsoleAutoOpen] = useState(true);
+  const [consoleLines, setConsoleLines] = useState<string[]>([]);
+  const elapsedRef = useRef(0);
+  const startedAtRef = useRef<number | null>(null);
+  const problemsRef = useRef<HTMLElement>(null);
+  const firstProblemRef = useRef<HTMLLIElement>(null);
+  const runActionRef = useRef<() => void>(() => undefined);
+  const stopActionRef = useRef<() => void>(() => undefined);
 
   const selectedTemplate = templates.find(
     (item) =>
@@ -130,6 +151,18 @@ export function SimulatorPage() {
   const activeSim = project.virtualDeviceId
     ? simDevices.find((device) => device.id === project.virtualDeviceId) || null
     : null;
+
+  const sessionActive = sessionState !== 'idle';
+  const hasBlockingProblems = Boolean(
+    compileResult && !compileResult.success && compileResult.diagnostics.length > 0,
+  );
+  const blockedReason = legacyLanguage
+    ? 'Rigenera dal template C bare-metal'
+    : !project.code.trim()
+      ? 'Scrivi il firmware nel progetto prima di avviare la simulazione'
+      : hasBlockingProblems
+        ? 'Correggi i problemi bloccanti'
+        : null;
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -203,6 +236,22 @@ export function SimulatorPage() {
     components: SimulatorProject['components'];
     wires: SimulatorProject['wires'];
   }) {
+    if (sessionState === 'idle') {
+      setCompileResult(null);
+      setCompileError(null);
+      setRunAlert(null);
+    }
+    if (sessionState === 'running') {
+      const pressed = circuit.components.find(
+        (component) => component.kind === 'pushbutton' && component.pressed,
+      );
+      if (pressed) {
+        setConsoleLines((previous) => [
+          ...previous.slice(-30),
+          `[${formatSimElapsed(elapsedRef.current)}] Pulsante ${pressed.label || 'momentaneo'} premuto`,
+        ]);
+      }
+    }
     setProject((previous) => ({
       ...previous,
       components: circuit.components,
@@ -335,6 +384,9 @@ export function SimulatorPage() {
         circuit: { components: project.components, wires: project.wires },
       });
       setCompileResult(result);
+      if (result.success) {
+        setRunAlert(null);
+      }
       return result;
     } catch (err) {
       setCompileResult(null);
@@ -352,10 +404,196 @@ export function SimulatorPage() {
   ]);
 
   function handleCompileClick() {
+    if (sessionState !== 'idle') {
+      return;
+    }
     void compileProject().catch((err: unknown) => {
       setCompileError(apiErrorMessage(err, 'Compilazione firmware non riuscita.'));
     });
   }
+
+  function focusFirstProblem() {
+    window.requestAnimationFrame(() => {
+      const target = firstProblemRef.current || problemsRef.current;
+      target?.focus();
+    });
+  }
+
+  function announceSession(message: string) {
+    setSessionNotice(message);
+  }
+
+  function startTimerFromZero() {
+    startedAtRef.current = Date.now();
+    elapsedRef.current = 0;
+    setElapsedMs(0);
+  }
+
+  function stopSessionTimer() {
+    startedAtRef.current = null;
+    elapsedRef.current = 0;
+    setElapsedMs(0);
+  }
+
+  function resetSimulatedState() {
+    setRelayOn(false);
+    setProject((previous) => ({
+      ...previous,
+      components: previous.components.map((component) =>
+        component.kind === 'pushbutton' ? { ...component, pressed: false } : component,
+      ),
+    }));
+  }
+
+  async function handleRun() {
+    if (sessionState === 'running' || runBusy) {
+      return;
+    }
+    if (sessionState === 'paused') {
+      startedAtRef.current = Date.now() - elapsedRef.current;
+      setSessionState('running');
+      setRunAlert(null);
+      announceSession('Simulazione ripresa');
+      return;
+    }
+    if (blockedReason) {
+      setProblemsOpen(true);
+      announceSession(blockedReason);
+      focusFirstProblem();
+      return;
+    }
+    setRunBusy(true);
+    setRunAlert(null);
+    try {
+      let result = compileResult;
+      if (!result || !result.success) {
+        result = await compileProject();
+      }
+      if (!result.success) {
+        const message =
+          'Compilazione non riuscita: correggi i problemi bloccanti prima di avviare la simulazione.';
+        setRunAlert(message);
+        announceSession(message);
+        setProblemsOpen(true);
+        window.requestAnimationFrame(() => focusFirstProblem());
+        return;
+      }
+      resetSimulatedState();
+      startTimerFromZero();
+      setSessionState('running');
+      setRunAlert(null);
+      if (consoleAutoOpen) {
+        setConsoleOpen(true);
+      }
+      setConsoleLines([
+        `[00:00] Simulazione avviata · ${project.hardware} ${project.firmwareVersion}`,
+        `[00:00] Firmware caricato: ${result.artifact_id ?? 'virtuale'} · ${result.size_bytes} byte`,
+      ]);
+      announceSession('Simulazione avviata');
+    } catch (err) {
+      const message = apiErrorMessage(err, 'Avvio simulazione non riuscito.');
+      setRunAlert(message);
+      announceSession(message);
+      setProblemsOpen(true);
+      window.requestAnimationFrame(() => focusFirstProblem());
+    } finally {
+      setRunBusy(false);
+    }
+  }
+
+  function handleStop() {
+    if (sessionState === 'idle') {
+      return;
+    }
+    stopSessionTimer();
+    setSessionState('idle');
+    resetSimulatedState();
+    setCompileResult(null);
+    setCompileError(null);
+    setConsoleLines([]);
+    setRunAlert(null);
+    announceSession('Simulazione arrestata');
+  }
+
+  function handlePauseToggle() {
+    if (sessionState === 'running') {
+      if (startedAtRef.current !== null) {
+        elapsedRef.current = Date.now() - startedAtRef.current;
+      }
+      setElapsedMs(elapsedRef.current);
+      startedAtRef.current = null;
+      setSessionState('paused');
+      announceSession('Simulazione in pausa');
+      return;
+    }
+    if (sessionState === 'paused') {
+      startedAtRef.current = Date.now() - elapsedRef.current;
+      setSessionState('running');
+      announceSession('Simulazione ripresa');
+    }
+  }
+
+  function handleSessionReset() {
+    if (sessionState === 'idle') {
+      return;
+    }
+    resetSimulatedState();
+    startedAtRef.current = Date.now();
+    elapsedRef.current = 0;
+    setElapsedMs(0);
+    setSessionState('running');
+    setRunAlert(null);
+    setConsoleLines(['Simulazione ripristinata · tempo 00:00']);
+    announceSession('Simulazione ripristinata');
+  }
+
+  runActionRef.current = () => {
+    void handleRun();
+  };
+  stopActionRef.current = handleStop;
+
+  useEffect(() => {
+    if (sessionState !== 'running') {
+      return;
+    }
+    const tick = () => {
+      if (startedAtRef.current === null) {
+        return;
+      }
+      const next = Math.max(0, Date.now() - startedAtRef.current);
+      elapsedRef.current = next;
+      setElapsedMs(next);
+    };
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [sessionState]);
+
+  useEffect(() => {
+    if (!sessionNotice) {
+      return;
+    }
+    const timer = window.setTimeout(() => setSessionNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [sessionNotice]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+        if (event.repeat) {
+          return;
+        }
+        event.preventDefault();
+        if (event.shiftKey) {
+          stopActionRef.current();
+        } else {
+          runActionRef.current();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const promoteProject = useCallback(
     async (name: string): Promise<SimulatorDevice> => {
@@ -474,7 +712,7 @@ export function SimulatorPage() {
       }
     }, 5000);
     const heartbeatTimer = window.setInterval(() => {
-      if (document.visibilityState !== 'hidden' && activeSim.online) {
+      if (document.visibilityState !== 'hidden' && sessionState === 'running') {
         void simulatorIngest(activeSim.id, {
           kind: 'heartbeat',
           payload: { uptime_s: 60 },
@@ -485,13 +723,13 @@ export function SimulatorPage() {
       window.clearInterval(timer);
       window.clearInterval(heartbeatTimer);
     };
-  }, [activeSim, loadVirtualState]);
+  }, [activeSim, loadVirtualState, sessionState]);
 
   async function runIngest(
     payload: Parameters<typeof simulatorIngest>[1],
     successMessage: string,
   ) {
-    if (!activeSim) {
+    if (!activeSim || sessionState !== 'running') {
       return;
     }
     setVirtualBusy(true);
@@ -599,6 +837,7 @@ export function SimulatorPage() {
             type="button"
             className="secondary"
             onClick={() => handleCircuitChange(defaultStarterCircuit())}
+            disabled={sessionActive}
           >
             Carica esempio
           </button>
@@ -606,7 +845,12 @@ export function SimulatorPage() {
             type="button"
             className="secondary"
             onClick={handleCompileClick}
-            disabled={compiling || !project.code.trim() || Boolean(legacyLanguage)}
+            disabled={
+              compiling ||
+              !project.code.trim() ||
+              Boolean(legacyLanguage) ||
+              sessionActive
+            }
           >
             {compiling ? 'Compilazione...' : 'Compila'}
           </button>
@@ -675,6 +919,7 @@ export function SimulatorPage() {
                 value={project.name}
                 onChange={(event) => updateProject({ name: event.target.value })}
                 autoComplete="off"
+                disabled={sessionActive}
               />
             </div>
             <div className="field">
@@ -683,6 +928,7 @@ export function SimulatorPage() {
                 id="sim-template-select"
                 value={selectedTemplate?.id || ''}
                 onChange={(event) => handleTemplateChange(event.target.value)}
+                disabled={sessionActive}
               >
                 {!selectedTemplate && <option value="">Seleziona template...</option>}
                 {templates.map((template) => (
@@ -708,7 +954,31 @@ export function SimulatorPage() {
                 </span>
               )}
             </div>
+            <SimRunPanel
+              state={sessionState}
+              elapsedMs={elapsedMs}
+              blockedReason={blockedReason}
+              busy={runBusy}
+              notice={sessionNotice}
+              onRun={() => void handleRun()}
+              onStop={handleStop}
+            />
           </div>
+          {blockedReason && sessionState === 'idle' && (
+            <p className="sim-run-block-note warning-banner" role="status">
+              <strong>RUN non disponibile:</strong> {blockedReason}.{' '}
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => {
+                  setProblemsOpen(true);
+                  focusFirstProblem();
+                }}
+              >
+                Apri Problemi
+              </button>
+            </p>
+          )}
 
           <section
             className="panel sim-assistant-panel"
@@ -909,7 +1179,133 @@ export function SimulatorPage() {
             circuit={{ components: project.components, wires: project.wires }}
             hardwareCodes={hardwareCodes}
             onChange={handleCircuitChange}
+            sessionState={sessionState}
+            canInteract={sessionState === 'running'}
+            onPauseToggle={handlePauseToggle}
+            onSessionReset={handleSessionReset}
           />
+          <div className="sim-session-panels">
+            <div className="sim-session-tools" role="toolbar" aria-label="Strumenti sessione">
+              <button
+                type="button"
+                className={`secondary${problemsOpen ? ' is-active' : ''}`}
+                aria-expanded={problemsOpen}
+                aria-controls="sim-problems-panel"
+                onClick={() => setProblemsOpen((open) => !open)}
+              >
+                Problemi
+                {compileResult && compileResult.diagnostics.length > 0
+                  ? ` (${compileResult.diagnostics.length})`
+                  : ''}
+              </button>
+              <button
+                type="button"
+                className={`secondary${consoleOpen ? ' is-active' : ''}`}
+                aria-expanded={consoleOpen}
+                aria-controls="sim-console-panel"
+                onClick={() => setConsoleOpen((open) => !open)}
+              >
+                Console seriale
+              </button>
+              <label className="sim-console-auto">
+                <input
+                  type="checkbox"
+                  checked={consoleAutoOpen}
+                  onChange={(event) => setConsoleAutoOpen(event.target.checked)}
+                />
+                Apri console all’avvio
+              </label>
+            </div>
+            {(problemsOpen || runAlert || compileError) && (
+              <section
+                id="sim-problems-panel"
+                ref={problemsRef}
+                tabIndex={-1}
+                className="panel sim-problems-panel"
+                aria-labelledby="sim-problems-heading"
+              >
+                <div className="section-header sim-panel-header">
+                  <div>
+                    <h2 id="sim-problems-heading">Problemi</h2>
+                    <p className="muted">
+                      Errori bloccanti di compilazione o avvio della simulazione.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setProblemsOpen(false)}
+                  >
+                    Chiudi
+                  </button>
+                </div>
+                {runAlert && (
+                  <p className="error-banner" role="alert">
+                    {runAlert}
+                  </p>
+                )}
+                {compileError && (
+                  <p className="error-banner" role="alert">
+                    {compileError}
+                  </p>
+                )}
+                {compileResult && compileResult.diagnostics.length > 0 ? (
+                  <ol className="sim-problems-list">
+                    {compileResult.diagnostics.map((item, index) => (
+                      <li
+                        key={`${item.line}-${item.column}-${index}`}
+                        ref={index === 0 ? firstProblemRef : undefined}
+                        tabIndex={index === 0 ? -1 : undefined}
+                        className={item.severity === 'error' ? 'is-error' : ''}
+                      >
+                        <strong>
+                          {item.severity === 'error' ? 'Errore' : 'Avviso'} · riga {item.line},
+                          colonna {item.column}
+                        </strong>
+                        <span>{item.message}</span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  !runAlert &&
+                  !compileError && (
+                    <p className="muted">Nessun problema bloccante rilevato.</p>
+                  )
+                )}
+              </section>
+            )}
+            {consoleOpen && (
+              <section
+                id="sim-console-panel"
+                className="panel sim-console-panel"
+                aria-labelledby="sim-console-heading"
+              >
+                <div className="section-header sim-panel-header">
+                  <div>
+                    <h2 id="sim-console-heading">Console seriale</h2>
+                    <p className="muted">Output del firmware e del dispositivo virtuale.</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setConsoleOpen(false)}
+                  >
+                    Nascondi
+                  </button>
+                </div>
+                {consoleLines.length === 0 ? (
+                  <p className="muted sim-console-empty">
+                    Premi RUN nella pulsantiera per vedere l’output seriale del firmware e i
+                    messaggi del dispositivo virtuale.
+                  </p>
+                ) : (
+                  <pre className="sim-console-output" aria-label="Output console seriale">
+                    {consoleLines.join('\n')}
+                  </pre>
+                )}
+              </section>
+            )}
+          </div>
 
           <div className="sim-lower-grid">
             <section className="panel sim-code-panel" aria-labelledby="sim-code-heading">
@@ -918,14 +1314,19 @@ export function SimulatorPage() {
                   <h2 id="sim-code-heading">Editor firmware</h2>
                   <p className="muted">
                     C bare-metal · {project.hardware} {project.firmwareVersion} · Ctrl+Invio
-                    per compilare
+                    per RUN, Ctrl+Shift+Invio per STOP
                   </p>
                 </div>
                 <button
                   type="button"
                   className="secondary"
                   onClick={handleCompileClick}
-                  disabled={compiling || !project.code.trim() || Boolean(legacyLanguage)}
+                  disabled={
+              compiling ||
+              !project.code.trim() ||
+              Boolean(legacyLanguage) ||
+              sessionActive
+            }
                 >
                   {compiling ? 'Compilazione...' : 'Compila'}
                 </button>
@@ -940,8 +1341,8 @@ export function SimulatorPage() {
                 code={project.code}
                 language={project.language}
                 onChange={(code) => updateProject({ code })}
-                onCompile={handleCompileClick}
                 diagnostics={compileResult?.diagnostics || []}
+                readOnly={sessionActive}
               />
               {compileError && (
                 <p className="error-banner" role="alert">
@@ -1042,18 +1443,37 @@ export function SimulatorPage() {
                 </>
               ) : (
                 <>
+                  <p
+                    className={`sim-virtual-state sim-virtual-state-${sessionState}`}
+                    role="status"
+                  >
+                    {deviceDetail?.status === 'disabled'
+                      ? 'Disabilitato · il dispositivo non è attivo'
+                      : sessionState === 'running'
+                        ? 'Online · simulazione in esecuzione'
+                        : sessionState === 'paused'
+                          ? 'In pausa · simulazione sospesa'
+                          : 'Offline · premi RUN per interagire'}
+                  </p>
+                  {sessionState === 'paused' && (
+                    <p className="warning-banner">
+                      La simulazione è in pausa: premi RUN per riprendere e inviare comandi.
+                    </p>
+                  )}
                   <dl className="summary-grid sim-device-summary">
                     <div>
                       <dt>Stato</dt>
                       <dd>
                         <span
-                          className={`badge ${activeSim.online ? 'badge-online' : 'badge-offline'}`}
+                          className={`badge ${sessionState === 'running' ? 'badge-online' : 'badge-offline'}`}
                         >
                           {deviceDetail?.status === 'disabled'
                             ? 'Disabilitato'
-                            : activeSim.online
+                            : sessionState === 'running'
                               ? 'Online'
-                              : 'Offline'}
+                              : sessionState === 'paused'
+                                ? 'In pausa'
+                                : 'Offline'}
                         </span>
                       </dd>
                     </div>
@@ -1083,7 +1503,12 @@ export function SimulatorPage() {
                       type="button"
                       className="secondary"
                       onClick={sendHeartbeat}
-                      disabled={virtualBusy}
+                      disabled={virtualBusy || sessionState !== 'running'}
+                      title={
+                        sessionState === 'running'
+                          ? 'Invia heartbeat del virtual device'
+                          : 'La simulazione è in pausa: premi RUN per riprendere e inviare comandi.'
+                      }
                     >
                       Invia heartbeat
                     </button>
@@ -1102,6 +1527,7 @@ export function SimulatorPage() {
                           step="0.1"
                           value={temperature}
                           onChange={(event) => setTemperature(event.target.value)}
+                          disabled={sessionState !== 'running'}
                         />
                       </div>
                       <div className="field field-switch">
@@ -1111,10 +1537,15 @@ export function SimulatorPage() {
                         <ToggleSwitch
                           id="sim-relay"
                           checked={relayOn}
-                          onChange={setRelayOn}
+                          onChange={(value) => {
+                            if (sessionState === 'running') {
+                              setRelayOn(value);
+                            }
+                          }}
                           activeLabel="ON"
                           inactiveLabel="OFF"
                           ariaLabel="Relè virtuale"
+                          disabled={sessionState !== 'running'}
                         />
                       </div>
                       <div className="field sim-telemetry-action">
@@ -1122,7 +1553,12 @@ export function SimulatorPage() {
                           type="button"
                           className="primary"
                           onClick={sendTelemetry}
-                          disabled={virtualBusy}
+                          disabled={virtualBusy || sessionState !== 'running'}
+                          title={
+                            sessionState === 'running'
+                              ? 'Invia telemetria del virtual device'
+                              : 'La simulazione è in pausa: premi RUN per riprendere e inviare comandi.'
+                          }
                         >
                           Invia telemetria
                         </button>
@@ -1158,7 +1594,7 @@ export function SimulatorPage() {
                                     type="button"
                                     className="primary"
                                     onClick={() => ackCommand(command, true)}
-                                    disabled={virtualBusy}
+                                    disabled={virtualBusy || sessionState !== 'running'}
                                   >
                                     Conferma ricezione
                                   </button>
@@ -1166,7 +1602,7 @@ export function SimulatorPage() {
                                     type="button"
                                     className="secondary"
                                     onClick={() => ackCommand(command, false)}
-                                    disabled={virtualBusy}
+                                    disabled={virtualBusy || sessionState !== 'running'}
                                   >
                                     Rifiuta
                                   </button>
@@ -1178,7 +1614,7 @@ export function SimulatorPage() {
                                     type="button"
                                     className="primary"
                                     onClick={() => completeCommand(command, true)}
-                                    disabled={virtualBusy}
+                                    disabled={virtualBusy || sessionState !== 'running'}
                                   >
                                     Invia esito positivo
                                   </button>
@@ -1186,7 +1622,7 @@ export function SimulatorPage() {
                                     type="button"
                                     className="secondary"
                                     onClick={() => completeCommand(command, false)}
-                                    disabled={virtualBusy}
+                                    disabled={virtualBusy || sessionState !== 'running'}
                                   >
                                     Invia esito negativo
                                   </button>

@@ -59,11 +59,24 @@ interface CircuitCanvasProps {
   circuit: CircuitState;
   hardwareCodes: string[];
   onChange: (next: CircuitState) => void;
+  sessionState?: 'idle' | 'running' | 'paused';
+  canInteract?: boolean;
+  onPauseToggle?: () => void;
+  onSessionReset?: () => void;
 }
 
 const COMPONENT_DRAG_TYPE = 'application/x-device-manager-sim-component';
 
-export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanvasProps) {
+export function CircuitCanvas({
+  circuit,
+  hardwareCodes,
+  onChange,
+  sessionState = 'idle',
+  canInteract = true,
+  onPauseToggle,
+  onSessionReset,
+}: CircuitCanvasProps) {
+  const locked = sessionState !== 'idle';
   const svgRef = useRef<SVGSVGElement>(null);
   const [mode, setMode] = useState<'select' | 'wire'>('select');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -107,6 +120,14 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
   }, [mode]);
 
   useEffect(() => {
+    if (locked) {
+      setMode('select');
+      setPendingPort(null);
+      dragRef.current = null;
+    }
+  }, [locked]);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (
@@ -125,12 +146,16 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
         dragRef.current = null;
         return;
       }
-      if ((event.key === 'Delete' || event.key === 'Backspace') && (selectedId || selectedWireId)) {
+      if (
+        !locked &&
+        (event.key === 'Delete' || event.key === 'Backspace') &&
+        (selectedId || selectedWireId)
+      ) {
         event.preventDefault();
         deleteSelection();
         return;
       }
-      if ((event.key === 'r' || event.key === 'R') && selectedId) {
+      if (!locked && (event.key === 'r' || event.key === 'R') && selectedId) {
         event.preventDefault();
         rotateSelected();
       }
@@ -140,6 +165,9 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
   });
 
   function deleteSelection() {
+    if (locked) {
+      return;
+    }
     if (selectedWireId) {
       onChange({ ...circuit, wires: circuit.wires.filter((wire) => wire.id !== selectedWireId) });
       setSelectedWireId(null);
@@ -159,7 +187,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
   }
 
   function rotateSelected() {
-    if (!selectedId) {
+    if (locked || !selectedId) {
       return;
     }
     onChange({
@@ -171,6 +199,9 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
   }
 
   function updateWire(nextWire: CircuitWire) {
+    if (locked) {
+      return;
+    }
     onChange({
       ...circuit,
       wires: circuit.wires.map((wire) => (wire.id === nextWire.id ? nextWire : wire)),
@@ -180,7 +211,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
 
 
   function handleAddWireBend() {
-    if (!selectedWire || !wireCanAddBend(selectedWire)) {
+    if (locked || !selectedWire || !wireCanAddBend(selectedWire)) {
       return;
     }
     const endpoints = findWireEndpoint(circuit.components, selectedWire);
@@ -197,7 +228,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
     _segment: number,
     midpoint: { x: number; y: number },
   ) {
-    if (mode !== 'select' || event.button !== 0 || !wireCanAddBend(wire)) {
+    if (locked || mode !== 'select' || event.button !== 0 || !wireCanAddBend(wire)) {
       return;
     }
     event.stopPropagation();
@@ -240,6 +271,9 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
     event.stopPropagation();
     setSelectedWireId(wire.id);
     setSelectedId(null);
+    if (locked) {
+      return;
+    }
     dragRef.current = {
       type: 'wire-endpoint',
       id: wire.id,
@@ -280,6 +314,9 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
     setSelectedWireId(wire.id);
     setSelectedId(null);
     setPendingPort(null);
+    if (locked) {
+      return;
+    }
     dragRef.current = {
       type: 'wire-pending',
       id: wire.id,
@@ -299,7 +336,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
     bendX: number,
     bendY: number,
   ) {
-    if (mode !== 'select' || event.button !== 0) {
+    if (locked || mode !== 'select' || event.button !== 0) {
       return;
     }
     event.stopPropagation();
@@ -326,6 +363,9 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
     bendX: number,
     bendY: number,
   ) {
+    if (locked) {
+      return;
+    }
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       event.stopPropagation();
@@ -352,6 +392,9 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
   }
 
   function addFromPalette(item: PaletteItem) {
+    if (locked) {
+      return;
+    }
     const existingBoards = circuit.components.length;
     const fallbackX = 180 + (existingBoards % 4) * 150;
     const fallbackY = 480 + Math.floor(existingBoards / 4) * 70;
@@ -377,6 +420,9 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
+    if (locked) {
+      return;
+    }
     const key = event.dataTransfer.getData(COMPONENT_DRAG_TYPE);
     const item = palette.find((entry) => entry.key === key);
     if (!item) {
@@ -421,6 +467,9 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
     event.stopPropagation();
     setSelectedId(component.id);
     setSelectedWireId(null);
+    if (locked) {
+      return;
+    }
     const world = clientToWorld(event.clientX, event.clientY);
     dragRef.current = {
       type: 'component',
@@ -558,7 +607,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
   }
 
   function handlePortClick(component: CircuitComponent, portId: string) {
-    if (mode !== 'wire') {
+    if (locked || mode !== 'wire') {
       return;
     }
     const endpoint: WireEndpoint = { componentId: component.id, portId };
@@ -612,7 +661,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
   }
 
   function toggleButton(component: CircuitComponent, event: MouseEvent) {
-    if (mode !== 'select') {
+    if (mode !== 'select' || (locked && !canInteract)) {
       return;
     }
     event.stopPropagation();
@@ -671,6 +720,9 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
             event.preventDefault();
             event.stopPropagation();
             if (component.kind === 'pushbutton') {
+              if (locked && !canInteract) {
+                return;
+              }
               setSelectedId(component.id);
               setSelectedWireId(null);
               onChange({
@@ -1063,7 +1115,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
   const pendingPosition = pendingPort ? portPosition(circuit.components, pendingPort) : null;
 
   return (
-    <div className="sim-workspace">
+    <div className={`sim-workspace${sessionState === 'running' ? ' is-simulating' : ''}${sessionState === 'paused' ? ' is-paused' : ''}`}>
       <aside className="sim-palette" aria-label="Palette componenti">
         <div className="sim-palette-header">
           <h3>Componenti</h3>
@@ -1083,7 +1135,8 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
               }}
               onClick={() => addFromPalette(item)}
               aria-label={`Aggiungi ${item.label}`}
-              title={item.description}
+              title={locked ? 'Modifiche bloccate durante la simulazione' : item.description}
+              disabled={locked}
             >
               <span className={`sim-palette-glyph sim-glyph-${item.kind}`} aria-hidden="true" />
               <span className="sim-palette-text">
@@ -1116,6 +1169,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
               className={mode === 'wire' ? 'primary' : 'secondary'}
               aria-pressed={mode === 'wire'}
               onClick={() => setMode('wire')}
+              disabled={locked}
             >
               Collega fili
             </button>
@@ -1125,7 +1179,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
               type="button"
               className="secondary"
               onClick={rotateSelected}
-              disabled={!selectedComponent}
+              disabled={locked || !selectedComponent}
             >
               Ruota
             </button>
@@ -1133,7 +1187,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
               type="button"
               className="secondary"
               onClick={deleteSelection}
-              disabled={!selectedComponent && !selectedWire}
+              disabled={locked || (!selectedComponent && !selectedWire)}
             >
               Elimina
             </button>
@@ -1175,13 +1229,39 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
         </div>
 
         <div
-          className={`sim-canvas-surface${mode === 'wire' ? ' is-wiring' : ''}`}
+          className={`sim-canvas-surface${mode === 'wire' ? ' is-wiring' : ''}${sessionState === 'running' ? ' is-running' : ''}${sessionState === 'paused' ? ' is-paused' : ''}`}
           onDragOver={(event) => {
             event.preventDefault();
             event.dataTransfer.dropEffect = 'copy';
           }}
           onDrop={handleDrop}
         >
+          {sessionState !== 'idle' && (
+            <div
+              className={`sim-canvas-chip sim-canvas-chip-${sessionState}`}
+              role="group"
+              aria-label="Controlli sessione simulazione"
+            >
+              <span className="sim-canvas-chip-label">
+                {sessionState === 'running' ? 'In esecuzione' : 'In pausa'}
+              </span>
+              <button
+                type="button"
+                className="secondary sim-chip-button"
+                onClick={onPauseToggle}
+                aria-pressed={sessionState === 'paused'}
+              >
+                {sessionState === 'paused' ? 'Riprendi' : 'Pausa'}
+              </button>
+              <button
+                type="button"
+                className="secondary sim-chip-button"
+                onClick={onSessionReset}
+              >
+                Ripristina
+              </button>
+            </div>
+          )}
           <svg
             ref={svgRef}
             className="sim-svg"
@@ -1541,11 +1621,15 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
           </div>
         </div>
         <p className="muted sim-canvas-hint">
-          {mode === 'wire'
-            ? pendingPort
-              ? 'Seleziona il secondo foro/pin per completare il filo. Esc annulla.'
-              : 'Seleziona il primo foro/pin da collegare.'
-            : 'Trascina i componenti per spostarli, clicca un pulsante per premerlo. Per piegare un filo trascinalo: compare una maniglia da spostare. Seleziona un widget o un filo per modificarne le proprietà. Rotella per zoom.'}
+          {locked
+            ? sessionState === 'running'
+              ? 'Simulazione in esecuzione: circuito e firmware sono bloccati. Puoi premere i pulsanti del circuito, mettere in pausa o ripristinare.'
+              : 'Simulazione in pausa: circuito, firmware e interazioni sono sospesi. Premi RUN per riprendere o STOP per tornare al progetto.'
+            : mode === 'wire'
+              ? pendingPort
+                ? 'Seleziona il secondo foro/pin per completare il filo. Esc annulla.'
+                : 'Seleziona il primo foro/pin da collegare.'
+              : 'Trascina i componenti per spostarli, clicca un pulsante per premerlo. Per piegare un filo trascinalo: compare una maniglia da spostare. Seleziona un widget o un filo per modificarne le proprietà. Rotella per zoom.'}
         </p>
       </div>
       <WidgetInspector
@@ -1554,6 +1638,9 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
         components={circuit.components}
         wires={circuit.wires}
         onResizeBreadboard={(next, wireIds) => {
+          if (locked) {
+            return;
+          }
           const removed = new Set(wireIds);
           onChange({
             ...circuit,
@@ -1567,6 +1654,9 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
           }
         }}
         onUpdate={(next) => {
+          if (locked) {
+            return;
+          }
           onChange({
             ...circuit,
             components: circuit.components.map((component) =>

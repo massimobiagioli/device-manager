@@ -3493,3 +3493,437 @@ button.secondary-danger:hover:not(:disabled) {
   line-height: 1.25;
   white-space: nowrap;
 }
+
+/* Simulator RUN / STOP session panel */
+.sim-project-bar {
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 0.95fr) minmax(0, 1.25fr) auto;
+  align-items: center;
+}
+
+.sim-run-shell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.run-panel {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 44px;
+  padding: 0.28rem 0.46rem 0.28rem 0.7rem;
+  border: 1px solid #c8d5e3;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #ffffff 0%, #f2f7fc 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 5px rgba(15, 23, 42, 0.08);
+}
+
+.run-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  min-width: 120px;
+}
+
+.run-meta-title {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #64748b;
+  line-height: 1;
+}
+
+.run-state-line {
+  display: flex;
+  align-items: center;
+  gap: 0.34rem;
+  min-width: 0;
+}
+
+.run-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  background: #94a3b8;
+  box-shadow: 0 0 0 2px rgba(148, 163, 184, 0.2);
+}
+
+.run-led-running {
+  background: #0f7a46;
+  box-shadow: 0 0 0 2px rgba(15, 122, 70, 0.2);
+}
+
+.run-led-paused {
+  background: #d97706;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.22);
+}
+
+.run-state-text {
+  font-size: 0.76rem;
+  font-weight: 750;
+  color: #1e293b;
+  white-space: nowrap;
+}
+
+.run-timer {
+  margin-left: auto;
+  padding-left: 0.35rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+  font-weight: 750;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.run-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.34rem;
+}
+
+.run-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.32rem;
+  min-width: 64px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 0.62rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.045em;
+  line-height: 1;
+  color: #ffffff;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    transform 80ms ease,
+    box-shadow 120ms ease;
+}
+
+.run-button svg {
+  width: 11px;
+  height: 11px;
+  flex: 0 0 auto;
+}
+
+.run-button-run {
+  background: #0f7a46;
+  border-color: #0c683c;
+}
+
+.run-button-run:hover:not(:disabled) {
+  background: #0c683c;
+  border-color: #0a5731;
+}
+
+.run-button-stop {
+  background: #b3261e;
+  border-color: #991e17;
+}
+
+.run-button-stop:hover:not(:disabled) {
+  background: #991e17;
+  border-color: #7f1812;
+}
+
+.run-button:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.run-button:focus-visible {
+  outline: 3px solid rgba(11, 92, 173, 0.42);
+  outline-offset: 2px;
+}
+
+.run-button:disabled {
+  background: #eef2f6;
+  border-color: #d7e0e9;
+  color: #8b99ab;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.sim-run-toast {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  z-index: 5;
+  padding: 0.38rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid #b9dcc9;
+  background: #eefaf3;
+  color: #14532d;
+  font-size: 0.78rem;
+  font-weight: 650;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+}
+
+.sim-run-block-note {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.sim-session-panels {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.sim-session-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sim-session-tools .secondary.is-active {
+  border-color: var(--primary);
+  background: #edf4fb;
+}
+
+.sim-console-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.sim-console-auto input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.sim-problems-panel:focus-visible,
+.sim-problems-list li:focus-visible {
+  outline: 3px solid rgba(11, 92, 173, 0.42);
+  outline-offset: 2px;
+}
+
+.sim-problems-list {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.sim-problems-list li {
+  line-height: 1.4;
+}
+
+.sim-problems-list li.is-error strong {
+  color: var(--error);
+}
+
+.sim-problems-list li span {
+  display: block;
+  margin-top: 0.12rem;
+}
+
+.sim-console-panel {
+  padding: 0.85rem 1rem;
+}
+
+.sim-console-empty {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+}
+
+.sim-console-output {
+  margin: 0.4rem 0 0;
+  padding: 0.7rem 0.8rem;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: 9px;
+  border: 1px solid #1e293b;
+  background: #0f172a;
+  color: #d8f3e5;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.79rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sim-canvas-surface.is-running {
+  border-color: #0b5cad;
+  box-shadow: 0 0 0 2px rgba(11, 92, 173, 0.16);
+}
+
+.sim-canvas-surface.is-paused {
+  border-color: #d97706;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.2);
+}
+
+.sim-canvas-chip {
+  position: absolute;
+  top: 0.65rem;
+  right: 0.65rem;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 32px;
+  padding: 0.2rem 0.3rem 0.2rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid #9cc3e5;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  font-size: 0.78rem;
+  font-weight: 750;
+  color: #0b4f8a;
+}
+
+.sim-canvas-chip-paused {
+  border-color: #e5b66b;
+  color: #92400e;
+}
+
+.sim-chip-button {
+  min-height: 28px !important;
+  padding: 0.18rem 0.55rem;
+  font-size: 0.76rem;
+  border-radius: 999px;
+}
+
+.sim-virtual-state {
+  margin: 0.5rem 0 0.65rem;
+  padding: 0.48rem 0.65rem;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.sim-virtual-state-running {
+  border-color: #a7dfc0;
+  background: var(--success-bg);
+  color: #14532d;
+}
+
+.sim-virtual-state-paused {
+  border-color: #efd48c;
+  background: var(--warning-bg);
+  color: #92400e;
+}
+
+@media (max-width: 1100px) {
+  .sim-project-bar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .sim-template-summary {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .sim-run-shell {
+    justify-content: flex-start;
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 900px) {
+  .run-panel {
+    width: 100%;
+    flex-wrap: wrap;
+    padding: 0.4rem 0.5rem;
+  }
+
+  .run-meta {
+    min-width: 0;
+    flex: 1 1 150px;
+  }
+
+  .run-button {
+    height: 44px;
+    min-height: 44px;
+    flex: 1 1 110px;
+    max-width: 132px;
+  }
+
+  .run-actions {
+    flex: 1 1 100%;
+  }
+
+  .sim-run-toast {
+    left: 0;
+    right: auto;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 680px) {
+  .sim-project-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .sim-template-summary {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .run-panel {
+    width: 100%;
+  }
+
+  .run-button {
+    max-width: none;
+    flex: 1 1 0;
+  }
+
+  .sim-console-auto {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run-button {
+    transition: none;
+  }
+}
+
+.sim-workspace.is-simulating .sim-component,
+.sim-workspace.is-paused .sim-component {
+  cursor: default;
+}
+
+.sim-workspace.is-simulating .sim-component-pushbutton {
+  cursor: pointer;
+}
+
+.sim-workspace.is-simulating .sim-inspector button,
+.sim-workspace.is-simulating .sim-inspector input,
+.sim-workspace.is-simulating .sim-inspector select,
+.sim-workspace.is-paused .sim-inspector button,
+.sim-workspace.is-paused .sim-inspector input,
+.sim-workspace.is-paused .sim-inspector select {
+  pointer-events: none;
+  opacity: 0.62;
+}

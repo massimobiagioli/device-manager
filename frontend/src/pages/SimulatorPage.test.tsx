@@ -711,6 +711,19 @@ describe('SimulatorPage virtual device', () => {
       within(devicePanel).getByRole('button', { name: 'Promuovi a virtual device' }),
     );
     expect(await within(devicePanel).findByText('sim-abc123')).toBeInTheDocument();
+    expect(
+      within(devicePanel).getByText('Offline · premi RUN per interagire'),
+    ).toBeInTheDocument();
+    expect(
+      within(devicePanel).getByRole('button', { name: 'Invia heartbeat' }),
+    ).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /RUN:/ }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /STOP:/ })).toBeEnabled(),
+    );
+    expect(
+      within(devicePanel).getByText('Online · simulazione in esecuzione'),
+    ).toBeInTheDocument();
     const promoteCall = fetchMock.mock.calls.find(
       (call) =>
         String(call[0]).endsWith('/api/v1/simulator/devices') && call[1]?.method === 'POST',
@@ -1421,5 +1434,253 @@ describe('ESP8266 full pinout and flexible wire endpoints', () => {
       expect(afterPath).not.toBe(beforePath);
     });
     fireEvent.pointerUp(svg);
+  });
+});
+
+
+describe('Pulsantiera RUN / STOP del simulatore', () => {
+  it('mostra lo stato iniziale Pronta con RUN attivo, STOP disabilitato e timer 00:00', async () => {
+    makeFetch();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const panel = screen.getByRole('group', {
+      name: 'Pulsantiera di simulazione: pronta',
+    });
+    const run = within(panel).getByRole('button', {
+      name: 'RUN: avvia o riprendi simulazione',
+    });
+    const stop = within(panel).getByRole('button', { name: 'STOP: arresta simulazione' });
+    expect(within(panel).getByText('Pulsantiera')).toBeInTheDocument();
+    expect(within(panel).getByText('Pronta', { selector: '.run-state-text' })).toBeInTheDocument();
+    expect(within(panel).getByText('00:00')).toBeInTheDocument();
+    expect(run).toBeEnabled();
+    expect(run).toHaveTextContent('RUN');
+    expect(run).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
+    expect(run).toHaveAttribute('title', 'Avvia simulazione (Ctrl+Invio)');
+    expect(stop).toBeDisabled();
+    expect(stop).toHaveTextContent('STOP');
+    expect(stop).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Control+Shift+Enter Meta+Shift+Enter',
+    );
+    expect(stop).toHaveAttribute('title', 'Simulazione già arrestata');
+    fireEvent.click(screen.getByRole('button', { name: 'Console seriale' }));
+    expect(
+      screen.getByText(/Premi RUN nella pulsantiera per vedere l’output seriale/),
+    ).toBeInTheDocument();
+  });
+
+  it('RUN avvia la simulazione, disabilita RUN e fa avanzare il timer reale', async () => {
+    let now = 1_700_000_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const { fetchMock } = makeFetch();
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const panel = screen.getByRole('group', {
+      name: 'Pulsantiera di simulazione: pronta',
+    });
+    await user.click(
+      within(panel).getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }),
+    );
+    const runningPanel = await screen.findByRole('group', {
+      name: 'Pulsantiera di simulazione: in esecuzione',
+    });
+    const run = within(runningPanel).getByRole('button', {
+      name: 'RUN: avvia o riprendi simulazione',
+    });
+    const stop = within(runningPanel).getByRole('button', {
+      name: 'STOP: arresta simulazione',
+    });
+    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute('title', 'Simulazione in esecuzione');
+    expect(stop).toBeEnabled();
+    expect(
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).endsWith('/api/v1/simulator/compile'),
+      ),
+    ).toHaveLength(1);
+    expect(await screen.findByText('Simulazione avviata')).toBeInTheDocument();
+    expect(screen.getByText(/Firmware caricato/)).toBeInTheDocument();
+    now += 1200;
+    await waitFor(
+      () => expect(within(runningPanel).getByText('00:01')).toBeInTheDocument(),
+      { timeout: 1200 },
+    );
+    expect(screen.getByRole('button', { name: 'Pausa' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ripristina' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Controlli sessione simulazione' }))
+      .toBeInTheDocument();
+  });
+
+  it('pausa congela il timer, RUN riprende senza azzerare, Ripristina azzera e STOP torna al progetto', async () => {
+    let now = 1_700_000_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    makeFetch();
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    await user.click(
+      screen.getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }),
+    );
+    await screen.findByRole('group', { name: 'Pulsantiera di simulazione: in esecuzione' });
+    now += 1300;
+    await waitFor(() => expect(screen.getByText('00:01')).toBeInTheDocument(), {
+      timeout: 1200,
+    });
+    await user.click(screen.getByRole('button', { name: 'Pausa' }));
+    const pausedPanel = screen.getByRole('group', {
+      name: 'Pulsantiera di simulazione: in pausa',
+    });
+    expect(within(pausedPanel).getByText('In pausa')).toBeInTheDocument();
+    expect(
+      within(pausedPanel).getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }),
+    ).toBeEnabled();
+    expect(
+      within(pausedPanel).getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }),
+    ).toHaveAttribute('title', 'Riprendi simulazione (Ctrl+Invio)');
+    expect(screen.getByRole('button', { name: 'Riprendi' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    now += 3000;
+    await new Promise((resolve) => window.setTimeout(resolve, 320));
+    expect(within(pausedPanel).getByText('00:01')).toBeInTheDocument();
+    await user.click(
+      within(pausedPanel).getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }),
+    );
+    const runningPanel = await screen.findByRole('group', {
+      name: 'Pulsantiera di simulazione: in esecuzione',
+    });
+    expect(await screen.findByText('Simulazione ripresa')).toBeInTheDocument();
+    expect(within(runningPanel).getByText('00:01')).toBeInTheDocument();
+    now += 1000;
+    await waitFor(
+      () => expect(within(runningPanel).getByText('00:02')).toBeInTheDocument(),
+      { timeout: 1200 },
+    );
+    await user.click(screen.getByRole('button', { name: 'Ripristina' }));
+    expect(within(runningPanel).getByText('00:00')).toBeInTheDocument();
+    expect(await screen.findByText('Simulazione ripristinata')).toBeInTheDocument();
+    expect(screen.getByText('Simulazione ripristinata · tempo 00:00')).toBeInTheDocument();
+    await user.click(
+      within(runningPanel).getByRole('button', { name: 'STOP: arresta simulazione' }),
+    );
+    const idlePanel = await screen.findByRole('group', {
+      name: 'Pulsantiera di simulazione: pronta',
+    });
+    expect(await screen.findByText('Simulazione arrestata')).toBeInTheDocument();
+    expect(
+      within(idlePanel).getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }),
+    ).toBeEnabled();
+    expect(
+      within(idlePanel).getByRole('button', { name: 'STOP: arresta simulazione' }),
+    ).toBeDisabled();
+    expect(within(idlePanel).getByText('00:00')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('group', { name: 'Controlli sessione simulazione' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Premi RUN nella pulsantiera per vedere l’output seriale/),
+    ).toBeInTheDocument();
+  });
+
+  it('le scorciatoie Ctrl+Invio e Ctrl+Shift+Invio avviano e arrestano la sessione', async () => {
+    makeFetch();
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
+    await screen.findByRole('group', { name: 'Pulsantiera di simulazione: in esecuzione' });
+    fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true, shiftKey: true });
+    await screen.findByRole('group', { name: 'Pulsantiera di simulazione: pronta' });
+    fireEvent.keyDown(window, { key: 'Enter', metaKey: true });
+    await screen.findByRole('group', { name: 'Pulsantiera di simulazione: in esecuzione' });
+    await user.click(screen.getByRole('button', { name: 'STOP: arresta simulazione' }));
+  });
+
+  it('se la compilazione fallisce non avvia il timer, apre Problemi e porta il focus sul primo errore', async () => {
+    const { fetchMock } = makeFetch({ compile: 'error' });
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    await user.click(
+      screen.getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Compilazione non riuscita: correggi i problemi bloccanti',
+    );
+    expect(screen.getByRole('heading', { name: 'Problemi' })).toBeInTheDocument();
+    const problemsPanel = document.getElementById('sim-problems-panel') as HTMLElement;
+    const firstProblem = await within(problemsPanel).findByText(/Parentesi `\{` non chiusa/);
+    await waitFor(() => {
+      expect(document.activeElement?.textContent).toContain('Parentesi `{` non chiusa');
+    });
+    expect(firstProblem.closest('li')).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('group', { name: 'Pulsantiera di simulazione: pronta' }))
+      .toBeInTheDocument();
+    expect(screen.getByText('00:00')).toBeInTheDocument();
+    const run = screen.getByRole('button', { name: 'RUN: avvia o riprendi simulazione' });
+    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute('title', 'Correggi i problemi bloccanti');
+    expect(
+      screen.getByRole('button', { name: 'STOP: arresta simulazione' }),
+    ).toBeDisabled();
+    expect(
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).endsWith('/api/v1/simulator/compile'),
+      ),
+    ).toHaveLength(1);
+    expect(screen.queryByText('Simulazione avviata')).not.toBeInTheDocument();
+  });
+
+  it('il virtual device resta offline finché non si preme RUN e in pausa blocca i comandi', async () => {
+    makeFetch({ createDevice: true });
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    await user.selectOptions(
+      screen.getByLabelText('Virtual device del progetto'),
+      SIM_DEVICE_ID,
+    );
+    const devicePanel = screen
+      .getByRole('heading', { name: 'Virtual device' })
+      .closest('section') as HTMLElement;
+    expect(
+      await within(devicePanel).findByText('Offline · premi RUN per interagire'),
+    ).toBeInTheDocument();
+    expect(
+      within(devicePanel).getByRole('button', { name: 'Invia heartbeat' }),
+    ).toBeDisabled();
+    expect(
+      within(devicePanel).getByRole('button', { name: 'Invia telemetria' }),
+    ).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }));
+    await screen.findByText('Online · simulazione in esecuzione');
+    expect(
+      within(devicePanel).getByRole('button', { name: 'Invia heartbeat' }),
+    ).toBeEnabled();
+    expect(
+      within(devicePanel).getByRole('button', { name: 'Invia telemetria' }),
+    ).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Pausa' }));
+    expect(
+      within(devicePanel).getByText('In pausa · simulazione sospesa'),
+    ).toBeInTheDocument();
+    expect(
+      within(devicePanel).getByText(
+        'La simulazione è in pausa: premi RUN per riprendere e inviare comandi.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(devicePanel).getByRole('button', { name: 'Invia heartbeat' }),
+    ).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'STOP: arresta simulazione' }));
+    expect(
+      await within(devicePanel).findByText('Offline · premi RUN per interagire'),
+    ).toBeInTheDocument();
+    expect(
+      within(devicePanel).getByRole('button', { name: 'Invia telemetria' }),
+    ).toBeDisabled();
   });
 });

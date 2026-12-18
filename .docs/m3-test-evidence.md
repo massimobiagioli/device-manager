@@ -982,3 +982,50 @@ validation.
   `firmware_code_exists`; live POST with bad code → 422 `invalid_firmware_code`;
   live POST with duplicate code `ESP826` → 409 `firmware_code_exists`; counts
   remain 2 hardware / 2 firmware.
+
+
+## Simulator RUN / STOP control panel (2026-12-18)
+
+- Implemented Rijsbergen spec `.docs/analysis/simulator-run-stop-panel.md` in
+  `frontend/src/simulator/SimRunPanel.tsx`, `SimulatorPage.tsx`,
+  `CircuitCanvas.tsx`, `SimulatorCodeEditor.tsx` and `styles.css`.
+- New `SimRunPanel` always visible in project bar: `Pulsantiera` meta, status LED and
+  labels `Pronta` / `In esecuzione` / `In pausa`, monospaced timer `mm:ss`,
+  visible `RUN` and `STOP` buttons with icons, native disabled states,
+  Italian tooltips, `aria-keyshortcuts`, group name
+  `Pulsantiera di simulazione: <stato>` and single polite live region.
+- Real-time session model `idle | running | paused` in `SimulatorPage`:
+  - RUN from idle compiles/validates the C firmware and wiring via backend
+    compile; on success anchors timer to `Date.now()`, resets simulated state,
+    opens Console seriale (unless `Apri console all'avvio` disabled), logs
+    firmware artifact and announces `Simulazione avviata`. On compile failure
+    no session/timer starts; Problemi opens, focus lands on first diagnostic,
+    RUN becomes disabled with reason `Correggi i problemi bloccanti`.
+  - RUN in pause resumes same timer/state/log without recompiling; RUN while
+    running is disabled. STOP (button or Ctrl/Cmd+Shift+Invio) clears timer,
+    console and simulated relay/pressed state, returns to project mode, keeps
+    circuit/firmware and disables virtual device commands; idempotent.
+  - Pause chip freezes timer/interactions (`In pausa`, `Riprendi` with
+    `aria-pressed=true`); Ripristina resets timer/state and logs
+    `Simulazione ripristinata · tempo 00:00` returning to running.
+  - Global shortcuts Ctrl/Cmd+Invio (RUN/resume) and Ctrl/Cmd+Shift+Invio
+    (STOP), ignored on repeat; Esc does not stop.
+  - While active, editing controls (palette, drag/wire/bend/rotate/delete,
+    editor, template/name, `Carica esempio`, compile) are locked; pushbuttons
+    work only while running. Virtual device status shows
+    `Offline · premi RUN per interagire` / `Online · simulazione in esecuzione`
+    / `In pausa · simulazione sospesa`; heartbeat polling, ingest, telemetry,
+    relay and command answers require running.
+  - Session controls: `Problemi` panel (diagnostics list with first-error
+    focus and alert banner) and collapsible `Console seriale` with
+    `Apri console all'avvio` checkbox.
+- Responsive CSS: project bar 4-column desktop wrapping to two columns
+  ≤1100 px and one column ≤680 px; run panel full width ≤900 px with 44 px
+  tall buttons max 132 px and visible status/timer; reduced-motion disables
+  button transitions.
+- Frontend tests added in `SimulatorPage.test.tsx` (6 new tests): initial
+  state, RUN compile/timer, pause freeze + resume preserve + reset + stop,
+  keyboard shortcuts, compile-failure focus/blocking, virtual device offline
+  and paused gating. Suite: 214 Python / **91 frontend in 10 files** green;
+  ruff/ESLint/typecheck/build/base-path build clean. Live verification recorded
+  after deploy.

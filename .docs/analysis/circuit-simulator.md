@@ -24,6 +24,49 @@ and owner/security sign-off.
   literal and synchronizes the board label on the canvas. Legacy C++/Arduino/
   MicroPython projects are blocked with a clear Italian banner and **Rigenera
   dal template C bare-metal** action.
+- **Pulsantiera RUN / STOP** (specifica UI/UX Rijsbergen
+  `.docs/analysis/simulator-run-stop-panel.md`): sempre visibile nella barra
+  progetto, non è un widget del circuito e non viene salvata nel progetto.
+  - Stati `Pronta` (LED grigio, `00:00`), `In esecuzione` (LED verde, timer
+    attivo), `In pausa` (LED ambra, timer fermo); gruppo accessibile
+    `Pulsantiera di simulazione: pronta / in esecuzione / in pausa`.
+  - Pulsanti **RUN** (verde, icona play) e **STOP** (rosso, icona quadrato) con
+    etichette visibili esatte, tooltip italiani, `aria-keyshortcuts` e stati
+    `disabled` nativi: RUN disabilitato in esecuzione o con problemi bloccanti,
+    STOP disabilitato da fermo; tooltip `Avvia simulazione (Ctrl+Invio)`,
+    `Riprendi simulazione (Ctrl+Invio)`, `Simulazione in esecuzione`,
+    `Arresta simulazione (Ctrl+Shift+Invio)`, `Simulazione già arrestata`,
+    `Correggi i problemi bloccanti`.
+  - RUN da fermo valida/compila il firmware (usa il risultato di compilazione
+    già valido se presente), apre la Console seriale se non disattivata, avvia
+    il timer ancorato a `Date.now()` e annuncia `Simulazione avviata`. Se la
+    compilazione fallisce non avvia nulla, apre **Problemi**, porta il focus sul
+    primo errore e mostra un `role="alert"`. RUN in pausa riprende senza
+    ricompilare né azzerare tempo/log (`Simulazione ripresa`). STOP riporta in
+    modalità progetto, azzera timer/stato simulato/log, mantiene circuito e
+    firmware, disabilita i comandi del virtual device fino al RUN successivo e
+    annuncia `Simulazione arrestata`; nessuna conferma.
+  - Chip canvas durante la sessione (nascosto da fermo): `In esecuzione` con
+    `Pausa` e `Ripristina`; in pausa `In pausa` con `Riprendi` (`aria-pressed`)
+    e `Ripristina`; bordo canvas blu in esecuzione, ambra in pausa. Pausa
+    congela timer e interazioni; Ripristina azzera tempo/stato, riscrive il log
+    con `Simulazione ripristinata · tempo 00:00` e torna in esecuzione.
+  - Scorciatoie globali `Ctrl/Cmd+Invio` (RUN/riprendi, no-op in esecuzione) e
+    `Ctrl/Cmd+Shift+Invio` (STOP solo se attivo); `Esc` non arresta la sessione.
+  - Modifiche bloccate in esecuzione/pausa: palette, drag, wiring, rotazione,
+    eliminazione, editor firmware, template, nome progetto e `Carica esempio`
+    sono disabilitati/bloccati; i pulsanti del circuito sono interagibili solo
+    in esecuzione (in pausa sono congelati).
+  - Virtual device: `Offline · premi RUN per interagire` da fermo,
+    `Online · simulazione in esecuzione` in esecuzione, `In pausa · simulazione
+    sospesa` in pausa; heartbeat, telemetria, relè e risposte ai comandi
+    disabilitati fuori dall'esecuzione con motivo italiano.
+  - Problemi: pannello dedicato con errori/avvisi di compilazione, focus sul
+    primo errore; Console seriale: output e messaggi con opzione `Apri console
+    all'avvio`.
+  - Responsive: progetto/pulsantiera vanno a capo sotto 1100 px; a ≤900 px
+    pulsantiera full width, pulsanti alti 44 px fino a 132 px, stato/timer
+    visibili; nessun overflow a 1280/1024/768/390 px.
 - Circuit workspace:
   - Palette (drag & drop onto canvas, or click to add): Breadboard, hardware
     boards from active catalog templates (ESP8266, RPI_PICO, ESP32_C3), LED,

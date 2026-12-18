@@ -5,7 +5,6 @@ interface SimulatorCodeEditorProps {
   code: string;
   language: string;
   onChange: (next: string) => void;
-  onCompile?: () => void;
   diagnostics: SimulatorCompileDiagnostic[];
   readOnly?: boolean;
 }
@@ -14,7 +13,6 @@ export function SimulatorCodeEditor({
   code,
   language,
   onChange,
-  onCompile,
   diagnostics,
   readOnly = false,
 }: SimulatorCodeEditorProps) {
@@ -34,10 +32,6 @@ export function SimulatorCodeEditor({
         target.selectionEnd = start + 2;
       });
       return;
-    }
-    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-      event.preventDefault();
-      onCompile?.();
     }
   }
 
@@ -73,7 +67,7 @@ export function SimulatorCodeEditor({
         onKeyDown={handleKeyDown}
       />
       <span id="sim-code-hint" className="sr-only">
-        Editor codice firmware {language === 'c' ? 'C bare-metal' : language}. Ctrl+Invio compila. Tab inserisce due spazi.
+        Editor codice firmware {language === 'c' ? 'C bare-metal' : language}. Ctrl+Invio avvia la simulazione, Ctrl+Shift+Invio la arresta. Tab inserisce due spazi.
       </span>
     </div>
   );
