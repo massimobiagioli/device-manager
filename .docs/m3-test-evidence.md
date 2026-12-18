@@ -555,4 +555,10 @@ incompatible command reason checks included in updated catalog/command tests;
 files** (new gating/error/switch tests across DevicePage, CommandPage,
 CommandForm, DevicesPage, HardwarePage); ruff check/format clean; ESLint,
 TypeScript, production build including `VITE_BASE_PATH=/device-manager/` green.
-Live verification recorded after deploy.
+Live verification (commit `386a16b`, bundle `index-5q_UK18D.js` /
+`index-BH6w5gxL.css`, `/health` ok): bundle contains `Invio non disponibile`,
+`command-blocked`, the gate messages and `switch-control`; command POST on the
+legacy incompatible device returns 409 `device_incompatible`; hardware filter
+`?hardware=esp32` returns 200 total 2 and unknown code 422 `invalid_query`;
+hardware code / firmware version PATCH return 422 `invalid_request`; live
+catalog remains 3 hardware / 6 firmware with natural `1.0.0`/`1.1.0` order.

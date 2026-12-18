@@ -37,6 +37,12 @@ operator prepare and confirm an action that cannot succeed.
 - `ruff check .`, `ruff format --check .`, `npm run lint`, `npm run typecheck`,
   `npm test -- --run`, `npm run build` and
   `VITE_BASE_PATH=/device-manager/ npm run build` green.
-- Live deployment evidence: recorded after Jenkins deploy (bundle strings,
-  APIs unchanged, legacy incompatible devices still blocked server-side and
-  console bundle carries the gated command copy).
+- Live deployment evidence (commit `386a16b`, console bundle
+  `index-5q_UK18D.js` / `index-BH6w5gxL.css`, `/health` ok): bundle contains
+  `Invio non disponibile`, `command-blocked`, the incompatible/offline gate
+  messages and `switch-control`; `POST /devices/{legacy-id}/commands` on the
+  incompatible legacy device returns 409 `device_incompatible` (no command
+  row); `GET /devices?hardware=esp32` returns 200 total 2 while
+  `?hardware=NO_SUCH_BOARD` returns 422 `invalid_query`; PATCH hardware `code`
+  and firmware `version` return 422 `invalid_request` and live catalogs remain
+  3 hardware / 6 firmware in natural `1.0.0`/`1.1.0` order.
