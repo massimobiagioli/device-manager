@@ -1054,3 +1054,14 @@ validation.
   `Device test MOCK` present and compatible/offline; `/api/v1/devices` shows
   exactly one MOCK device; simulator template `MOCK:1.0.0` language `c` and
   compile success.
+- Live verification (`55dae5d`): hardware 3 (`ESP8266`, `MOCK`, `RPI_PICO`
+  active), firmware 3 (`ESP826`/`MOCK01`/`RPICO1`, all `1.0.0` active),
+  devices total 2 with exactly one MOCK device `Device test MOCK`
+  (`hardware_uid mock-test-001`, hardware `MOCK`, firmware `1.0.0`,
+  compatible true, offline, active); its active descriptor version 1 is
+  `mock-test-device` with `set_relay` and `read_sensor`; simulator templates
+  3 (`MOCK:1.0.0` language `c`, static `ROBOTFILE_YAML`); live compile of
+  `MOCK:1.0.0` with one MOCK board returned `success: true` and artifact
+  `simfw-mock-1.0.0-dea3c1f01a2d`; `/health` 200. (The pre-existing simulator
+  bench device `Banco prova C bare-metal` was left untouched; only one MOCK
+  test device exists.)
