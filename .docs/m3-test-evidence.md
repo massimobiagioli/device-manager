@@ -3,7 +3,7 @@
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
 - **175 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **34 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
+- **36 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -420,3 +420,20 @@ compatibility.
   `Ordina per <colonna>` headers; CSS has `.devices-table`/`.pagination` and
   no fixed `nth-child` widths; live APIs return 3 hardware / 6 firmware rows;
   `/health` ok.
+
+## Catalog form alignment and active toggle switch (2026-12-18)
+
+- Owner feedback: Nuovo firmware field alignment awkward and the native Attivo
+  checkbox ugly.
+- Replaced `.filters-grid` in Hardware/Firmware creation forms with dedicated
+  aligned `.catalog-form-grid-firmware` / `.catalog-form-grid-hardware` grids
+  (`align-items: end`, column proportions, 2-column wrap at 820px and
+  1-column at 560px); controls fill their fields and share 44px height.
+- Added `frontend/src/components/ToggleSwitch.tsx`: accessible
+  `role="switch"` inside a 44px bordered control matching inputs, with green
+  track, moving thumb and `Attivo`/`Disattivato` text; field label `Stato`;
+  same switch used by Hardware and Firmware forms.
+- Added form tests for both pages: aligned grid class, switch role/name,
+  visible state text, posting `active: false`, reset to `Attivo` after create.
+  Frontend suite **36 tests in 8 files**; Python unchanged (**175** tests);
+  lint/typecheck/build green.

@@ -96,6 +96,70 @@ describe('FirmwarePage', () => {
   });
 });
 
+describe('FirmwarePage aligned form and toggle switch', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('uses the aligned catalog form grid and a styled active switch posting false when off', async () => {
+    const hardware = {
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      code: 'ESP32_C3',
+      description: 'ESP32-C3 board',
+      active: true,
+    };
+    const created = {
+      id: '22222222-2222-4222-8222-222222222222',
+      hardware_id: hardware.id,
+      hardware_code: 'ESP32_C3',
+      version: '1.1.0',
+      description: 'beta',
+      active: false,
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/hardware') && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(jsonResponse({ items: [hardware], total: 1 }));
+      }
+      if (url.endsWith('/api/v1/firmware') && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(jsonResponse({ items: [], total: 0 }));
+      }
+      if (url.endsWith('/api/v1/firmware') && init?.method === 'POST') {
+        return Promise.resolve(jsonResponse(created, 201));
+      }
+      return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(<FirmwarePage />);
+
+    const form = await screen.findByRole('form', { name: 'Nuovo firmware' });
+    expect(form.querySelector('.catalog-form-grid-firmware')).not.toBeNull();
+    expect(screen.getByText('Stato')).toBeInTheDocument();
+    const toggle = screen.getByRole('switch', { name: 'Attivo' });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    expect(screen.getByRole('switch', { name: 'Attivo' })).not.toBeChecked();
+    expect(within(form).getByText('Disattivato')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Versione'), '1.1.0');
+    await user.type(screen.getByLabelText('Descrizione'), 'beta');
+    await user.click(screen.getByRole('button', { name: 'Aggiungi firmware' }));
+    await waitFor(() => {
+      const postCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+      expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({
+        hardware_id: hardware.id,
+        version: '1.1.0',
+        description: 'beta',
+        active: false,
+      });
+    });
+    expect(await screen.findByRole('switch', { name: 'Attivo' })).toBeChecked();
+    expect(within(form).getByText('Attivo')).toBeInTheDocument();
+  });
+});
+
 describe('FirmwarePage shared table sorting and pagination', () => {
   afterEach(() => {
     vi.restoreAllMocks();

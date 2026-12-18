@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, createHardware, listHardware, updateHardware } from '../api';
 import { DataTable, type DataTableColumn } from '../components/DataTable';
+import { ToggleSwitch } from '../components/ToggleSwitch';
 import { sortTableRows, type TableSortDirection, type TableSortValue } from '../lib/table';
 import type { HardwareItem } from '../types';
 
@@ -155,7 +156,7 @@ export function HardwarePage() {
 
       <form className="panel catalog-form" aria-label="Nuovo hardware" onSubmit={handleCreate}>
         <h2>Nuovo hardware</h2>
-        <div className="filters-grid">
+        <div className="catalog-form-grid catalog-form-grid-hardware">
           <div className="field">
             <label htmlFor="hardware-code">Codice</label>
             <input
@@ -177,16 +178,15 @@ export function HardwarePage() {
               autoComplete="off"
             />
           </div>
-          <div className="field field-checkbox">
-            <label htmlFor="hardware-active">
-              <input
-                id="hardware-active"
-                type="checkbox"
-                checked={active}
-                onChange={(event) => setActive(event.target.checked)}
-              />
-              Attivo
-            </label>
+          <div className="field field-switch">
+            <span className="field-label">Stato</span>
+            <ToggleSwitch
+              id="hardware-active"
+              checked={active}
+              onChange={setActive}
+              activeLabel="Attivo"
+              inactiveLabel="Disattivato"
+            />
           </div>
         </div>
         <div className="button-row">

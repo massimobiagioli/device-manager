@@ -59,7 +59,7 @@ the grid and controls are visually and behaviorally identical.
 - `FirmwarePage.test.tsx`: every column sortable, natural version order
   (`1.11.0` before `1.9.0` in descending test data), page 2 navigation; shared
   paginator visible on the one-row test.
-- Frontend suite: **34 tests in 8 files**; lint/typecheck/build including
+- Frontend suite: **36 tests in 8 files**; lint/typecheck/build including
   `VITE_BASE_PATH=/device-manager/` green. Python suite unchanged (**175**
   tests, ruff clean).
 
@@ -76,6 +76,6 @@ the grid and controls are visually and behaviorally identical.
   `<colgroup>`).
 - Live APIs remain populated: 3 hardware rows, 6 firmware rows (`1.0.0` and
   `1.1.0` per hardware); `/health` is `ok`.
-- Automated test evidence: **34 frontend tests in 8 files** cover the shared
+- Automated test evidence: **36 frontend tests in 8 files** cover the shared
   widget, per-column sorting, `aria-sort`, page 2 block navigation and
   single-page paginator on devices.

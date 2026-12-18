@@ -79,6 +79,58 @@ describe('HardwarePage', () => {
   });
 });
 
+describe('HardwarePage aligned form and toggle switch', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('uses the aligned catalog form grid and a styled active switch posting false when off', async () => {
+    const created = {
+      id: '22222222-2222-4222-8222-222222222222',
+      code: 'RPI_PICO',
+      description: 'Pico board',
+      active: false,
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/hardware') && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(jsonResponse({ items: [], total: 0 }));
+      }
+      if (url.endsWith('/api/v1/hardware') && init?.method === 'POST') {
+        return Promise.resolve(jsonResponse(created, 201));
+      }
+      return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(<HardwarePage />);
+
+    const form = await screen.findByRole('form', { name: 'Nuovo hardware' });
+    expect(form.querySelector('.catalog-form-grid-hardware')).not.toBeNull();
+    expect(screen.getByText('Stato')).toBeInTheDocument();
+    const toggle = screen.getByRole('switch', { name: 'Attivo' });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    expect(screen.getByRole('switch', { name: 'Attivo' })).not.toBeChecked();
+    expect(within(form).getByText('Disattivato')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Codice'), 'RPI_PICO');
+    await user.type(screen.getByLabelText('Descrizione'), 'Pico board');
+    await user.click(screen.getByRole('button', { name: 'Aggiungi hardware' }));
+    await waitFor(() => {
+      const postCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+      expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({
+        code: 'RPI_PICO',
+        description: 'Pico board',
+        active: false,
+      });
+    });
+    expect(await screen.findByRole('switch', { name: 'Attivo' })).toBeChecked();
+    expect(within(form).getByText('Attivo')).toBeInTheDocument();
+  });
+});
+
 describe('HardwarePage shared table sorting and pagination', () => {
   afterEach(() => {
     vi.restoreAllMocks();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, createFirmware, listFirmware, listHardware, updateFirmware } from '../api';
 import { DataTable, type DataTableColumn } from '../components/DataTable';
+import { ToggleSwitch } from '../components/ToggleSwitch';
 import { sortTableRows, type TableSortDirection, type TableSortValue } from '../lib/table';
 import type { FirmwareItem, HardwareItem } from '../types';
 
@@ -171,7 +172,7 @@ export function FirmwarePage() {
 
       <form className="panel catalog-form" aria-label="Nuovo firmware" onSubmit={handleCreate}>
         <h2>Nuovo firmware</h2>
-        <div className="filters-grid">
+        <div className="catalog-form-grid catalog-form-grid-firmware">
           <div className="field">
             <label htmlFor="firmware-hardware">Hardware</label>
             <select
@@ -209,16 +210,15 @@ export function FirmwarePage() {
               autoComplete="off"
             />
           </div>
-          <div className="field field-checkbox">
-            <label htmlFor="firmware-active">
-              <input
-                id="firmware-active"
-                type="checkbox"
-                checked={active}
-                onChange={(event) => setActive(event.target.checked)}
-              />
-              Attivo
-            </label>
+          <div className="field field-switch">
+            <span className="field-label">Stato</span>
+            <ToggleSwitch
+              id="firmware-active"
+              checked={active}
+              onChange={setActive}
+              activeLabel="Attivo"
+              inactiveLabel="Disattivato"
+            />
           </div>
         </div>
         <div className="button-row">

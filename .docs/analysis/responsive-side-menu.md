@@ -36,7 +36,7 @@ menu with all navigation items.
 - `frontend/src/App.test.tsx` — verifies left sidebar landmark, grouped links,
   active state, drawer toggle/`aria-expanded`, Escape close and close on
   navigation.
-- Frontend suite: **34 tests in 8 files**, lint/typecheck/build including
+- Frontend suite: **36 tests in 8 files**, lint/typecheck/build including
   `VITE_BASE_PATH=/device-manager/` green.
 
 ## Live verification (2026-12-18, build #40)
