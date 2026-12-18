@@ -354,3 +354,17 @@ compatibility.
   labels/aria and CSS contains 252px sticky sidebar plus `@media
   (width<=900px)` off-canvas drawer rules; `/health` ok. Neeskens fixed the
   pre-existing M3 dashboard soak test in `f43ee43` (175 tests green).
+
+## Newer Espressif fixture added (2026-12-18)
+
+- Follow-up to owner request for a newer version than `ESP8266EX (2014)`:
+  ESP8266EX is still Espressif's current ESP8266 part with no newer published
+  silicon revision; its newer firmware (`2.3.0`/`3.1.2`) is already present.
+- Migration `0006_newer_espressif_fixture` adds hardware `ESP32_C3`
+  (Espressif ESP32-C3 RISC-V Wi-Fi 4 + Bluetooth 5 (LE) SoC) with active
+  ESP-IDF `5.5.1` (2025-09-01) and `6.1.1` (2026-11-16) firmware rows,
+  deterministic IDs, official source URLs in migration docstring/docs.
+- `tests/test_migrations.py` updated to assert 3 hardware rows / 6 firmware
+  rows, active state, release dates and RobotFile compatibility for both new
+  versions. Suites unchanged: **175 Python**, **32 frontend / 8 files**;
+  ruff/eslint/typecheck/build green. Live verification recorded after deploy.

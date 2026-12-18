@@ -60,6 +60,7 @@ export function hardwareLabel(hardware: string): string {
     rpi_pico: 'Raspberry Pi Pico',
     ESP8266: 'ESP8266',
     RPI_PICO: 'Raspberry Pi Pico',
+    ESP32_C3: 'ESP32-C3',
   };
   return labels[hardware] || hardware;
 }

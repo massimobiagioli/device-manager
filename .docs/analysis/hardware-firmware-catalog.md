@@ -180,3 +180,25 @@ of these requested fixtures.
   created). The two legacy live devices (`esp32` / `1.0.0`) remain `disabled`
   and `compatible=false`, as ESP32 is not part of these fixtures.
 - `/health` is `ok` (database ok, queue ok, worker alive).
+
+## Newer Espressif fixture (migration `0006_newer_espressif_fixture`)
+
+Owner asked for a newer version alongside `ESP8266EX (released 2014)`.
+Espressif has not published a newer ESP8266EX silicon revision or release date;
+the ESP8266EX remains the current ESP8266 part, while its newer firmware
+versions are already in the catalog (`2.3.0` and `3.1.2`). To add a genuinely
+newer Espressif Wi-Fi hardware fixture, migration `0006_newer_espressif_fixture`
+adds the current RISC-V family:
+
+- **Hardware `ESP32_C3`**: "Espressif ESP32-C3 RISC-V Wi-Fi 4 + Bluetooth 5
+  (LE) SoC (current Espressif Wi-Fi MCU family)"; official product page
+  <https://www.espressif.com/en/products/socs/esp32-c3>.
+- **Firmware `5.5.1`**: ESP-IDF v5.5.1, published **2025-09-01**
+  (<https://github.com/espressif/esp-idf/releases/tag/v5.5.1>).
+- **Firmware `6.1.1`**: ESP-IDF v6.1.1, published **2026-11-16**
+  (<https://github.com/espressif/esp-idf/releases/tag/v6.1.1>), latest official
+  ESP-IDF release observed.
+
+Both firmware rows are active and compatible with RobotFiles using hardware
+`ESP32_C3` and the matching version. The migration test verifies the new rows,
+active state, release dates and RobotFile compatibility for both versions.

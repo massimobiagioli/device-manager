@@ -116,8 +116,11 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   read-only. Migration `0005_catalog_fixtures` seeds reliable fixtures:
   `ESP8266` (2014) with Arduino Core `2.3.0` (2016-06-23) and `3.1.2`
   (2023-03-20), and `RPI_PICO` (Raspberry Pi Pico, 2021) with Pico SDK `1.0.0`
-  (2021-01-20) and `2.3.1` (2026-09-04); see
-  `.docs/analysis/hardware-firmware-catalog.md` for official sources.
+  (2021-01-20) and `2.3.1` (2026-09-04). Migration `0006_newer_espressif_fixture`
+  adds the newer `ESP32_C3` (Espressif ESP32-C3 RISC-V Wi-Fi 4 + Bluetooth 5
+  (LE) SoC) with ESP-IDF `5.5.1` (2025-09-01) and `6.1.1` (2026-11-16); see
+  `.docs/analysis/hardware-firmware-catalog.md` for official sources. ESP8266EX
+  remains Espressif's current ESP8266 part (no newer silicon revision).
 - `GET/POST /api/v1/firmware`, `PATCH /api/v1/firmware/{id}` — firmware catalog
   linked to hardware: `hardware_id`, `version` (SemVer, e.g. `1.0.0`),
   `description`, `active`; list responses include `hardware_code`. Unique per

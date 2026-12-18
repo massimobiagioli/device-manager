@@ -105,10 +105,11 @@ def test_alembic_seeds_reliable_catalog_fixtures(tmp_path) -> None:
     try:
         with Session(engine) as session:
             hardware = {row.code: row for row in session.scalars(select(Hardware)).all()}
-            assert set(hardware) == {"ESP8266", "RPI_PICO"}
+            assert set(hardware) == {"ESP8266", "RPI_PICO", "ESP32_C3"}
             assert all(row.active for row in hardware.values())
             assert "ESP8266EX" in hardware["ESP8266"].description
             assert "RP2040" in hardware["RPI_PICO"].description
+            assert "RISC-V" in hardware["ESP32_C3"].description
 
             firmware = {
                 (row.hardware_id, row.version): row
@@ -128,11 +129,21 @@ def test_alembic_seeds_reliable_catalog_fixtures(tmp_path) -> None:
             assert "2021-01-20" in pico_versions["1.0.0"].description
             assert "2026-09-04" in pico_versions["2.3.1"].description
 
+            esp32_c3_versions = {
+                version: firmware[(hardware["ESP32_C3"].id, version)]
+                for version in ("5.5.1", "6.1.1")
+            }
+            assert all(row.active for row in esp32_c3_versions.values())
+            assert "2025-09-01" in esp32_c3_versions["5.5.1"].description
+            assert "2026-11-16" in esp32_c3_versions["6.1.1"].description
+
             for hardware_code, version in (
                 ("ESP8266", "2.3.0"),
                 ("ESP8266", "3.1.2"),
                 ("RPI_PICO", "1.0.0"),
                 ("RPI_PICO", "2.3.1"),
+                ("ESP32_C3", "5.5.1"),
+                ("ESP32_C3", "6.1.1"),
             ):
                 document = (
                     "robotfile: '1'\n"
