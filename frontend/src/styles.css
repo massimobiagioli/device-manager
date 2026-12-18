@@ -2680,6 +2680,23 @@ button.secondary-danger:hover:not(:disabled) {
   overflow-wrap: anywhere;
 }
 
+.sim-assistant-file-list {
+  list-style: none;
+  margin: 0.15rem 0 0.2rem;
+  padding: 0;
+  display: grid;
+  gap: 0.2rem;
+  max-height: 110px;
+  overflow-y: auto;
+}
+
+.sim-assistant-file-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 .sim-assistant-actions {
   margin-top: 0.05rem;
 }

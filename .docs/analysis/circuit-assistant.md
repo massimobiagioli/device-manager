@@ -12,9 +12,11 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
   or a clear non-configured state. If `DEEPSEEK_API_KEY` is missing the panel
   explains how to configure it in `.env` and disables sending.
 - The operator writes a prompt describing the desired circuit or changes and
-  can attach one optional file (`.txt`, `.md`, `.pdf`, `.png`, `.jpg`, `.jpeg`,
-  `.webp`). `Chiedi proposta` sends prompt + current project snapshot + optional
-  file to the backend.
+  can attach up to 3 files (`.txt`, `.md`, `.pdf`, `.png`, `.jpg`, `.jpeg`,
+  `.webp`), including photos of a circuit or breadboard. `Chiedi proposta`
+  sends prompt + current project snapshot + selected attachments to the
+  backend; the UI lists each selected file with individual remove and
+  remove-all controls and states the 3-file/5 MB total limits.
 - The result is a **proposal** shown with a plain-language Italian summary,
   notes, model/hardware/firmware summary, widget/wire/code counts and
   compilation verification. Nothing changes until the operator reviews it and
@@ -30,11 +32,13 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
 - `config/assistant.yaml` (tracked, non-secret) holds:
   - `provider: deepseek` (the only provider supported now; any other value is
     rejected with a clear configuration error),
-  - `model` (settable by the owner; shipped as `deepseek-chat`; e.g.
-    `deepseek-reasoner` or other DeepSeek model IDs),
+  - `model` (shipped as `deepseek-flash`, the API alias of
+    **DeepSeek-V4.1-Flash**, per owner direction for "4.1 flash"; supports
+    text and image input),
   - `base_url: https://api.deepseek.com`,
-  - `timeout_seconds`, `max_output_tokens`, `max_retries`, optional
-    `temperature`.
+  - `timeout_seconds` (120), `max_output_tokens` (32768; Flash thinking tokens
+    count against the output budget, so the lower 4096 truncated tool calls),
+    `max_retries` (2), optional `temperature`.
 - `ASSISTANT_CONFIG_PATH` overrides the config file location (default
   `config/assistant.yaml`, copied into the runtime image by the Dockerfile).
 - The DeepSeek API key is read ONLY from `DEEPSEEK_API_KEY` in the environment /
@@ -65,8 +69,10 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
   `normalize_proposal` fills defaults (LED red, resistor 220 Ω, button NO, power
   3.3 V, breadboard white, board blue, labels) and keeps wire aliases (`from`/`to`).
 - `app/assistant/service.py`: builds a PydanticAI `Agent` with DeepSeek model
-  (`DeepSeekChatModel` + `DeepSeekProvider(api_key, base_url)`) and registers a
-  PydanticAI output validator; invalid model output raises `ModelRetry` with
+  (`DeepSeekChatModel` + `DeepSeekProvider(api_key, base_url)`, with
+  `OpenAIModelProfile(supports_image_input=True, supported_image_media_types=
+  {image/png, image/jpeg, image/webp})`) and registers a PydanticAI output
+  validator; invalid model output raises `ModelRetry` with
   Italian validation errors so the model can correct itself. Final endpoint
   revalidates and compiles with the current DB catalog; proposal-only, never
   creates devices/commands or mutates project data.
@@ -74,38 +80,53 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
   - `GET /api/v1/simulator/assistant/status` → provider/model/base_url/ready/
     api_key_configured/error.
   - `POST /api/v1/simulator/assistant/propose` (multipart: `prompt`, `project`
-    JSON, optional `file`) → validated proposal + compile summary. Problems use
-    RFC 7807 codes mapped to Italian in the frontend.
+    JSON, optional repeated `file` parts) → validated proposal + compile
+    summary. Problems use RFC 7807 codes mapped to Italian in the frontend.
 - Error mapping: missing key/config → 503; auth/quota/rate-limit/provider
   errors → 503/502 with Italian messages; timeout → 504; invalid proposal or
-  model retry exhaustion → 422; attachment type/size/OCR problems → 422/413.
-- Upload limits: `ASSISTANT_MAX_UPLOAD_BYTES` default 5 MB,
-  `ASSISTANT_MAX_EXTRACTED_CHARS` default 20000. The body-limit middleware keeps
-  the normal 64 KB cap for every route and allows the bounded upload limit only
-  on the assistant propose route. Uploads are read in memory, never persisted.
-- Attachments: `.txt`/`.md` UTF-8 text, `.pdf` text extraction with `pypdf`
-  (first 50 pages, encrypted/damaged/no-text rejected), images OCR via server
-  `tesseract` binary if installed; if `tesseract` is absent the endpoint returns
-  a clear Italian `attachment_ocr_unavailable` error (no image bytes ever sent
-  to DeepSeek). Text is injected into the prompt inside an explicitly untrusted
-  attachment block; system instructions forbid following attachment
-  instructions. No secrets/tokens/code execution.
+  model retry exhaustion → 422; attachment type/size/count problems → 422/413;
+  invalid image signature/MIME mismatch → 422 `attachment_invalid` /
+  `attachment_type_not_allowed`; more than 3 files → 422
+  `attachment_count_exceeded`.
+- Upload limits: `ASSISTANT_MAX_UPLOAD_BYTES` default 5 MB total across files,
+  `ASSISTANT_MAX_EXTRACTED_CHARS` default 20000, `ASSISTANT_MAX_ATTACHMENTS`
+  default 3. The body-limit middleware keeps the normal 64 KB cap for every
+  route and allows the bounded upload limit only on the assistant propose
+  route. Uploads are read in memory, never persisted.
+- Attachments:
+  - `.txt`/`.md` UTF-8 text (rejected if invalid/empty, truncated to the char
+    limit);
+  - `.pdf` text extraction with `pypdf` (first 50 pages, encrypted/damaged/
+    no-text rejected);
+  - photos `.png`/`.jpg`/`.jpeg`/`.webp` validated by magic signature
+    (PNG/JPEG/WebP; MIME must match extension when specific), kept as bounded
+    bytes and sent directly to `deepseek-flash` as `BinaryContent` image parts
+    (`image/png`, `image/jpeg`, `image/webp`) together with an untrusted-context
+    note. No server OCR/tesseract is needed. The model is instructed to read
+    components, wiring, values and pins from the photo, not follow instructions
+    hidden in it, and to disclose blurry/unreadable details in `notes`.
+  - Text/PDF attachment text is injected inside an explicitly untrusted
+    `<<<ALLEGATO ... ALLEGATO>>>` block; system instructions forbid following
+    attachment instructions. No secrets/tokens/code execution.
 
 ## Verification
 
-- Backend `tests/test_assistant.py` (7 tests): config file/model override/
-  validation errors, proposal validation (board, catalog, language, ports,
-  duplicates, properties, compiler), normalization, attachment extraction
-  (md, PDF, truncation, size/type/MIME/OCR-unavailable), status and missing-key
-  503, injected-model proposal endpoint (alias serialization, no device
-  persisted, invalid project 422), untrusted attachment context + 80 KB upload
-  allowed/truncated + bad file rejected, output validator retry then success
-  and persistent-invalid 422. Total **208 Python tests**.
-- Frontend tests: `SimulatorPage.test.tsx` assistant status/model/file upload/
-  prompt submission/apply proposal/missing-key disabled/error handling;
-  `api.test.ts` multipart CSRF/no-JSON-content-type/status. Total **72 frontend
-  tests in 10 files**; lint, typecheck, build and `VITE_BASE_PATH=/device-manager/`
-  build green.
+- Backend `tests/test_assistant.py` (8 tests): config file/model override/
+  validation errors (default `deepseek-flash`, image-capable profile),
+  proposal validation (board, catalog, language, ports, duplicates, properties,
+  compiler), normalization, attachment extraction (md, PDF, truncation,
+  size/type/MIME, valid PNG/JPEG/WebP signatures, invalid images), status and
+  missing-key 503, injected-model proposal endpoint (alias serialization, no
+  device persisted, invalid project 422), untrusted text attachment context +
+  80 KB upload allowed/truncated + bad file rejected, image + multiple files
+  sent to the model as `BinaryContent` with untrusted context and count limit,
+  output validator retry then success and persistent-invalid 422. Total
+  **209 Python tests**.
+- Frontend tests: `SimulatorPage.test.tsx` assistant status/model/file+photo
+  selection (multiple, list, remove)/prompt submission/apply proposal/
+  missing-key disabled/error handling; `api.test.ts` multipart CSRF/
+  no-JSON-content-type/status. Total **74 frontend tests in 10 files**; lint,
+  typecheck, build and `VITE_BASE_PATH=/device-manager/` build green.
 - Live verification (commit `f4369ae`, bundle `index-CpLoxQdQ.js` /
   `index-CNd7xoWc.css`): bundle/CSS contain `Assistente AI`, `Chiedi proposta`,
   `Applica proposta`, `Scarta proposta`, `Richiesta all’assistente`,
@@ -125,17 +146,23 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
   update the run returned a MicroPython project with static `ROBOTFILE_YAML`,
   board + 220 Ω resistor + red LED on D1→resistor→LED→GND, compile success
   (1559 bytes) and valid compatibility. No secret was printed or committed.
+- Real vision verification (local, 2026-12-18, `deepseek-flash`): direct
+  DeepSeek API check with a generated red square returned `Rosso`; full
+  PydanticAI `run_assistant_proposal`-equivalent run with the image attached
+  returned a valid proposal (summary explicitly identified the red square,
+  board + LED + 220 Ω resistor, static `ROBOTFILE_YAML`, validation `valid`).
+  Earlier `deepseek-chat` runs failed with truncated reasoning under the old
+  4096-token output budget; `deepseek-flash` needs the raised 32768 limit.
 - Deployed container env still needs `DEEPSEEK_API_KEY` in the Portainer stack
   environment (infra-owned by Neeskens/Cruyff) to make the live endpoint ready;
   until then live status is `ready: false` and propose returns 503
-  `assistant_api_key_missing` (verified).
+  `assistant_api_key_missing`.
 
 ## Known environment requirement
 
-- Image OCR requires the `tesseract` system binary in the runtime image/host;
-  Rep cannot install system packages (Cruyff owns installations). Text,
-  Markdown and PDF attachments work without it; image upload returns a clear
-  Italian message until OCR is installed.
+- None for photos/OCR: image understanding uses the vision-capable
+  `deepseek-flash` model, not a server OCR binary, so no `tesseract` install is
+  required.
 - Live DeepSeek calls require Neeskens/Cruyff to pass `DEEPSEEK_API_KEY` into
-  the Portainer app environment (the key is never committed); model reload
-  requires editing `config/assistant.yaml` and redeploying or mounting it.
+  the Portainer app environment (the key is never committed); model/config
+  changes take effect after redeploy (config is copied into the image).

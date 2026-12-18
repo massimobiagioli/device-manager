@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     deepseek_api_key: SecretStr = SecretStr("")
     assistant_max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
     assistant_max_extracted_chars: int = Field(default=20_000, ge=500, le=200_000)
+    assistant_max_attachments: int = Field(default=3, ge=1, le=5)
 
     # Circuit Playbook snapshots (HTML + PDF + manifest). MagicBox storage is
     # RustFS (S3-compatible, ADR-0018): production sets

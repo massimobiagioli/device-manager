@@ -152,9 +152,11 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   validated proposal (active catalog hardware/firmware, board match, widget
   kinds/properties, wire ports, virtual compiler check); nothing is persisted
   until the operator clicks **Applica proposta**. Optional attachment uploads
-  (txt, md, PDF, images via OCR when `tesseract` is available) are in-memory
-  only, bounded and treated as untrusted data. See
-  `.docs/analysis/circuit-assistant.md`.
+  (up to 3 files: txt, md, PDF, or photos PNG/JPG/WebP) are in-memory only,
+  bounded and treated as untrusted data. Photos are sent directly to the
+  vision-capable DeepSeek-V4.1-Flash model (`deepseek-flash` in
+  `config/assistant.yaml`); text/PDF content is extracted server-side and
+  injected as untrusted context. See `.docs/analysis/circuit-assistant.md`.
 - `POST /api/v1/simulator/playbook`, `GET /api/v1/simulator/playbook/{id}`,
   `GET .../{id}/view`, `GET .../{id}/pdf` — dynamically generates and stores the
   circuit Playbook: kit list, LEGO-style step-by-step instructions, standalone

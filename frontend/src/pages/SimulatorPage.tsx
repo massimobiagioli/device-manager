@@ -111,7 +111,7 @@ export function SimulatorPage() {
     null,
   );
   const [assistantPrompt, setAssistantPrompt] = useState('');
-  const [assistantFile, setAssistantFile] = useState<File | null>(null);
+  const [assistantFiles, setAssistantFiles] = useState<File[]>([]);
   const [assistantBusy, setAssistantBusy] = useState(false);
   const [assistantError, setAssistantError] = useState<string | null>(null);
   const [assistantResult, setAssistantResult] =
@@ -255,8 +255,8 @@ export function SimulatorPage() {
           wires: project.wires,
         }),
       );
-      if (assistantFile) {
-        form.append('file', assistantFile, assistantFile.name);
+      for (const file of assistantFiles) {
+        form.append('file', file, file.name);
       }
       const response = await proposeSimulatorAssistant(form);
       setAssistantResult(response);
@@ -270,8 +270,24 @@ export function SimulatorPage() {
     }
   }
 
-  function clearAssistantFile() {
-    setAssistantFile(null);
+  function handleAssistantFilesSelected(selected: File[]) {
+    if (selected.length > 3) {
+      setAssistantError('Puoi allegare al massimo 3 file per richiesta.');
+      setAssistantFiles(selected.slice(0, 3));
+      return;
+    }
+    setAssistantFiles(selected);
+  }
+
+  function removeAssistantFile(index: number) {
+    setAssistantFiles((previous) => previous.filter((_, itemIndex) => itemIndex !== index));
+    if (assistantFileRef.current) {
+      assistantFileRef.current.value = '';
+    }
+  }
+
+  function clearAssistantFiles() {
+    setAssistantFiles([]);
     if (assistantFileRef.current) {
       assistantFileRef.current.value = '';
     }
@@ -742,33 +758,55 @@ export function SimulatorPage() {
 
             <div className="sim-assistant-tools">
               <div className="field">
-                <label htmlFor="sim-assistant-file">Allega file (opzionale)</label>
+                <label htmlFor="sim-assistant-file">Allega file o foto (opzionale)</label>
                 <input
                   ref={assistantFileRef}
                   id="sim-assistant-file"
                   type="file"
+                  multiple
                   accept=".txt,.md,.pdf,.png,.jpg,.jpeg,.webp"
-                  onChange={(event) => setAssistantFile(event.target.files?.[0] || null)}
+                  onChange={(event) =>
+                    handleAssistantFilesSelected(Array.from(event.target.files || []))
+                  }
                   disabled={assistantBusy || !assistantStatus?.ready}
                 />
                 <p className="sim-property-help">
-                  Testo, Markdown, PDF o foto (OCR se disponibile). Massimo 5 MB; il file non
-                  viene salvato.
+                  Fino a 3 file: testo, Markdown, PDF o foto PNG/JPG/WebP (analizzate
+                  direttamente dal modello visivo). Massimo 5 MB in totale; i file non vengono
+                  salvati.
                 </p>
               </div>
               <div className="sim-assistant-file-info">
-                {assistantFile ? (
+                {assistantFiles.length > 0 ? (
                   <>
                     <span>
-                      Allegato: <strong>{assistantFile.name}</strong>
+                      Allegati selezionati: <strong>{assistantFiles.length}</strong>
                     </span>
+                    <ul className="sim-assistant-file-list">
+                      {assistantFiles.map((file, index) => (
+                        <li key={`${file.name}-${index}`}>
+                          <span>
+                            Allegato: <strong>{file.name}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            className="link-button"
+                            onClick={() => removeAssistantFile(index)}
+                            disabled={assistantBusy}
+                            aria-label={`Rimuovi ${file.name}`}
+                          >
+                            Rimuovi
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                     <button
                       type="button"
                       className="link-button"
-                      onClick={clearAssistantFile}
+                      onClick={clearAssistantFiles}
                       disabled={assistantBusy}
                     >
-                      Rimuovi allegato
+                      Rimuovi tutti gli allegati
                     </button>
                   </>
                 ) : (

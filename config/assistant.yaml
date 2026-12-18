@@ -2,8 +2,8 @@
 # Modifica `model` (e gli altri parametri) per cambiare il modello DeepSeek.
 # La chiave API non va mai qui: si imposta in DEEPSEEK_API_KEY nel file .env.
 provider: deepseek
-model: deepseek-chat
+model: deepseek-flash
 base_url: https://api.deepseek.com
-timeout_seconds: 60
-max_output_tokens: 4096
+timeout_seconds: 120
+max_output_tokens: 32768
 max_retries: 2

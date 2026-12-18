@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import io
-import shutil
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,6 +39,12 @@ ALLOWED_CONTENT_TYPES = {
         "",
     },
 }
+IMAGE_MEDIA_BY_SUFFIX = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
 MAX_PDF_PAGES = 50
 TRUNCATION_MARKER = "\n[Contenuto allegato troncato al limite consentito.]\n"
 
@@ -60,6 +64,9 @@ class ExtractedAttachment:
     kind: str
     text: str
     truncated: bool = False
+    data: bytes | None = None
+    media_type: str | None = None
+    size_bytes: int = 0
 
 
 def _truncate(text: str, max_chars: int) -> tuple[str, bool]:
@@ -112,53 +119,31 @@ def _extract_pdf(data: bytes, filename: str, max_chars: int) -> tuple[str, bool]
     return _truncate(extracted, max_chars)
 
 
-def _extract_image_ocr(data: bytes, max_chars: int) -> tuple[str, bool]:
-    binary = shutil.which("tesseract")
-    if not binary:
-        raise AttachmentError(
-            422,
-            "OCR non disponibile",
-            "OCR immagini non disponibile su questo server (manca tesseract). "
-            "Carica un file di testo, Markdown o PDF.",
-            "attachment_ocr_unavailable",
-        )
-    try:
-        completed = subprocess.run(
-            [binary, "stdin", "stdout", "--psm", "6"],
-            input=data,
-            capture_output=True,
-            timeout=30,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise AttachmentError(
-            422,
-            "OCR non riuscito",
-            "Impossibile estrarre il testo dall'immagine allegata.",
-            "attachment_ocr_failed",
-        ) from exc
-    if completed.returncode != 0:
-        raise AttachmentError(
-            422,
-            "OCR non riuscito",
-            "Impossibile leggere l'immagine allegata: formato non supportato o immagine "
-            "illeggibile.",
-            "attachment_invalid",
-        )
-    text = completed.stdout.decode("utf-8", errors="replace").strip()
-    if not text:
+def _validate_image(data: bytes, suffix: str) -> str:
+    """Validate image bytes by magic signature and return the media type."""
+    media_type = IMAGE_MEDIA_BY_SUFFIX.get(suffix)
+    valid = False
+    if media_type == "image/png":
+        valid = data.startswith(b"\x89PNG\r\n\x1a\n")
+    elif media_type == "image/jpeg":
+        valid = data.startswith(b"\xff\xd8\xff")
+    elif media_type == "image/webp":
+        valid = len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    if not valid or media_type is None:
         raise AttachmentError(
             422,
             "Allegato non valido",
-            "Nessun testo riconosciuto nell'immagine allegata.",
+            "L'immagine allegata non è un file PNG, JPEG o WebP valido.",
             "attachment_invalid",
         )
-    return _truncate(text, max_chars)
+    return media_type
 
 
 def extract_upload(
     upload: UploadFile,
     settings: Settings,
+    *,
+    max_bytes: int | None = None,
 ) -> ExtractedAttachment | None:
     filename = (upload.filename or "").strip()
     if not filename:
@@ -182,14 +167,23 @@ def extract_upload(
             "Il tipo MIME dichiarato per l'allegato non corrisponde a un formato ammesso.",
             "attachment_type_not_allowed",
         )
+    expected_media = IMAGE_MEDIA_BY_SUFFIX.get(suffix) if kind == "image" else None
+    if expected_media and content_type.startswith("image/") and content_type != expected_media:
+        raise AttachmentError(
+            422,
+            "Tipo di allegato non ammesso",
+            "Il tipo MIME dichiarato non corrisponde all'estensione dell'immagine.",
+            "attachment_type_not_allowed",
+        )
 
-    max_bytes = settings.assistant_max_upload_bytes
-    data = upload.file.read(max_bytes + 1)
-    if len(data) > max_bytes:
+    limit = settings.assistant_max_upload_bytes if max_bytes is None else max_bytes
+    data = upload.file.read(limit + 1)
+    if len(data) > limit:
         raise AttachmentError(
             413,
             "Allegato troppo grande",
-            f"L'allegato supera la dimensione massima consentita ({max_bytes // 1024} KB).",
+            f"Gli allegati superano la dimensione massima consentita "
+            f"({settings.assistant_max_upload_bytes // 1024} KB in totale).",
             "attachment_too_large",
         )
     if not data:
@@ -219,9 +213,28 @@ def extract_upload(
                 "attachment_invalid",
             )
         text, truncated = _truncate(decoded, max_chars)
-        return ExtractedAttachment(filename=safe_name, kind=kind, text=text, truncated=truncated)
+        return ExtractedAttachment(
+            filename=safe_name,
+            kind=kind,
+            text=text,
+            truncated=truncated,
+            size_bytes=len(data),
+        )
     if kind == "pdf":
         text, truncated = _extract_pdf(data, safe_name, max_chars)
-        return ExtractedAttachment(filename=safe_name, kind=kind, text=text, truncated=truncated)
-    text, truncated = _extract_image_ocr(data, max_chars)
-    return ExtractedAttachment(filename=safe_name, kind=kind, text=text, truncated=truncated)
+        return ExtractedAttachment(
+            filename=safe_name,
+            kind=kind,
+            text=text,
+            truncated=truncated,
+            size_bytes=len(data),
+        )
+    media_type = _validate_image(data, suffix)
+    return ExtractedAttachment(
+        filename=safe_name,
+        kind=kind,
+        text="",
+        data=data,
+        media_type=media_type,
+        size_bytes=len(data),
+    )

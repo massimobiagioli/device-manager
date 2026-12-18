@@ -134,7 +134,7 @@ describe('simulator assistant api', () => {
         return new Response(
           JSON.stringify({
             provider: 'deepseek',
-            model: 'deepseek-chat',
+            model: 'deepseek-flash',
             ready: true,
             api_key_configured: true,
             error: null,
@@ -145,7 +145,7 @@ describe('simulator assistant api', () => {
       return new Response(
         JSON.stringify({
           provider: 'deepseek',
-          model: 'deepseek-chat',
+          model: 'deepseek-flash',
           summary: 'ok',
           notes: [],
           proposal: {
@@ -171,7 +171,7 @@ describe('simulator assistant api', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     const status = await getSimulatorAssistantStatus();
-    expect(status.model).toBe('deepseek-chat');
+    expect(status.model).toBe('deepseek-flash');
     const form = new FormData();
     form.append('prompt', 'Crea un LED');
     form.append('project', '{}');

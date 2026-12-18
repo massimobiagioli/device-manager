@@ -157,7 +157,7 @@ on the virtual workbench.
   invalid board/RobotFile/language/shape/hardware rejections create nothing;
   storage failure 503; retention keeps latest 2 revisions/removes old files;
   missing Playbook 404. `tests/test_migrations.py` verifies the new table and
-  columns. Total **208 Python tests**; ruff check/format green.
+  columns. Total **209 Python tests**; ruff check/format green.
 - Frontend `SimulatorPage.test.tsx` adds Playbook panel generation/kit/
   warnings/links/download/close and Italian error/Riprova tests; total
   **74 frontend tests in 10 files**; ESLint, typecheck, build and

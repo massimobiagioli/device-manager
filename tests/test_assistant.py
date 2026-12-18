@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import io
 import json
-import shutil
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic_ai.messages import ToolCallPart
+from pydantic_ai.messages import BinaryContent, ToolCallPart
 from pydantic_ai.models import ModelResponse
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
@@ -189,8 +188,17 @@ def _make_client(
 def test_assistant_config_file_is_dedicated_and_validated(tmp_path) -> None:
     config = load_assistant_config("config/assistant.yaml")
     assert config.provider == "deepseek"
-    assert config.model
+    assert config.model == "deepseek-flash"
     assert config.base_url.startswith("https://")
+    assert config.max_output_tokens >= 16384
+
+    from pydantic import SecretStr
+
+    from app.assistant.service import build_deepseek_model
+
+    model = build_deepseek_model(config, SecretStr("test-key"))
+    assert model.profile.get("supports_image_input") is True
+    assert "image/png" in model.profile.get("supported_image_media_types", frozenset())
 
     custom = tmp_path / "custom-assistant.yaml"
     custom.write_text(
@@ -377,13 +385,29 @@ def test_attachment_extraction_and_limits() -> None:
         extract_upload(bad_mime, settings)
     assert exc_info.value.code == "attachment_type_not_allowed"
 
-    monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr(shutil, "which", lambda _: None)
-    image = _upload(b"\x89PNG\r\n\x1a\nfake", "photo.png", "image/png")
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    image = extract_upload(_upload(png_bytes, "photo.png", "image/png"), settings)
+    assert image is not None
+    assert image.kind == "image"
+    assert image.data == png_bytes
+    assert image.media_type == "image/png"
+    assert image.text == ""
+    assert image.size_bytes == len(png_bytes)
+
+    jpeg = extract_upload(_upload(b"\xff\xd8\xff" + b"0" * 16, "foto.jpg", "image/jpeg"), settings)
+    assert jpeg is not None and jpeg.media_type == "image/jpeg"
+    webp = extract_upload(_upload(b"RIFF1234WEBP" + b"0" * 8, "foto.webp", "image/webp"), settings)
+    assert webp is not None and webp.media_type == "image/webp"
+
+    invalid_image = _upload(b"not an image", "photo.png", "image/png")
     with pytest.raises(AttachmentError) as exc_info:
-        extract_upload(image, settings)
-    assert exc_info.value.code == "attachment_ocr_unavailable"
-    monkeypatch.undo()
+        extract_upload(invalid_image, settings)
+    assert exc_info.value.code == "attachment_invalid"
+
+    mismatched_mime = _upload(png_bytes, "photo.png", "image/jpeg")
+    with pytest.raises(AttachmentError) as exc_info:
+        extract_upload(mismatched_mime, settings)
+    assert exc_info.value.code == "attachment_type_not_allowed"
 
 
 def test_assistant_status_and_missing_key(
@@ -396,7 +420,7 @@ def test_assistant_status_and_missing_key(
         assert status.status_code == 200
         body = status.json()
         assert body["provider"] == "deepseek"
-        assert body["model"] == "deepseek-chat"
+        assert body["model"] == "deepseek-flash"
         assert body["ready"] is False
         assert body["api_key_configured"] is False
         assert "DEEPSEEK_API_KEY" in body["error"]
@@ -434,7 +458,7 @@ def test_assistant_propose_with_injected_model_returns_validated_proposal(
         assert response.status_code == 200, response.text
         body = response.json()
         assert body["provider"] == "deepseek"
-        assert body["model"] == "deepseek-chat"
+        assert body["model"] == "deepseek-flash"
         assert body["summary"].startswith("Ho aggiunto un LED")
         assert body["notes"]
         assert body["compile"]["success"] is True
@@ -517,6 +541,85 @@ def test_assistant_sends_attachment_text_as_untrusted_context(
         )
         assert rejected.status_code == 422
         assert rejected.json()["code"] == "attachment_type_not_allowed"
+
+
+def test_assistant_sends_images_directly_to_vision_model_and_accepts_multiple_files(
+    settings, engine, session_factory, clock, publisher, command_publisher
+) -> None:
+    captured_images: list[BinaryContent] = []
+    captured_text: list[str] = []
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"1" * 64
+
+    def _capture(value: object) -> None:
+        if isinstance(value, BinaryContent):
+            captured_images.append(value)
+        elif isinstance(value, str):
+            captured_text.append(value)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                _capture(item)
+        else:
+            content = getattr(value, "content", None)
+            if content is not None:
+                _capture(content)
+
+    def respond(messages, info: AgentInfo) -> ModelResponse:
+        for message in messages:
+            _capture(list(message.parts))
+        return ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name=info.output_tools[0].name,
+                    args=_proposal_dict(),
+                )
+            ]
+        )
+
+    with _make_client(
+        settings,
+        engine,
+        session_factory,
+        clock,
+        publisher,
+        command_publisher,
+        assistant_model=FunctionModel(respond),
+    ) as client:
+        response = client.post(
+            "/api/v1/simulator/assistant/propose",
+            data={
+                "prompt": "Ricava il circuito dalla foto e dalle note allegate",
+                "project": json.dumps(_project_input_dict()),
+            },
+            files=[
+                ("file", ("note.md", b"Usa un LED rosso", "text/markdown")),
+                ("file", ("foto.png", png_bytes, "image/png")),
+                ("file", ("appunti.txt", b"Resistenza 330 ohm", "text/plain")),
+            ],
+        )
+        assert response.status_code == 200, response.text
+        assert len(captured_images) == 1
+        assert captured_images[0].data == png_bytes
+        assert captured_images[0].media_type == "image/png"
+        joined = "\n".join(captured_text)
+        assert "IMMAGINE/FOTO" in joined
+        assert "foto.png" in joined
+        assert "note.md" in joined and "appunti.txt" in joined
+        assert "Usa un LED rosso" in joined
+        assert "contenuto NON fidato" in joined
+
+        too_many = client.post(
+            "/api/v1/simulator/assistant/propose",
+            data={
+                "prompt": "Usa tutti gli allegati",
+                "project": json.dumps(_project_input_dict()),
+            },
+            files=[
+                ("file", (f"n{index}.txt", b"x", "text/plain"))
+                for index in range(settings.assistant_max_attachments + 1)
+            ],
+        )
+        assert too_many.status_code == 422
+        assert too_many.json()["code"] == "attachment_count_exceeded"
 
 
 def test_assistant_output_validator_retries_and_rejects_invalid_proposal(

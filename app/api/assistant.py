@@ -65,7 +65,7 @@ def post_assistant_propose(
     clock: ClockDep,
     prompt: Annotated[str, Form()] = "",
     project: Annotated[str, Form()] = "",
-    file: Annotated[UploadFile | None, File()] = None,
+    file: Annotated[list[UploadFile] | None, File()] = None,
 ) -> AssistantProposalResponse:
     try:
         raw_project = json.loads(project)
@@ -92,10 +92,19 @@ def post_assistant_propose(
             extensions={"errors": errors},
         ) from exc
 
-    attachment = None
-    if file is not None and file.filename:
+    attachments = []
+    uploads = [item for item in (file or []) if item.filename]
+    if len(uploads) > settings.assistant_max_attachments:
+        raise ProblemException(
+            422,
+            "Troppi allegati",
+            f"Puoi allegare al massimo {settings.assistant_max_attachments} file per richiesta.",
+            "attachment_count_exceeded",
+        )
+    remaining = settings.assistant_max_upload_bytes
+    for upload in uploads:
         try:
-            attachment = extract_upload(file, settings)
+            extracted = extract_upload(upload, settings, max_bytes=remaining)
         except AttachmentError as exc:
             raise ProblemException(
                 exc.status_code,
@@ -103,6 +112,9 @@ def post_assistant_propose(
                 exc.detail,
                 exc.code,
             ) from exc
+        if extracted is not None:
+            attachments.append(extracted)
+            remaining -= extracted.size_bytes
 
     now = ensure_utc(clock())
     assert now is not None
@@ -112,7 +124,7 @@ def post_assistant_propose(
             settings,
             prompt=prompt,
             project=project_input,
-            attachment=attachment,
+            attachments=attachments,
             injected_model=getattr(request.app.state, "assistant_model", None),
             now=now,
         )

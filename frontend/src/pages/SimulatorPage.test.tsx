@@ -126,7 +126,7 @@ function assistantProposal(project: Record<string, unknown>) {
   const language = 'python';
   return {
     provider: 'deepseek',
-    model: 'deepseek-chat',
+    model: 'deepseek-flash',
     summary: 'Ho aggiunto un LED blu con resistenza da 330 Ω e aggiornato il firmware.',
     notes: ['La resistenza limita la corrente del LED.'],
     proposal: {
@@ -323,7 +323,7 @@ function makeFetch(options: MockOptions = {}) {
           options.assistantReady === false
             ? {
                 provider: 'deepseek',
-                model: 'deepseek-chat',
+                model: 'deepseek-flash',
                 base_url: 'https://api.deepseek.com',
                 ready: false,
                 api_key_configured: false,
@@ -332,7 +332,7 @@ function makeFetch(options: MockOptions = {}) {
               }
             : {
                 provider: 'deepseek',
-                model: 'deepseek-chat',
+                model: 'deepseek-flash',
                 base_url: 'https://api.deepseek.com',
                 ready: true,
                 api_key_configured: true,
@@ -1007,14 +1007,20 @@ describe('Assistente AI', () => {
     renderSimulator();
     await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
     expect(screen.getByRole('heading', { name: 'Assistente AI' })).toBeInTheDocument();
-    expect(screen.getByText('DeepSeek · deepseek-chat')).toBeInTheDocument();
+    expect(screen.getByText('DeepSeek · deepseek-flash')).toBeInTheDocument();
     expect(screen.getByText(/Modello configurato in/)).toBeInTheDocument();
 
     const prompt = screen.getByLabelText('Richiesta all’assistente');
     await user.type(prompt, 'Aggiungi un LED blu con resistenza da 330 Ω');
     const file = new File(['Usa un LED blu'], 'nota.txt', { type: 'text/plain' });
-    await user.upload(screen.getByLabelText('Allega file (opzionale)'), file);
-    expect(screen.getByText(/Allegato:/)).toHaveTextContent('nota.txt');
+    const photo = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'foto.png', {
+      type: 'image/png',
+    });
+    await user.upload(screen.getByLabelText('Allega file o foto (opzionale)'), [file, photo]);
+    expect(screen.getAllByText(/Allegato:/)).toHaveLength(2);
+    expect(screen.getByText('nota.txt')).toBeInTheDocument();
+    expect(screen.getByText('Allegati selezionati:')).toBeInTheDocument();
+    expect(screen.getByText('foto.png')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Chiedi proposta' }));
     const result = await screen.findByRole('region', { name: 'Proposta dell’assistente' });
@@ -1032,7 +1038,10 @@ describe('Assistente AI', () => {
       firmwareVersion: '1.0.0',
       language: 'python',
     });
-    expect((form.get('file') as File).name).toBe('nota.txt');
+    expect(form.getAll('file').map((item) => (item as File).name)).toEqual([
+      'nota.txt',
+      'foto.png',
+    ]);
     await user.click(within(result).getByRole('button', { name: 'Applica proposta' }));
     expect(screen.getByRole('textbox', { name: 'Nome progetto' })).toHaveValue(
       'Progetto assistito',
@@ -1062,7 +1071,7 @@ describe('Assistente AI', () => {
     expect(screen.getByText(/Chiave API DeepSeek non configurata/)).toBeInTheDocument();
     expect(screen.getByLabelText('Richiesta all’assistente')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Chiedi proposta' })).toBeDisabled();
-    expect(screen.getByLabelText('Allega file (opzionale)')).toBeDisabled();
+    expect(screen.getByLabelText('Allega file o foto (opzionale)')).toBeDisabled();
   });
 
   it('mostra l’errore del server e permette di scartare la proposta', async () => {

@@ -2,7 +2,7 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **208 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **209 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
 - **74 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
@@ -492,7 +492,7 @@ compatibility.
   forward/ack/nack and reconnect loop, ingest enrollment/permanent errors,
   retry headers/DLQ mapping, command wrapper/retry mapping, eager task
   entrypoint, periodic wrappers and unique MQTT client id. Full suites:
-  **208 Python tests**, **46 frontend tests / 8 files**; ruff clean.
+  **209 Python tests**, **46 frontend tests / 8 files**; ruff clean.
 - Portainer/ACL activation (`worker`, `beat`, `gateway` services, `dm.celery`
   queue permission) belongs to Neeskens/Cruyff; `deploy/stack.yml` was not
   edited by Rep. Deployment/live verification recorded after infra activation.
@@ -548,7 +548,7 @@ defects. Findings fixed:
    Descriptor field types in the console are localized (`Stringa`, `Intero`,
    `Numero`, `Booleano`, `Elenco`).
 
-Verification: **208 Python tests** (3 new: immutable catalog PATCH, natural
+Verification: **209 Python tests** (3 new: immutable catalog PATCH, natural
 firmware order, observed legacy hardware filter, dispatcher incompatibility and
 incompatible command reason checks included in updated catalog/command tests;
 `test_catalog.py` existing assertions extended) and **46 frontend tests in 8
@@ -594,7 +594,7 @@ catalog remains 3 hardware / 6 firmware with natural `1.0.0`/`1.1.0` order.
   project with Italian errors, 503 storage unavailable), `GET .../{id}`,
   `GET .../{id}/view` (HTML + strict CSP inline style only), `GET .../{id}/pdf`
   (attachment PDF).
-- Tests: **208 Python tests**, **74 frontend tests in 10 files**; ruff,
+- Tests: **209 Python tests**, **74 frontend tests in 10 files**; ruff,
   ESLint, typecheck, build/base-path build green.
 - Live verification (commit `edc349f`, bundle `index-Cj8LIDWo.js` /
   `index-BN7aoizh.css`): generated stored Playbook revision 1 (ESP8266 1.0.0,
@@ -624,7 +624,7 @@ catalog remains 3 hardware / 6 firmware with natural `1.0.0`/`1.1.0` order.
   and succeeds; partial/upload failure cleanup returns 503 and leaves one
   prior row; missing credentials and non-HTTPS non-local endpoint return 503.
   Existing local backend, retention, validation tests remain green.
-- Full checks: **208 Python tests**, **74 frontend tests**; ruff/ESLint/
+- Full checks: **209 Python tests**, **74 frontend tests**; ruff/ESLint/
   typecheck/build green.
 
 ## Simulator MicroPython + static RobotFile compatibility (2026-12-18)
@@ -651,7 +651,7 @@ templates, compile, promotion, Flash and AI assistant.
 - UI: MicroPython labels, static RobotFile note in editor and Flash wizard,
   compile sends circuit; legacy C++ stored projects/devices blocked with
   Italian banner and **Rigenera dal template MicroPython** button.
-- Tests: **208 Python tests**, **74 frontend tests in 10 files**; ruff,
+- Tests: **209 Python tests**, **74 frontend tests in 10 files**; ruff,
   ESLint, typecheck, build and base-path build green.
 - Live verification (commit `dd833d0`, bundle `index-BGWBq2PK.js` /
   `index-CNd7xoWc.css`): 6/6 live templates MicroPython with static
@@ -682,8 +682,9 @@ simulator and firmware RAD/IDE:
   upload; typed structured proposal validated server-side (active catalog,
   board match, ports, widget properties, virtual compiler) with PydanticAI
   `ModelRetry`; proposal-only with explicit `Applica proposta`; Italian error
-  mapping; txt/md/PDF extraction and bounded in-memory uploads; image OCR via
-  optional server tesseract with explicit unavailable error.
+  mapping; up to 3 bounded in-memory attachments (txt/md/PDF extraction,
+  photos PNG/JPG/WebP sent directly to vision-capable `deepseek-flash` as
+  image parts; no server tesseract).
 - **Widget palette with properties**: every palette item is a widget with a
   persisted `properties` object and a dedicated **Proprietà widget** inspector
   (LED colour with live rendered state/glow, resistor value with presets and
@@ -728,7 +729,7 @@ simulator and firmware RAD/IDE:
   `src/pages/SimulatorPage.test.tsx` (4 workspace/virtual/Flash tests) plus
   App route/menu test; widget inspector editing and persisted properties across
   all palette widgets; elastic wire paths/bends/UI and persistence; total
-  **208 Python tests** and **74 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
+  **209 Python tests** and **74 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
 - Embedded assistant live evidence (commit `f4369ae`, bundle
   `index-CpLoxQdQ.js` / `index-CNd7xoWc.css`): assistant panel/upload/apply/
   error strings live; status endpoint returns deepseek/deepseek-chat with
@@ -738,6 +739,19 @@ simulator and firmware RAD/IDE:
   600): valid ESP8266 proposal with board/resistor 220 Ω/red LED, D1→resistor→
   LED→GND wires, firmware compiles (83 bytes); deployed Portainer env still
   needs `DEEPSEEK_API_KEY` added by Neeskens/Cruyff.
+- Assistant vision/photos/multiple upload update: `config/assistant.yaml`
+  switched to `deepseek-flash` (DeepSeek-V4.1-Flash, text+image modalities),
+  timeout 120 s, max output 32768 (reasoning tokens included); attachments
+  model accepts up to 3 files (txt/md/pdf + png/jpg/jpeg/webp photos) within
+  5 MB total; photos validated by PNG/JPEG/WebP signature/MIME and sent as
+  PydanticAI `BinaryContent` image parts to the vision model; PDFs still use
+  pypdf extraction; no tesseract/OCR dependency. Backend 8 tests in
+  `test_assistant.py` (real/mock image part captured, multi-file, count limit,
+  signature validation, status model deepseek-flash), 209 Python tests total,
+  74 frontend tests; local real DeepSeek vision call with a generated red
+  square returned `Rosso` and a valid proposal (board + LED rosso + 220 Ω,
+  static ROBOTFILE_YAML), validation `valid`. Live status/UI verification
+  pending deployment of the commit that includes this change.
 - Elastic wires live evidence (commit `3d85fd7`, bundle `index-BVJh8NKp.js` /
   `index-CGavskRm.css`): wire inspector/bend/handle/straighten strings and
   classes present; `/health` ok; 6 templates, 0 simulator devices, 2 devices

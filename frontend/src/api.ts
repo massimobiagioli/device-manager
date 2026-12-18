@@ -114,10 +114,8 @@ const ITALIAN_ERROR_MESSAGES: Record<string, string> = {
   attachment_type_not_allowed:
     'Formato allegato non supportato. Sono ammessi: .txt, .md, .pdf, .png, .jpg, .jpeg, .webp.',
   attachment_too_large: 'L’allegato supera la dimensione massima consentita (5 MB).',
-  attachment_invalid: 'L’allegato non è valido o non contiene testo leggibile.',
-  attachment_ocr_unavailable:
-    'OCR immagini non disponibile su questo server. Carica un file di testo, Markdown o PDF.',
-  attachment_ocr_failed: 'Impossibile estrarre il testo dall’immagine allegata.',
+  attachment_invalid: 'L’allegato non è valido o non è leggibile.',
+  attachment_count_exceeded: 'Puoi allegare al massimo 3 file per richiesta.',
   playbook_invalid_project:
     'Il circuito non è compatibile con hardware, firmware e RobotFile statico: correggi gli errori e riprova.',
   playbook_storage_unavailable:

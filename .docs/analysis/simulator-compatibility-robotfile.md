@@ -89,11 +89,11 @@ specification.
   missing/dynamic RobotFile, descriptor mismatch, missing channel reference and
   invalid firmware pin; output validator retries/model correction; real
   DeepSeek local run (below).
-- Frontend `SimulatorPage.test.tsx` (10 tests) / total **72 frontend tests in
+- Frontend `SimulatorPage.test.tsx` (10 tests) / total **74 frontend tests in
   10 files**: legacy C++ project blocked + regenerate; compile sends circuit and
   MicroPython; template switch; assistant/Flash flows. ESLint, typecheck, build
   and `VITE_BASE_PATH=/device-manager/` build green.
-- Backend total **208 Python tests**; ruff check/format green.
+- Backend total **209 Python tests**; ruff check/format green.
 - Real local DeepSeek check (no secret printed): prompt asking for red LED on
   D1 with 220 Ω and MicroPython firmware returned a valid MicroPython project
   with static `ROBOTFILE_YAML`, board/resistor/LED circuit, compile success
