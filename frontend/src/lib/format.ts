@@ -58,6 +58,8 @@ export function hardwareLabel(hardware: string): string {
   const labels: Record<string, string> = {
     esp32: 'ESP32',
     rpi_pico: 'Raspberry Pi Pico',
+    ESP8266: 'ESP8266',
+    RPI_PICO: 'Raspberry Pi Pico',
   };
   return labels[hardware] || hardware;
 }

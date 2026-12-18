@@ -2,8 +2,8 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **174 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **31 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
+- **175 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **32 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -316,7 +316,7 @@ compatibility.
   and blocked enable when incompatible.
 - Tests: `tests/test_catalog.py`, migration/descriptor updates, four frontend
   test files (`HardwarePage`, `FirmwarePage`, compatibility filter/detail).
-  Suites: **174 Python**, **31 frontend / 8 files**; ruff/eslint/typecheck/build
+  Suites: **175 Python**, **32 frontend / 8 files**; ruff/eslint/typecheck/build
   green.
 - Live verification (deployed `e218d88` + `d52b4d0` + `5eabf85`): console 200;
   bundle `index-D3ZaAIcR.js` / `index-CUtRAIAK.css` contains both catalog pages,
@@ -326,3 +326,22 @@ compatibility.
   `devices?compatible=false` total 2 and `?compatible=true` total 0; invalid
   hardware 422 `invalid_code`, missing firmware PATCH 404 `firmware_not_found`,
   no-CSRF POST 403; no live test rows inserted.
+
+## Catalog fixtures and responsive side menu (2026-12-18)
+
+- Migration `0005_catalog_fixtures` seeds deterministic official starter rows:
+  `ESP8266` (ESP8266EX, 2014) with Arduino Core `2.3.0` (2016-06-23) and
+  `3.1.2` (2023-03-20); `RPI_PICO` (Raspberry Pi Pico, 2021) with Pico SDK
+  `1.0.0` (2021-01-20) and `2.3.1` (2026-09-04). Official source URLs are
+  recorded in `.docs/analysis/hardware-firmware-catalog.md` and the migration
+  docstring; `ESP8286` was treated as the real ESP8266 part.
+- `tests/test_migrations.py` verifies the seeded rows, active status, release
+  dates and RobotFile compatibility for all four firmware versions.
+- Console navigation is now a responsive left sidebar: grouped links
+  (Operatività/Dispositivi, Catalogo/Hardware e Firmware), sidebar brand and
+  health badge on desktop; sticky top bar with hamburger trigger, off-canvas
+  drawer, backdrop and Escape/route/link close below 900px. `App.test.tsx`
+  covers the sidebar landmark, grouped links, active state and drawer
+  accessibility. Frontend suite **32 tests / 8 files**.
+- Suites: **175 Python**, **32 frontend / 8 files**; ruff/eslint/typecheck/build
+  green. Live verification recorded after deployment.

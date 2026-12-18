@@ -111,9 +111,13 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
 `detail`, `code` and optional `errors`.
 
 - `GET/POST /api/v1/hardware`, `PATCH /api/v1/hardware/{id}` — hardware
-  catalog loaded by the operator: `code` (e.g. `ESP32_2018`), `description`,
+  catalog loaded by the operator: `code` (e.g. `ESP8266`), `description`,
   `active`. The `active` flag is editable; compatibility is computed and
-  read-only.
+  read-only. Migration `0005_catalog_fixtures` seeds reliable fixtures:
+  `ESP8266` (2014) with Arduino Core `2.3.0` (2016-06-23) and `3.1.2`
+  (2023-03-20), and `RPI_PICO` (Raspberry Pi Pico, 2021) with Pico SDK `1.0.0`
+  (2021-01-20) and `2.3.1` (2026-09-04); see
+  `.docs/analysis/hardware-firmware-catalog.md` for official sources.
 - `GET/POST /api/v1/firmware`, `PATCH /api/v1/firmware/{id}` — firmware catalog
   linked to hardware: `hardware_id`, `version` (SemVer, e.g. `1.0.0`),
   `description`, `active`; list responses include `hardware_code`. Unique per
@@ -296,6 +300,10 @@ supported for lossy/channel simulation tests.
 `frontend/` is a responsive operator console served from the same origin by
 FastAPI (built into the image; Node is build-only and not present at runtime):
 
+- Responsive left side menu: fixed desktop sidebar with grouped **Dispositivi**
+  / **Hardware** / **Firmware** links, health badge and brand; below 900px it
+  becomes an accessible off-canvas drawer with hamburger trigger, backdrop and
+  Escape close.
 - `/devices` — filters (status, online, hardware, firmware, compatibility),
   pagination, online/offline/disabled badges, read-only compatibility label,
   loading/empty/error states.

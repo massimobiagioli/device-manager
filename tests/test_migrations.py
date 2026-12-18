@@ -1,10 +1,14 @@
 from __future__ import annotations
 
-from sqlalchemy import inspect
+from sqlalchemy import inspect, select
+from sqlalchemy.orm import Session
 
+from app.catalog.service import robotfile_compatibility_error
 from app.config import Settings
+from app.descriptor.parser import parse_robotfile_yaml
 from app.persistence import create_db_engine
 from app.persistence.migrations import run_migrations
+from app.persistence.models import Firmware, Hardware
 
 EXPECTED_TABLES = {
     "alembic_version",
@@ -88,3 +92,65 @@ def test_alembic_upgrade_accepts_percent_encoded_url(tmp_path) -> None:
     finally:
         engine.dispose()
     assert db_file.exists()
+
+
+def test_alembic_seeds_reliable_catalog_fixtures(tmp_path) -> None:
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{tmp_path / 'fixtures.db'}",
+        run_migrations_on_startup=False,
+    )
+    run_migrations(settings)
+    engine = create_db_engine(settings)
+    try:
+        with Session(engine) as session:
+            hardware = {row.code: row for row in session.scalars(select(Hardware)).all()}
+            assert set(hardware) == {"ESP8266", "RPI_PICO"}
+            assert all(row.active for row in hardware.values())
+            assert "ESP8266EX" in hardware["ESP8266"].description
+            assert "RP2040" in hardware["RPI_PICO"].description
+
+            firmware = {
+                (row.hardware_id, row.version): row
+                for row in session.scalars(select(Firmware)).all()
+            }
+            esp_versions = {
+                version: firmware[(hardware["ESP8266"].id, version)]
+                for version in ("2.3.0", "3.1.2")
+            }
+            pico_versions = {
+                version: firmware[(hardware["RPI_PICO"].id, version)]
+                for version in ("1.0.0", "2.3.1")
+            }
+            assert all(row.active for row in (*esp_versions.values(), *pico_versions.values()))
+            assert "2016-06-23" in esp_versions["2.3.0"].description
+            assert "2023-03-20" in esp_versions["3.1.2"].description
+            assert "2021-01-20" in pico_versions["1.0.0"].description
+            assert "2026-09-04" in pico_versions["2.3.1"].description
+
+            for hardware_code, version in (
+                ("ESP8266", "2.3.0"),
+                ("ESP8266", "3.1.2"),
+                ("RPI_PICO", "1.0.0"),
+                ("RPI_PICO", "2.3.1"),
+            ):
+                document = (
+                    "robotfile: '1'\n"
+                    "name: fixture-check\n"
+                    f"hardware: {hardware_code}\n"
+                    f"firmware_version: '{version}'\n"
+                    "heartbeat_interval_s: 30\n"
+                    "channels:\n"
+                    "  - name: telemetry\n"
+                    "    direction: uplink\n"
+                    "    qos: 1\n"
+                    "    fields:\n"
+                    "      - key: temperature\n"
+                    "        type: number\n"
+                    "        required: true\n"
+                    "commands: []\n"
+                )
+                robotfile = parse_robotfile_yaml(document)
+                assert robotfile_compatibility_error(session, robotfile) is None
+    finally:
+        engine.dispose()

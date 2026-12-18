@@ -1588,3 +1588,259 @@ button.refresh-button {
 .compat-meta.is-compatible {
   color: var(--muted-text, #52606d);
 }
+
+/* Responsive left side menu */
+.mobile-topbar {
+  display: none;
+}
+
+.app-layout {
+  display: flex;
+  align-items: stretch;
+  min-height: 100vh;
+}
+
+.app-sidebar {
+  width: 252px;
+  flex: 0 0 252px;
+  background: linear-gradient(180deg, #0a2240 0%, #102e52 100%);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  padding: 1.1rem 0.85rem;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  box-shadow: 4px 0 24px rgba(6, 22, 44, 0.14);
+  z-index: 30;
+}
+
+.app-sidebar .brand,
+.mobile-topbar .brand {
+  color: #ffffff;
+  min-height: 44px;
+}
+
+.sidebar-brand {
+  padding: 0.25rem 0.45rem 0.85rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.sidebar-brand .brand-sub {
+  color: #b9cfe5;
+}
+
+.sidebar-brand .brand-mark {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.app-sidebar .main-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+  flex: 1;
+  margin-top: 0.6rem;
+}
+
+.nav-section-label {
+  margin: 0.85rem 0.55rem 0.3rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #93b0cc;
+}
+
+.app-sidebar .main-nav a {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.75rem;
+  min-height: 46px;
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  color: #d7e4f2;
+  text-align: left;
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.app-sidebar .main-nav a:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.app-sidebar .main-nav a.active {
+  background: rgba(240, 162, 2, 0.18);
+  color: #ffffff;
+  box-shadow: inset 3px 0 0 #f0a202;
+}
+
+.app-sidebar .main-nav a.active .nav-icon {
+  color: #ffc55c;
+}
+
+.nav-icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding: 1rem 0.35rem 0.15rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.13);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.sidebar-health .health-badge {
+  margin: 0;
+  width: 100%;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0.45rem 0.65rem;
+  border-radius: 9px;
+  font-size: 0.8rem;
+}
+
+.sidebar-footer-note {
+  color: #9fb9d4;
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.app-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-content .app-main {
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 1.5rem 1.75rem 1.6rem;
+  flex: 1;
+}
+
+.app-content .app-footer {
+  padding-bottom: 1.2rem;
+}
+
+.mobile-topbar .brand-mark {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.menu-toggle:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.sidebar-backdrop {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .mobile-topbar {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 60px;
+    padding: 0.55rem 0.85rem;
+    background: linear-gradient(135deg, #0b2545 0%, #13315c 100%);
+    color: #ffffff;
+    box-shadow: 0 2px 14px rgba(6, 22, 44, 0.22);
+  }
+
+  .mobile-topbar .brand {
+    gap: 0.55rem;
+  }
+
+  .mobile-topbar .brand-mark {
+    width: 36px;
+    height: 36px;
+  }
+
+  .mobile-topbar .brand-name {
+    font-size: 0.98rem;
+  }
+
+  .mobile-topbar .brand-sub {
+    display: none;
+  }
+
+  .app-layout {
+    display: block;
+  }
+
+  .app-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(84vw, 286px);
+    height: 100dvh;
+    transform: translateX(-105%);
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0.2s ease;
+    z-index: 60;
+  }
+
+  .app-sidebar.is-open {
+    transform: translateX(0);
+    visibility: visible;
+  }
+
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: rgba(5, 18, 35, 0.58);
+    z-index: 55;
+    cursor: pointer;
+  }
+
+  .app-content .app-main {
+    padding: 1rem 0.9rem 1.4rem;
+  }
+
+  .app-content .app-footer {
+    padding-bottom: 1rem;
+  }
+}

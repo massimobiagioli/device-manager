@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
@@ -19,6 +19,9 @@ function mockFetch(health: Response | Promise<Response> | (() => Promise<Respons
     }
     if (url.includes('/api/v1/devices')) {
       return Promise.resolve(EMPTY_DEVICES.clone());
+    }
+    if (url.includes('/api/v1/hardware') || url.includes('/api/v1/firmware')) {
+      return Promise.resolve(jsonResponse({ items: [], total: 0 }));
     }
     return Promise.resolve(jsonResponse({ detail: 'not found', code: 'http_404' }, 404));
   });
@@ -78,5 +81,62 @@ describe('App health indicator', () => {
     render(<App />);
     const failed = await screen.findByText('Servizio non disponibile');
     expect(failed).toHaveClass('badge-error');
+  });
+});
+
+describe('App responsive side menu', () => {
+  beforeEach(() => {
+    window.history.pushState({}, '', '/');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('renders left sidebar navigation and toggles the mobile drawer accessibly', async () => {
+    mockFetch(
+      jsonResponse({
+        status: 'ok',
+        checks: { database: { status: 'ok' }, queue: { status: 'ok' } },
+        worker: { alive: true, status: 'ok' },
+      }),
+    );
+    render(<App />);
+    const sidebar = screen.getByRole('complementary', { name: 'Navigazione laterale' });
+    expect(sidebar).toHaveClass('app-sidebar');
+    const devicesLink = within(sidebar).getByRole('link', { name: 'Dispositivi' });
+    expect(devicesLink).toHaveAttribute('aria-current', 'page');
+    expect(within(sidebar).getByRole('link', { name: 'Hardware' })).toHaveAttribute(
+      'href',
+      '/hardware',
+    );
+    expect(within(sidebar).getByRole('link', { name: 'Firmware' })).toHaveAttribute(
+      'href',
+      '/firmware',
+    );
+    expect(within(sidebar).getByText('Operatività')).toBeInTheDocument();
+    expect(within(sidebar).getByText('Catalogo')).toBeInTheDocument();
+
+    const toggle = screen.getByRole('button', { name: 'Apri menu' });
+    expect(toggle).toHaveAttribute('aria-controls', 'app-sidebar');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(sidebar).toHaveClass('is-open');
+    expect(screen.getByRole('button', { name: 'Chiudi menu' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(sidebar).not.toHaveClass('is-open');
+    expect(screen.getByRole('button', { name: 'Apri menu' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apri menu' }));
+    fireEvent.click(within(sidebar).getByRole('link', { name: 'Hardware' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/hardware'));
+    expect(sidebar).not.toHaveClass('is-open');
   });
 });

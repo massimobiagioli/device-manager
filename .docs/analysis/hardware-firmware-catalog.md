@@ -69,6 +69,36 @@ row for that hardware/version.
   console displays compatibility as read-only text/badge with no editable
   control; only `Attivo` is togglable for catalog rows.
 
+## Seed fixtures (migration `0005_catalog_fixtures`)
+
+Migration `0005_catalog_fixtures` loads reliable starter hardware/firmware rows
+with deterministic UUIDs so the catalog is usable immediately after deploy.
+`ESP8286` in the request was treated as the real Espressif **ESP8266** part.
+
+Facts checked on official sources (2026-12-18):
+
+- **ESP8266** (`ESP8266EX` Wi-Fi SoC, released 2014) — Espressif product page
+  <https://www.espressif.com/en/products/socs/esp8266>.
+  - Firmware **2.3.0**: ESP8266 Arduino Core 2.3.0 published **2016-06-23**
+    (<https://github.com/esp8266/Arduino/releases/tag/2.3.0>), before 2017.
+  - Firmware **3.1.2**: ESP8266 Arduino Core 3.1.2 published **2023-03-20**
+    (<https://github.com/esp8266/Arduino/releases/tag/3.1.2>), current latest
+    release observed on the official repository.
+- **RPI_PICO** (`Raspberry Pi Pico`, RP2040, launched January 2021) —
+  Raspberry Pi product page <https://www.raspberrypi.com/products/raspberry-pi-pico/>.
+  - Firmware **1.0.0**: Raspberry Pi Pico SDK 1.0.0 published **2021-01-20**
+    (<https://github.com/raspberrypi/pico-sdk/releases/tag/1.0.0>).
+  - Firmware **2.3.1**: Raspberry Pi Pico SDK 2.3.1 published **2026-09-04**
+    (<https://github.com/raspberrypi/pico-sdk/releases/tag/2.3.1>), latest
+    release observed on the official repository.
+
+All four firmware rows are active and attached to their hardware; descriptions
+include the official release dates. The seeded fixture rows are compatible
+with RobotFiles using exact hardware codes `ESP8266` or `RPI_PICO` and the
+matching firmware version (`2.3.0`, `3.1.2`, `1.0.0`, `2.3.1`). Legacy live
+devices using `esp32` / `1.0.0` remain incompatible because ESP32 is not part
+of these requested fixtures.
+
 ## API
 
 - `GET/POST /api/v1/hardware`, `PATCH /api/v1/hardware/{id}` — fields `code`,
@@ -112,7 +142,7 @@ row for that hardware/version.
 - Frontend: `HardwarePage.test.tsx`, `FirmwarePage.test.tsx`,
   `DevicesPage.test.tsx` compatibility filter/read-only label,
   `DevicePage.test.tsx` read-only incompatibility state.
-- Suites: **174 Python tests**, **31 frontend tests in 8 files**; ruff, eslint,
+- Suites: **175 Python tests**, **32 frontend tests in 8 files**; ruff, eslint,
   typecheck and builds green.
 
 ## Live verification (2026-12-18)
