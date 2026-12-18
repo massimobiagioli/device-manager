@@ -38,6 +38,8 @@ x-app-environment: &app-environment
   QUEUE_DECLARE_TOPOLOGY: "${QUEUE_DECLARE_TOPOLOGY:-false}"
   INGEST_BINDING_KEYS: "${INGEST_BINDING_KEYS:-dm.v1.enroll,dm.v1.*.up.#}"
   COMMANDS_QUEUE: "${COMMANDS_QUEUE:-dm.commands}"
+  CELERY_QUEUE: "${CELERY_QUEUE:-dm.celery}"
+  CELERY_WORKER_CONCURRENCY: "${CELERY_WORKER_CONCURRENCY:-1}"
   MQTT_HOST: "${MQTT_HOST:-magicbox.local}"
   MQTT_PORT: "${MQTT_PORT:-8883}"
   MQTT_USERNAME: "${MQTT_USERNAME}"
@@ -65,15 +67,75 @@ services:
       start_period: 20s
       retries: 5
 
-  worker:
+  ingest-gateway:
     image: magicbox.local:5000/${APP_NAME}:${IMAGE_TAG}
-    container_name: ${APP_NAME}-worker
+    container_name: ${APP_NAME}-ingest-gateway
     restart: unless-stopped
     network_mode: host
     depends_on:
       app:
         condition: service_healthy
-    command: ["python", "-m", "app.worker"]
+    command: ["python", "-m", "app.ingest_gateway"]
     environment: *app-environment
     volumes:
       - /opt/magicbox/portainer/certs/ca.crt:/run/magicbox-ca.crt:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; c=Path('/proc/1/cmdline').read_bytes(); assert b'ingest_gateway' in c"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  celery-worker:
+    image: magicbox.local:5000/${APP_NAME}:${IMAGE_TAG}
+    container_name: ${APP_NAME}-celery-worker
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      app:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - >-
+        exec celery -A app.celery_app worker
+        --loglevel=INFO
+        --queues=${CELERY_QUEUE:-dm.celery}
+        --hostname=${APP_NAME}-celery@%h
+        --concurrency=${CELERY_WORKER_CONCURRENCY:-1}
+        --without-gossip --without-mingle --without-heartbeat
+    environment: *app-environment
+    volumes:
+      - /opt/magicbox/portainer/certs/ca.crt:/run/magicbox-ca.crt:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; c=Path('/proc/1/cmdline').read_bytes(); assert b'celery' in c and b'worker' in c and b'app.celery_app' in c"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  celery-beat:
+    image: magicbox.local:5000/${APP_NAME}:${IMAGE_TAG}
+    container_name: ${APP_NAME}-celery-beat
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      app:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - >-
+        exec celery -A app.celery_app beat
+        --loglevel=INFO
+        --schedule=/tmp/celerybeat-schedule
+        --pidfile=/tmp/celerybeat.pid
+    environment: *app-environment
+    volumes:
+      - /opt/magicbox/portainer/certs/ca.crt:/run/magicbox-ca.crt:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; c=Path('/proc/1/cmdline').read_bytes(); assert b'celery' in c and b'beat' in c and b'app.celery_app' in c"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3

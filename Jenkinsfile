@@ -87,17 +87,29 @@ pipeline {
       when { branch 'main' }
       steps {
         sh '''
-          for i in $(seq 1 30); do
+          services="$APP-ingest-gateway $APP-celery-worker $APP-celery-beat"
+          for i in $(seq 1 36); do
             image=$(docker inspect -f '{{.Config.Image}}' "$APP" 2>/dev/null || true)
             health=$(docker inspect -f '{{.State.Health.Status}}' "$APP" 2>/dev/null || true)
-            if [ "$image" = "$IMAGE" ] && [ "$health" = healthy ]; then
-              echo "$APP is running $IMAGE: https://magicbox.local/$APP"
+            waiting=""
+            for name in $services; do
+              status=$(docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null || true)
+              service_health=$(docker inspect -f '{{.State.Health.Status}}' "$name" 2>/dev/null || true)
+              if [ "$status" != running ] || [ "$service_health" != healthy ]; then
+                waiting="$waiting $name($status/$service_health)"
+              fi
+            done
+            if [ "$image" = "$IMAGE" ] && [ "$health" = healthy ] && [ -z "$waiting" ]; then
+              echo "$APP and Celery services are running $IMAGE: https://magicbox.local/$APP"
               exit 0
             fi
             sleep 5
           done
-          echo "$APP did not become healthy with $IMAGE (image: $image, health: $health)"
-          docker logs --tail 50 "$APP" || true
+          echo "$APP did not become ready with $IMAGE (image: $image, health: $health, waiting:$waiting)"
+          for name in "$APP" $services; do
+            echo "--- logs $name"
+            docker logs --tail 60 "$name" || true
+          done
           exit 1
         '''
       }
