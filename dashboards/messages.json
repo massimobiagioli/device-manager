@@ -6,19 +6,53 @@
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "device-manager"
+      ],
+      "targetBlank": false,
+      "title": "Device Manager BI",
+      "tooltip": "Tutti i cruscotti Device Manager",
+      "type": "dashboards",
+      "url": ""
+    }
+  ],
+  "refresh": "5m",
+  "schemaVersion": 39,
+  "tags": [
+    "device-manager",
+    "bi",
+    "messages"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "utc",
+  "title": "Device Manager — Messages",
+  "uid": "dm-messages",
+  "version": 1,
   "panels": [
     {
       "id": 1,
-      "title": "Messages per day (30 d)",
-      "type": "barchart",
+      "title": "Messages (range)",
+      "type": "stat",
       "datasource": {
         "type": "postgres",
         "uid": "device-manager-postgres"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
+        "h": 4,
+        "w": 4,
         "x": 0,
         "y": 0
       },
@@ -31,35 +65,151 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(bucket, '1d'), sum(count) AS \"messages\" FROM message_rollup_hourly WHERE $__timeFilter(bucket) GROUP BY 1 ORDER BY 1;",
+          "rawSql": "SELECT count(*)::int AS \"messages\" FROM messages WHERE $__timeFilter(received_at);",
           "refId": "A"
         }
       ],
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
         "orientation": "auto",
-        "xTickLabelRotation": 0
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
       }
     },
     {
       "id": 2,
-      "title": "Messages per month (12 m)",
-      "type": "barchart",
+      "title": "OK messages",
+      "type": "stat",
       "datasource": {
         "type": "postgres",
         "uid": "device-manager-postgres"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*)::int AS \"ok\" FROM messages\nWHERE outcome = 'ok' AND $__timeFilter(received_at);",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "Rejected messages",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*)::int AS \"rejected\" FROM messages\nWHERE outcome = 'rejected' AND $__timeFilter(received_at);",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "Message error rate",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
         "x": 12,
         "y": 0
       },
@@ -72,37 +222,45 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(bucket, '1M'), sum(count) AS \"messages\" FROM message_rollup_hourly WHERE $__timeFilter(bucket) GROUP BY 1 ORDER BY 1;",
+          "rawSql": "SELECT COALESCE(round(100.0 * count(*) FILTER (WHERE outcome = 'rejected') / NULLIF(count(*), 0), 1), 0)::numeric AS \"error_rate\"\nFROM messages WHERE $__timeFilter(received_at);",
           "refId": "A"
         }
       ],
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
         "orientation": "auto",
-        "xTickLabelRotation": 0
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1
+        },
+        "overrides": []
       }
     },
     {
-      "id": 3,
-      "title": "Messages per year",
-      "type": "barchart",
+      "id": 5,
+      "title": "Active devices (range)",
+      "type": "stat",
       "datasource": {
         "type": "postgres",
         "uid": "device-manager-postgres"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 8
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 0
       },
       "targets": [
         {
@@ -113,27 +271,82 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(bucket, '1y'), sum(count) AS \"messages\" FROM message_rollup_hourly WHERE $__timeFilter(bucket) GROUP BY 1 ORDER BY 1;",
+          "rawSql": "SELECT count(DISTINCT device_id)::int AS \"devices\"\nFROM messages WHERE device_id IS NOT NULL AND $__timeFilter(received_at);",
           "refId": "A"
         }
       ],
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
         "orientation": "auto",
-        "xTickLabelRotation": 0
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
       }
     },
     {
-      "id": 4,
-      "title": "Messages by kind/channel",
+      "id": 6,
+      "title": "Distinct message kinds",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(DISTINCT kind)::int AS \"kinds\"\nFROM messages WHERE $__timeFilter(received_at);",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "title": "Messages over time by outcome",
       "type": "timeseries",
       "datasource": {
         "type": "postgres",
@@ -142,8 +355,8 @@
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 12,
-        "y": 8
+        "x": 0,
+        "y": 4
       },
       "targets": [
         {
@@ -154,7 +367,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(bucket, '1h'), sum(count) AS \"messages\", kind || COALESCE('/' || NULLIF(channel, ''), '') AS metric FROM message_rollup_hourly WHERE $__timeFilter(bucket) GROUP BY 1, kind, channel ORDER BY 1;",
+          "rawSql": "SELECT $__timeGroupAlias(received_at, '5m'),\n  count(*) FILTER (WHERE outcome = 'ok') AS \"ok\",\n  count(*) FILTER (WHERE outcome = 'rejected') AS \"rejected\",\n  count(*) FILTER (WHERE outcome NOT IN ('ok', 'rejected')) AS \"other\"\nFROM messages WHERE $__timeFilter(received_at) GROUP BY 1 ORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -175,18 +388,18 @@
       }
     },
     {
-      "id": 5,
-      "title": "Top devices by volume",
-      "type": "table",
+      "id": 8,
+      "title": "Messages by kind over time",
+      "type": "timeseries",
       "datasource": {
         "type": "postgres",
         "uid": "device-manager-postgres"
       },
       "gridPos": {
-        "h": 7,
+        "h": 8,
         "w": 12,
-        "x": 0,
-        "y": 16
+        "x": 12,
+        "y": 4
       },
       "targets": [
         {
@@ -197,7 +410,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT d.name, d.hardware_uid, sum(r.count) AS messages FROM message_rollup_hourly r JOIN devices d ON d.id = r.device_id WHERE $__timeFilter(r.bucket) GROUP BY d.name, d.hardware_uid ORDER BY messages DESC LIMIT 10;",
+          "rawSql": "SELECT $__timeGroupAlias(received_at, '1h'),\n  count(*) FILTER (WHERE kind = 'enroll') AS \"enroll\",\n  count(*) FILTER (WHERE kind = 'heartbeat') AS \"heartbeat\",\n  count(*) FILTER (WHERE kind = 'channel_data') AS \"channel_data\",\n  count(*) FILTER (WHERE kind = 'command_ack') AS \"command_ack\",\n  count(*) FILTER (WHERE kind = 'command_result') AS \"command_result\",\n  count(*) FILTER (WHERE kind NOT IN ('enroll', 'heartbeat', 'channel_data', 'command_ack', 'command_result')) AS \"other\"\nFROM messages WHERE $__timeFilter(received_at) GROUP BY 1 ORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -206,22 +419,30 @@
         "overrides": []
       },
       "options": {
-        "showHeader": true
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
       }
     },
     {
-      "id": 6,
-      "title": "Rejected messages (short window)",
-      "type": "timeseries",
+      "id": 9,
+      "title": "Messages by kind",
+      "type": "piechart",
       "datasource": {
         "type": "postgres",
         "uid": "device-manager-postgres"
       },
       "gridPos": {
         "h": 7,
-        "w": 12,
-        "x": 12,
-        "y": 16
+        "w": 6,
+        "x": 0,
+        "y": 12
       },
       "targets": [
         {
@@ -232,7 +453,300 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(received_at, '5m'), count(*) AS \"rejected\" FROM messages WHERE outcome = 'rejected' AND $__timeFilter(received_at) GROUP BY 1 ORDER BY 1;",
+          "rawSql": "SELECT kind AS metric, count(*)::int AS value\nFROM messages WHERE $__timeFilter(received_at) GROUP BY kind ORDER BY value DESC;",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Messages by channel",
+      "type": "piechart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 6,
+        "y": 12
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(NULLIF(channel, ''), '(no channel)') AS metric, count(*)::int AS value\nFROM messages WHERE $__timeFilter(received_at) GROUP BY 1 ORDER BY value DESC;",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "Messages by outcome",
+      "type": "piechart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 12,
+        "y": 12
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT outcome AS metric, count(*)::int AS value\nFROM messages WHERE $__timeFilter(received_at) GROUP BY outcome ORDER BY value DESC;",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 12,
+      "title": "Top topics",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 18,
+        "y": 12
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(NULLIF(topic, ''), '—') AS topic, count(*)::int AS messages\nFROM messages WHERE $__timeFilter(received_at) GROUP BY 1 ORDER BY messages DESC LIMIT 12;",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 13,
+      "title": "Top devices by volume",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 19
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(d.name, d.hardware_uid, 'unknown') AS device,\n  COALESCE(d.hardware_uid, m.device_id::text, 'unknown') AS hardware_uid,\n  count(*)::int AS messages,\n  count(*) FILTER (WHERE m.outcome = 'rejected')::int AS rejected,\n  max(m.received_at) AS last_message\nFROM messages m LEFT JOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.received_at) GROUP BY 1, 2 ORDER BY messages DESC LIMIT 12;",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 14,
+      "title": "Recent rejected messages",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 19
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT m.received_at AS \"time\",\n  COALESCE(d.name, d.hardware_uid, 'unknown') AS \"device\", m.kind,\n  COALESCE(NULLIF(m.channel, ''), '—') AS \"channel\", m.outcome,\n  left(COALESCE(m.error, ''), 180) AS \"error\"\nFROM messages m LEFT JOIN devices d ON d.id = m.device_id\nWHERE m.outcome <> 'ok' AND $__timeFilter(m.received_at)\nORDER BY m.received_at DESC LIMIT 30;",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 15,
+      "title": "Long-range message volume (hourly rollup)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 27
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(bucket, '1d'), sum(count) AS \"messages\"\nFROM message_rollup_hourly WHERE $__timeFilter(bucket) GROUP BY 1 ORDER BY 1;",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "description": "Usa message_rollup_hourly (retention 730 giorni). Per il traffico recente vedi i pannelli sopra su messages."
+    },
+    {
+      "id": 16,
+      "title": "Long-range hourly kind/channel (rollup)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 27
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(bucket, '1h'), sum(count) AS \"messages\"\nFROM message_rollup_hourly WHERE $__timeFilter(bucket) GROUP BY 1 ORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -252,23 +766,5 @@
         }
       }
     }
-  ],
-  "refresh": "5m",
-  "schemaVersion": 39,
-  "tags": [
-    "device-manager",
-    "messages"
-  ],
-  "templating": {
-    "list": []
-  },
-  "time": {
-    "from": "now-30d",
-    "to": "now"
-  },
-  "timepicker": {},
-  "timezone": "utc",
-  "title": "Device Manager \u2014 Messages",
-  "uid": "dm-messages",
-  "version": 1
+  ]
 }
