@@ -372,3 +372,21 @@ compatibility.
   returns 3 active rows (`ESP32_C3`, `ESP8266`, `RPI_PICO`), `/api/v1/firmware`
   returns 6 active rows including `ESP32_C3` `5.5.1` and `6.1.1` with dates;
   `?hardware=ESP32_C3` returns 200 total 0; console 200 and `/health` ok.
+
+## Firmware numbering starts at 1.0.0 (2026-12-18)
+
+- Owner directive: firmware versions must not start at upstream numbers like
+  `2.3`; the catalog must start at `1.0.0`.
+- Migration `0007_firmware_versions_1_0_0` renumbers the six seeded firmware
+  rows in place (deterministic IDs, same hardware/active state, release dates
+  preserved in descriptions) so `ESP8266`, `RPI_PICO` and `ESP32_C3` each have
+  active firmware `1.0.0` and `1.1.0`.
+- Upstream provenance retained in migration docstring/docs: Arduino Core
+  2.3.0 (2016-06-23) -> 1.0.0, 3.1.2 (2023-03-20) -> 1.1.0; Pico SDK 1.0.0
+  (2021-01-20) -> 1.0.0, 2.3.1 (2026-09-04) -> 1.1.0; ESP-IDF v5.5.1
+  (2025-09-01) -> 1.0.0, v6.1.1 (2026-11-16) -> 1.1.0.
+- `tests/test_migrations.py` asserts every hardware has exactly
+  `["1.0.0", "1.1.0"]`, active state, source dates and RobotFile compatibility
+  for all six versions. Suites unchanged: **175 Python**, **32 frontend / 8
+  files**; ruff/eslint/typecheck/build green. Live verification recorded after
+  deploy.

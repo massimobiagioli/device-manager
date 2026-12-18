@@ -69,35 +69,40 @@ row for that hardware/version.
   console displays compatibility as read-only text/badge with no editable
   control; only `Attivo` is togglable for catalog rows.
 
-## Seed fixtures (migration `0005_catalog_fixtures`)
+## Seed fixtures (migrations `0005`, `0006`, `0007`)
 
-Migration `0005_catalog_fixtures` loads reliable starter hardware/firmware rows
-with deterministic UUIDs so the catalog is usable immediately after deploy.
-`ESP8286` in the request was treated as the real Espressif **ESP8266** part.
+Migrations `0005_catalog_fixtures` and `0006_newer_espressif_fixture` load the
+starter hardware rows with deterministic UUIDs. Migration
+`0007_firmware_versions_1_0_0` sets the catalog firmware numbering requested by
+the owner: **every hardware starts at `1.0.0`**, then `1.1.0`. Upstream release
+provenance remains mapped in the migration docstring, descriptions (release
+date) and this table:
 
-Facts checked on official sources (2026-12-18):
+| Hardware | Catalog firmware | Upstream release | Published | Official source |
+| --- | --- | --- | --- | --- |
+| `ESP8266` | `1.0.0` | ESP8266 Arduino Core 2.3.0 | 2016-06-23 (< 2017) | <https://github.com/esp8266/Arduino/releases/tag/2.3.0> |
+| `ESP8266` | `1.1.0` | ESP8266 Arduino Core 3.1.2 | 2023-03-20 (latest observed) | <https://github.com/esp8266/Arduino/releases/tag/3.1.2> |
+| `RPI_PICO` | `1.0.0` | Raspberry Pi Pico SDK 1.0.0 | 2021-01-20 | <https://github.com/raspberrypi/pico-sdk/releases/tag/1.0.0> |
+| `RPI_PICO` | `1.1.0` | Raspberry Pi Pico SDK 2.3.1 | 2026-09-04 (latest observed) | <https://github.com/raspberrypi/pico-sdk/releases/tag/2.3.1> |
+| `ESP32_C3` | `1.0.0` | ESP-IDF v5.5.1 | 2025-09-01 | <https://github.com/espressif/esp-idf/releases/tag/v5.5.1> |
+| `ESP32_C3` | `1.1.0` | ESP-IDF v6.1.1 | 2026-11-16 (latest observed) | <https://github.com/espressif/esp-idf/releases/tag/v6.1.1> |
+
+Hardware descriptions:
 
 - **ESP8266** (`ESP8266EX` Wi-Fi SoC, released 2014) — Espressif product page
-  <https://www.espressif.com/en/products/socs/esp8266>.
-  - Firmware **2.3.0**: ESP8266 Arduino Core 2.3.0 published **2016-06-23**
-    (<https://github.com/esp8266/Arduino/releases/tag/2.3.0>), before 2017.
-  - Firmware **3.1.2**: ESP8266 Arduino Core 3.1.2 published **2023-03-20**
-    (<https://github.com/esp8266/Arduino/releases/tag/3.1.2>), current latest
-    release observed on the official repository.
-- **RPI_PICO** (`Raspberry Pi Pico`, RP2040, launched January 2021) —
-  Raspberry Pi product page <https://www.raspberrypi.com/products/raspberry-pi-pico/>.
-  - Firmware **1.0.0**: Raspberry Pi Pico SDK 1.0.0 published **2021-01-20**
-    (<https://github.com/raspberrypi/pico-sdk/releases/tag/1.0.0>).
-  - Firmware **2.3.1**: Raspberry Pi Pico SDK 2.3.1 published **2026-09-04**
-    (<https://github.com/raspberrypi/pico-sdk/releases/tag/2.3.1>), latest
-    release observed on the official repository.
+  <https://www.espressif.com/en/products/socs/esp8266>. `ESP8286` in the
+  request was treated as the real ESP8266 part.
+- **RPI_PICO** (Raspberry Pi Pico, RP2040, launched January 2021) — Raspberry
+  Pi product page <https://www.raspberrypi.com/products/raspberry-pi-pico/>.
+- **ESP32_C3** (Espressif ESP32-C3 RISC-V Wi-Fi 4 + Bluetooth 5 (LE) SoC,
+  current Espressif Wi-Fi MCU family) — official product page
+  <https://www.espressif.com/en/products/socs/esp32-c3>.
 
-All four firmware rows are active and attached to their hardware; descriptions
-include the official release dates. The seeded fixture rows are compatible
-with RobotFiles using exact hardware codes `ESP8266` or `RPI_PICO` and the
-matching firmware version (`2.3.0`, `3.1.2`, `1.0.0`, `2.3.1`). Legacy live
-devices using `esp32` / `1.0.0` remain incompatible because ESP32 is not part
-of these requested fixtures.
+All six firmware rows are active, descriptions include the upstream release
+date, and RobotFile compatibility requires the exact catalog firmware version
+(`1.0.0` or `1.1.0`) for the matching hardware. Legacy live devices using
+`esp32` / `1.0.0` remain incompatible because ESP32 is not part of these
+fixtures.
 
 ## API
 
@@ -185,33 +190,33 @@ of these requested fixtures.
 
 Owner asked for a newer version alongside `ESP8266EX (released 2014)`.
 Espressif has not published a newer ESP8266EX silicon revision or release date;
-the ESP8266EX remains the current ESP8266 part, while its newer firmware
-versions are already in the catalog (`2.3.0` and `3.1.2`). To add a genuinely
-newer Espressif Wi-Fi hardware fixture, migration `0006_newer_espressif_fixture`
-adds the current RISC-V family:
+the ESP8266EX remains the current ESP8266 part. Migration
+`0006_newer_espressif_fixture` adds the current RISC-V family hardware
+`ESP32_C3`; migration `0007_firmware_versions_1_0_0` numbers its firmware from
+`1.0.0`:
 
 - **Hardware `ESP32_C3`**: "Espressif ESP32-C3 RISC-V Wi-Fi 4 + Bluetooth 5
-  (LE) SoC (current Espressif Wi-Fi MCU family)"; official product page
-  <https://www.espressif.com/en/products/socs/esp32-c3>.
-- **Firmware `5.5.1`**: ESP-IDF v5.5.1, published **2025-09-01**
-  (<https://github.com/espressif/esp-idf/releases/tag/v5.5.1>).
-- **Firmware `6.1.1`**: ESP-IDF v6.1.1, published **2026-11-16**
-  (<https://github.com/espressif/esp-idf/releases/tag/v6.1.1>), latest official
-  ESP-IDF release observed.
+  (LE) SoC (current Espressif Wi-Fi MCU family)".
+- **Firmware `1.0.0`**: catalog version for ESP-IDF v5.5.1 (2025-09-01).
+- **Firmware `1.1.0`**: catalog version for ESP-IDF v6.1.1 (2026-11-16, latest
+  official ESP-IDF release observed).
 
-Both firmware rows are active and compatible with RobotFiles using hardware
-`ESP32_C3` and the matching version. The migration test verifies the new rows,
-active state, release dates and RobotFile compatibility for both versions.
+## Firmware version numbering (migration `0007_firmware_versions_1_0_0`)
 
-### Live verification of the newer fixture (2026-12-18)
+Owner directive: firmware versions must start at `1.0.0` rather than upstream
+major numbers such as `2.3`, `3.1`, `5.5` or `6.1`. Migration `0007` renumbers
+the six seeded firmware rows in place (keeping deterministic IDs, hardware
+links, active state and source release dates) so every hardware shows
+`1.0.0` first and `1.1.0` second. The migration test verifies for each hardware
+exactly `["1.0.0", "1.1.0"]`, active state, source dates in descriptions and
+RobotFile compatibility for all six catalog versions.
 
-- Deployed `dcf8886`; live bundle `index-Df4-lMrR.js`; console `200`,
-  `/health` ok.
-- `GET /api/v1/hardware` returns **3** active rows: `ESP8266`, `RPI_PICO`,
-  `ESP32_C3` (`Espressif ESP32-C3 RISC-V Wi-Fi 4 + Bluetooth 5 (LE) SoC
-  (current Espressif Wi-Fi MCU family)`).
-- `GET /api/v1/firmware` returns **6** active rows: the six previous
-  ESP8266/Pico versions plus `ESP32_C3` `5.5.1` (`ESP-IDF v5.5.1 (released
-  2025-09-01)`) and `6.1.1` (`ESP-IDF v6.1.1 (released 2026-11-16)`).
-- `GET /api/v1/devices?hardware=ESP32_C3` returns `200` with `total: 0`
-  (catalog code accepted; no fixture device inserted).
+### Live verification
+
+- Historical live checks before renumbering: build #40 at `f43ee43` showed 2
+  hardware / 4 firmware rows (upstream-numbered), and `dcf8886` showed 3
+  hardware / 6 firmware rows including `ESP32_C3`.
+- Final live verification after migration `0007`: recorded after the deploy of
+  commit `0007_firmware_versions_1_0_0`: all three hardware rows (`ESP8266`,
+  `RPI_PICO`, `ESP32_C3`) expose active firmware `1.0.0` and `1.1.0`; hardware
+  filters return `200`; `/health` ok.
