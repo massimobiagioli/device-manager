@@ -112,9 +112,18 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
   `https://api.deepseek.com`, `ready: false`, `api_key_configured: false`
   with the Italian key-missing message; `POST .../propose` returns 503
   `assistant_api_key_missing` (proposal-only endpoint reachable, no device/data
-  change); `/health` ok. Real DeepSeek call awaits the owner-provided
-  `DEEPSEEK_API_KEY` in the deployed environment (Portainer stack env owned by
-  Neeskens/Cruyff).
+  change); `/health` ok.
+- Real DeepSeek verification (local, 2026-12-18): with the owner-provided
+  `DEEPSEEK_API_KEY` (Vault; written to the local git-ignored app env file
+  `Shared/device-manager/.env.app.local`, permissions 600), a real
+  `run_assistant_proposal` call against the live configured `deepseek-chat`
+  returned a valid structured proposal: ESP8266/1.0.0/cpp preserved,
+  board + 220 Ω resistor + red LED with D1→resistor→LED→GND wires, firmware
+  compiles (`success: true`, 83 bytes). No secret was printed or committed.
+- Deployed container env still needs `DEEPSEEK_API_KEY` in the Portainer stack
+  environment (infra-owned by Neeskens/Cruyff) to make the live endpoint ready;
+  until then live status is `ready: false` and propose returns 503
+  `assistant_api_key_missing` (verified).
 
 ## Known environment requirement
 

@@ -635,8 +635,11 @@ simulator and firmware RAD/IDE:
   `index-CpLoxQdQ.js` / `index-CNd7xoWc.css`): assistant panel/upload/apply/
   error strings live; status endpoint returns deepseek/deepseek-chat with
   `ready:false` and Italian key-missing message; propose returns 503
-  `assistant_api_key_missing`; `/health` ok; actual DeepSeek call pending
-  `DEEPSEEK_API_KEY` in deployed env.
+  `assistant_api_key_missing`; `/health` ok. Real DeepSeek call verified
+  locally with the owner-provided key (saved in local `.env.app.local`, mode
+  600): valid ESP8266 proposal with board/resistor 220 Ω/red LED, D1→resistor→
+  LED→GND wires, firmware compiles (83 bytes); deployed Portainer env still
+  needs `DEEPSEEK_API_KEY` added by Neeskens/Cruyff.
 - Elastic wires live evidence (commit `3d85fd7`, bundle `index-BVJh8NKp.js` /
   `index-CGavskRm.css`): wire inspector/bend/handle/straighten strings and
   classes present; `/health` ok; 6 templates, 0 simulator devices, 2 devices
