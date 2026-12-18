@@ -4,7 +4,7 @@
 |------|-------|
 | Project | `device-manager` |
 | Document | Consolidated checklist of what remains to close M1, M2 and M3 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Date | 2026-12-18 |
 | Author | Krol (Software Analyst) |
 | Source | implementation plan v1.6, M1/M2/M3 evidence, Suurbier M3 security review, Gate P closure plan, live deployment checks |
@@ -16,7 +16,7 @@
 |-----------|-----------------------------|----------------------------------------------|
 | M1 — foundation, enrollment, state | **Closed**; 142+ tests descendants green, live E2E verified; acceptance recorded | Hardware Q2 decision, Gate P broker isolation, real device test |
 | M2 — channels, commands, frontend | **Closed** (test-broker/test-lab) by acceptance note v1.1 and plan v1.6 | Real actuators/telemetry NO-GO until Gate P + production hardening |
-| M3 — rollups, dashboards, auth/token, ops, soak | **Implemented and deployed**; application security verified; test-lab acceptance signed by Krol; closure items below | Gate P + M3-SEC findings fixes, QA/sign-off, real device validation |
+| M3 — rollups, dashboards, auth/token, ops, soak | **Implemented and deployed**; application controls verified, zero-login console accepted test-lab only; closure items below | Gate P + M3-SEC-09 zero-login production access control + M3-SEC findings fixes, QA/sign-off, real device validation |
 
 M1 and M2 have no remaining test-lab items. The open checklist is concentrated
 in M3 test-lab closure (QA and Cruyff co-acceptance) and production/v1 blockers.
@@ -44,10 +44,11 @@ AGENTS / analysis references point to the `.docs/analysis/` copy.
   headers, DLQ/requeue, explicit retry, rollups/retention, 50-device soak,
   dashboards, cleanup; record verdict in M3 evidence.
 - [ ] **Cruyff M3 co-acceptance (owner: Cruyff).** Co-sign
-  `.docs/analysis/m3-acceptance-note.md` v1.1 for test-broker/test-lab scope
+  `.docs/analysis/m3-acceptance-note.md` v1.2 for test-broker/test-lab scope
   (Gate P open, NO-GO real devices/production; M3-SEC-01/04/06 fixed and
-  deployed; remaining time-bound test-lab acceptance for M3-SEC-02/05/07 and
-  residual M3-SEC-08; LAN-only condition and router forwarding check).
+  deployed; zero-login LAN risk M3-SEC-09 accepted only for trusted test lab;
+  remaining time-bound test-lab acceptance for M3-SEC-02/05/07 and residual
+  M3-SEC-08; LAN-only condition and router forwarding check).
 - [x] **Credential rotation F-03 (owner: Neeskens/Cruyff).** Done 2026-12-17
   by Neeskens: rotated all six test broker/management users (`magicbox`,
   `dm-enroll`, `dm-test-device`, `dm-smoke`, `dm-server`, `dm-worker`);
@@ -93,7 +94,9 @@ AGENTS / analysis references point to the `.docs/analysis/` copy.
 - [ ] **M3-SEC-02 origin isolation (owners: Neeskens/Cruyff).** Dedicated
   origin/subdomain or gateway isolation for Device Manager before production, or
   explicitly accepted trusted-origin separation; verify the trusted-origin
-  assumption and same-origin app isolation before real devices/production.
+  assumption and same-origin app isolation before real devices/production. With
+  zero-login active, any same-origin MagicBox app can call the API (no Basic
+  credential needed); accepted only while all apps are trusted lab apps.
 - [x] **M3-SEC-04 chunked body cap (owner: Rep, optionally Kong).** Done and
   live verified 2026-12-18: ASGI `RequestBodyLimitMiddleware` buffers at most
   64 KiB for declared and chunked requests before replaying; live chunked
@@ -112,9 +115,9 @@ AGENTS / analysis references point to the `.docs/analysis/` copy.
   remains Gate P.
 - [x] **M3-SEC-06 operator audit (owner: Rep).** Done at app level and
   deployed in the live image: actor logged for command create/retry,
-  disable/enable, token rotation and DLQ requeue (tests cover authenticated and
-  gateway-header modes). Single shared operator and per-user RBAC remain a
-  documented v1 limitation.
+  disable/enable, token rotation and DLQ requeue (fixed `operator` label or
+  trusted gateway header; client `X-Operator-Id` ignored). Single-user fixed
+  actor and per-user RBAC remain documented v1 limitations.
 - [ ] **M3-SEC-07 Grafana/PostgreSQL TLS (owner: Cruyff/Neeskens).** Keep
   read-only role verified (live `dm_grafana_ro` and 23/23 panels recorded); use
   PostgreSQL TLS (`require`/`verify-full`) if Grafana/PostgreSQL leave the
@@ -125,6 +128,14 @@ AGENTS / analysis references point to the `.docs/analysis/` copy.
   rows for a known device; add a bounded bad-token/global limiter charged before
   DB persistence with a regression test. Accepted only in trusted test lab for
   now; fix before real devices/production (see `m3-security-review.md`).
+- [ ] **M3-SEC-09 zero-login console/API access control (owners: Neeskens/Cruyff,
+  verification Suurbier).** HTTP Basic removed/banned by owner directive; the
+  app has no operator authentication and `/api/v1/**` is reachable without
+  credentials (CSRF header/Origin checks are browser cross-site controls, not
+  authentication). Accepted only for trusted single-user LAN test lab; before
+  real devices/production add edge access control (IP/MAC allowlist, VPN,
+  reverse-proxy auth or Kong SSO) or in-app SPA login (never Basic), or record
+  explicit owner production risk acceptance; verify live.
 - [ ] **Hardware/real-device validation (owner: Cruyff/QA).** Resolve Q2
   (Pico W/module/real hardware presence); validate real TLS/MQTT client with
   per-device credentials and token verification; confirm Q4/Q9 closure.
@@ -140,7 +151,7 @@ AGENTS / analysis references point to the `.docs/analysis/` copy.
 | M3-US-01 rollups/retention | Done | 155 tests, live rollups populated |
 | M3-US-02 Grafana dashboards | Done | Provisioning reconciled; host refreshed; 23/23 live SQL queries pass; datasource health 200; no duplicates |
 | M3-US-03 logs/health/visibility | Done (evidence) | Health/readiness, runbook/tests and Loki/Alloy live logs for API and worker verified |
-| M3-US-04 broker security/token identity | Partial — Gate P open | App-layer auth/token/rotation done; per-device broker ACL/mTLS remains Gate P; real/prod NO-GO |
+| M3-US-04 broker security/token identity | Partial — Gate P open | Device token verification/rotation done; console is zero-login (M3-SEC-09 production blocker); per-device broker ACL/mTLS remains Gate P; real/prod NO-GO |
 | M3-US-05 guardrails/rate limits | Partial | App limits/rate/body cap deployed and live verified (chunked 413, small chunked 200); enrollment/bucket ordering tested and deployed; **M3-SEC-08 invalid-token flood bypass residual** tracked for production |
 | M3-US-06 DLQ/retry | Done | Automated + live DLQ/requeue and explicit retry verified |
 | M3-US-07 performance/soak | Done (test-lab) | Live 50-device soak 450 messages/0 errors; local benchmark; deployed LAN latency/dashboard timing gaps documented |
@@ -163,7 +174,7 @@ AGENTS / analysis references point to the `.docs/analysis/` copy.
 No application code, infrastructure, secrets or production scope were changed
 by Krol.
 
-## 6. Verification and reconciliation (Rep, 2026-12-18)
+## 6. Verification and reconciliation (Rep, 2026-12-18; security audit added by Suurbier)
 
 - [x] Plan location verified on `origin/main`: only
   `.docs/analysis/implementation-plan.md` exists (v1.6); no root
@@ -178,3 +189,9 @@ by Krol.
   sign-off remain genuinely open.
 - [x] Live catalog/device cleanup re-checked: 3 hardware, 3 firmware, 2 registry
   devices, no temporary CRUD rows; bundle `index-CAEaRSed.js`.
+- [x] Security review audit (Suurbier, 2026-12-18): verified live zero-login
+  (`/health` 200, `/api/v1/devices` 200 without `WWW-Authenticate`, stale Basic
+  header ignored), CSRF missing-header 403, cross-origin 403 and chunked 70 KB
+  413; 22 targeted security tests green on current `origin/main`; rewrote
+  `m3-security-review.md` v2.0 for the zero-login posture and added open
+  production blocker M3-SEC-09.

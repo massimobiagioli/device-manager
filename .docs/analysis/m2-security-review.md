@@ -11,6 +11,11 @@
 | Scope | M2 implementation at `10ea390`, deployed M2 stack, analysis v0.2, M2 technical notes/evidence, MagicBox Kong and RabbitMQ configuration |
 | Status | **NOT security-signed off for M2 completion** while F-10 API authentication remains open; test-broker/no-real-device scope remains NO-GO for production |
 
+> Historical document (M2 snapshot). The app-level 401/403 authentication gate
+> required here was later implemented in M3 and then removed per owner
+> directive; the current single-user zero-login posture and production blocker
+> M3-SEC-09 are in [m3-security-review.md](m3-security-review.md) v2.0.
+
 ## 1. Verdict
 
 M2 adds **write and actuation paths** to the fleet: `POST /api/v1/devices/{id}/commands`

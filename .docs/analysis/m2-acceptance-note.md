@@ -11,6 +11,13 @@
 | Code under acceptance | `53a4332` (on top of deployed `10ea390`) |
 | Status | **Accepted for test-broker/test-lab scope only; NOT production-ready** |
 
+> Historical M2 test-lab acceptance. The 401/403 operator-auth gate referenced
+> below applied to M3 at that time and was superseded when HTTP Basic was
+> removed per owner directive; current zero-login risk M3-SEC-09 and production
+> blockers are tracked in [m3-acceptance-note.md](m3-acceptance-note.md) v1.2
+> and [m3-security-review.md](m3-security-review.md) v2.0. Gate P and real-device
+> NO-GO remain unchanged.
+
 ## 1. Decision
 
 M2 (channels, commands, console) is accepted for the **test-broker/test-lab scope

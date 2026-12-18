@@ -11,6 +11,12 @@
 | Scope | `functional-technical-analysis.md` v0.2, `.docs/analysis/implementation-plan.md` v1.1 (M1), `.docs/analysis/mqtt-spike.md`, `.docs/adr/adr-0005.md`, and the RabbitMQ MQTT configuration currently prepared in the MagicBox infra repo |
 | Status | Conditional GO for M1 fake-device tests on an isolated test setup; **NO-GO for enrolling real devices or production traffic** until Gate P items are closed. **Post-test closure addendum in section 10.** |
 
+> Historical document (M1 design snapshot). The app-level 401/403 authentication
+> gate discussed here was later implemented in M3 and then removed per owner
+> directive; the current single-user zero-login posture, open production
+> access-control finding M3-SEC-09 and Gate P status are in
+> [m3-security-review.md](m3-security-review.md) v2.0.
+
 ## 1. Verdict
 
 **M1 tests may start only after the Gate T Must-fix items below are verified.** With the

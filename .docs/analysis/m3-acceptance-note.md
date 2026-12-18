@@ -4,7 +4,7 @@
 |------|-------|
 | Project | `device-manager` |
 | Document | M3 acceptance note and explicit residual-risk decision |
-| Version | 1.1 |
+| Version | 1.2 |
 | Date | 2026-12-18 |
 | Author | Krol (Software Analyst) |
 | Recipients | Cruyff, Neeskens, Rep, Suurbier, Jongbloed, Michels |
@@ -16,6 +16,11 @@
 > and verified. The acceptance decision and test-lab-only scope are unchanged;
 > M3-SEC-01, M3-SEC-04 and M3-SEC-06 are now fixed and deployed, and the
 > remaining production blockers stay tracked in the closure checklist.
+>
+> Addendum (v1.2, 2026-12-18, Suurbier security audit): records the zero-login
+> console/API risk explicitly as M3-SEC-09 and corrects operator-identity
+> wording. Krol's test-lab decision and conditions are unchanged; production
+> remains NO-GO.
 
 ## 1. Decision
 
@@ -44,10 +49,10 @@ updated on 2026-12-18 with deployed/CI evidence recorded by the team:
   challenge; stale Authorization headers are ignored; `/health*` remain public.
   The zero-login console risk remains a production sign-off condition (explicit
   risk acceptance or edge allowlist), not an accepted production control.
-- **Operator identity:** single shared operator label (`operator`), not per-user
-  identity (RBAC out of v1); spoofed `X-Operator-Id` is ignored. M3-SEC-06
-  actor is logged for command create/retry, disable/enable, token rotation and
-  DLQ requeue.
+- **Operator identity:** fixed single-user label `operator` (or a trusted
+  gateway header only if explicitly configured), not per-user identity (RBAC
+  out of v1); spoofed `X-Operator-Id` is ignored. M3-SEC-06 actor is logged for
+  command create/retry, disable/enable, token rotation and DLQ requeue.
 - **Device token and rotation:** SHA-256 storage, constant-time verification on
   non-enroll uplinks, plaintext returned once at rotation with
   `Cache-Control: no-store`, old token invalidated immediately; tokens absent
@@ -93,8 +98,9 @@ before production:
 | M3-SEC-02 (all MagicBox apps share origin) | Accepted while all apps are trusted lab apps | Dedicated origin/subdomain or gateway isolation before real devices/production |
 | M3-SEC-04 (body cap only checks `Content-Length`) | **Fixed and deployed:** ASGI body-limit middleware buffers at most 64 KiB for declared and chunked requests; live chunked 70 KB POST returns 413, small chunked POST returns 200 | Keep regression tests and verify gateway limits if Kong adds one |
 | M3-SEC-05 (rate limit ordering and enrollment flood) | Partially mitigated and deployed; residual **M3-SEC-08** invalid/missing-token flood can still write rejected rows before DB persistence; accepted only for trusted test lab | Per-device broker ACL (Gate P) + bounded bad-token/global limiter before DB persistence with flood test |
-| M3-SEC-06 (no actor in rotate/disable/DLQ audit logs) | **Fixed and deployed:** actor logged for command create/retry, disable/enable, token rotation and DLQ requeue (authenticated/gateway modes covered by tests) | Per-user/RBAC identity later; single shared operator limitation remains documented |
+| M3-SEC-06 (no actor in rotate/disable/DLQ audit logs) | **Fixed and deployed:** actor logged for command create/retry, disable/enable, token rotation and DLQ requeue (fixed `operator` label or trusted gateway header; `X-Operator-Id` ignored) | Per-user/RBAC identity later; single-user fixed-actor limitation remains documented |
 | M3-SEC-07 (Grafana PostgreSQL `sslmode: disable` inside Docker network) | Accepted on host-local Docker network; read-only role verified live (`ReadOnlySqlTransaction` on write) | PostgreSQL TLS if separated; keep read-only role verified |
+| M3-SEC-09 (zero-login console/API) | **Accepted test-lab only:** HTTP Basic removed/banned; app has no operator auth; LAN-only trusted single-user lab; CSRF/Origin are browser cross-site controls, not authentication | Edge allowlist/VPN/reverse-proxy auth or Kong SSO, or in-app SPA login (never Basic), or explicit owner production risk acceptance before real devices/production |
 
 This note does not accept any risk for real devices, actuators, real telemetry
 or production.
@@ -113,6 +119,9 @@ Krol's acceptance becomes M3 closure only when the checklist records:
 5. `.docs/m3-test-evidence.md` and `.docs/analysis/implementation-plan.md`
    updated with final deployed commit/build, QA/security/acceptance outcomes and
    cleanup status.
+6. Cruyff co-acceptance explicitly records M3-SEC-09 zero-login risk for the
+   trusted single-user LAN test lab, with no real devices or production until
+   edge access control or an explicit production decision is made.
 
 ## 6. Sign-off
 
@@ -120,4 +129,4 @@ Krol's acceptance becomes M3 closure only when the checklist records:
 |------|------|----------|
 | Software Analyst | Krol | Accepted M3 application scope v1.1 for test-lab only, conditions in sections 3–5 |
 | MagicBox Owner | Cruyff | Co-acceptance required (test-broker/test-lab only; pending/recorded in channel) |
-| Security Expert | Suurbier | Application controls verified; not signed for production while Gate P open (per M3 security review) |
+| Security Expert | Suurbier | Application controls verified for test-lab only; not signed for production while Gate P and M3-SEC-09 zero-login production access control, M3-SEC-02, M3-SEC-08 and M3-SEC-07 remain open (see M3 security review v2.0) |
