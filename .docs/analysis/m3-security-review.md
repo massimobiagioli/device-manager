@@ -133,10 +133,10 @@ is pending Neeskens/Cruyff.
 
 | Finding | Status after `a77b27a` |
 |---------|------------------------|
-| M3-SEC-01 CSRF | **Fixed at app level** (`app/security.py`): same-origin `Origin`/`Sec-Fetch-Site` checks plus `X-Device-Manager-CSRF: 1` on POST/PUT/PATCH/DELETE when Basic auth or a trusted gateway identity header is active; console sends it (`frontend/src/api.ts`); 403 RFC 7807 codes `csrf_validation_failed`/`cross_origin_rejected`; tests cover cross-site, missing/wrong header, bodyless mutations and gateway mode. Pending push/deploy and live behind-Kong verification (`Origin`/`X-Forwarded-Host` path). |
+| M3-SEC-01 CSRF | **Fixed at app level and live verified 2026-12-18** (`app/security.py`): same-origin `Origin`/`Sec-Fetch-Site` checks plus `X-Device-Manager-CSRF: 1` on POST/PUT/PATCH/DELETE on unsafe methods (always active after Basic removal); console sends it (`frontend/src/api.ts`); 403 RFC 7807 codes `csrf_validation_failed`/`cross_origin_rejected`; live missing header 403, cross-origin 403, same-origin write 200; tests cover cross-site, missing/wrong header, bodyless mutations and gateway mode. |
 | M3-SEC-02 origin isolation | **Open (infra / production).** Still all MagicBox apps share `https://magicbox.local`; accepted only for trusted test lab in Krol's M3 acceptance note; dedicated origin/isolation remains required before production. |
 | M3-SEC-03 Gate P | **Open (High, production).** F-03 rotated the six test broker/management users and M3 evidence records live reconnect/smoke success; shared `dm-enroll`/`dm-test-device`/`dm-smoke` users and broad topic ACLs still exist for the test broker. App-layer tokens do not close enrollment-token theft/downlink confidentiality. Real devices/production remain **NO-GO**; implement [gate-p-closure-plan.md](gate-p-closure-plan.md). |
-| M3-SEC-04 body cap | **Fixed at app level** (`RequestBodyLimitMiddleware`): buffers at most `MAX_REQUEST_BODY_BYTES` for chunked/undeclared and declared bodies before replaying; 413 RFC 7807; tests cover oversized chunked (413) and small chunked replay. Pending deploy/live verification. |
+| M3-SEC-04 body cap | **Fixed at app level and live verified 2026-12-18** (`RequestBodyLimitMiddleware`): buffers at most `MAX_REQUEST_BODY_BYTES` for chunked/undeclared and declared bodies before replaying; 413 RFC 7807; live chunked 70 KB POST returned 413 `payload_too_large`, small chunked POST returned 200; tests cover oversized chunked (413) and small chunked replay. |
 | M3-SEC-05 rate-limit ordering/enrollment | **Partially fixed:** token verification now happens before charging the device bucket (invalid tokens do not drain a victim's quota); enrollment has per-hardware-UID and global buckets; bucket memory uses bounded O(1) LRU eviction. **Residual M3-SEC-08 below.** |
 | M3-SEC-08 (new, Medium) | **Invalid/missing-token flood bypasses rate limiting.** `IngestWorker.handle_message` charges the device bucket only when `_token_authentic()` is true; otherwise it proceeds to the handler. For a known device, handlers still write a `rejected`/`unauthorized` `messages` row for every missing/wrong-token uplink, with no rate limit. A holder of broker write access (currently shared `dm-test-device`; after Gate P any malicious device on its own topic) can flood invalid-token messages and grow DB/logs/queue unbounded. Fix: add a separate bounded per-device/per-source (or global) limiter charged only for unauthenticated/invalid-token messages before DB persistence, while preserving token enforcement; add a flood regression test. Until fixed, accept only in trusted test lab and track for production. |
 | M3-SEC-06 operator audit | **Fixed at app level:** authenticated/gateway actor logged on `command_created`, `command_retry_created`, `device_disabled`/`device_enabled`, `device_token_rotated`, `dlq_requeued`/`dlq_requeue_failed`; tests assert actors in Basic and gateway modes. Single shared operator remains a documented v1/RBAC limitation. |
@@ -144,9 +144,12 @@ is pending Neeskens/Cruyff.
 | Non-ASCII Basic robustness | **Fixed:** invalid/non-ASCII Basic credentials now return 401 instead of raising; focused test added. |
 
 Live verification note: in this review I re-checked deployed `fb5e02d`
-health/auth/401/headers (`/health` 200 `auth.enabled:true`; protected paths 401;
-`/health*` 200). Authenticated CSRF/chunked/rate-limit/audit checks must be
-repeated after `a77b27a` is deployed, together with the existing smoke flow.
+health/auth/401/headers (`/health` 200; protected paths 401; `/health*` 200).
+After the later no-Basic deployment, live 2026-12-18 checks confirmed no
+`WWW-Authenticate` challenge, CSRF missing-header/cross-origin 403 and
+same-origin 200, chunked 70 KB POST 413 and small chunked 200; app-layer
+rate-limit/audit tests pass in the deployed image. Production sign-off still
+requires Gate P, origin isolation and final evidence/QA steps.
 
 ## 4. Gate conditions and sign-off
 
@@ -183,8 +186,9 @@ Required before Security signs M3 complete for production:
   PASS evidence (`gate-p-closure-plan.md`).
 - [ ] Decide TLS mode (server-auth with unique per-device creds minimum; mTLS
   only if tested) and record it.
-- [ ] Deploy and live-verify `a77b27a` (CSRF header/same-origin, streamed 413,
-  audit actors); isolate app origin (M3-SEC-02) or obtain production acceptance.
+- [x] Deploy and live-verify `a77b27a` (CSRF header/same-origin, streamed 413,
+  audit actors) — live verified 2026-12-18; isolate app origin (M3-SEC-02) or
+  obtain production acceptance remains open below.
 - [ ] Fix M3-SEC-08: add bounded invalid/missing-token limiter before DB
   persistence and a flood regression test.
 - [ ] Verify Grafana read-only DB role/live dashboards (recorded done) and

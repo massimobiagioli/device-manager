@@ -4,11 +4,11 @@
 |------|-------|
 | Project | `device-manager` |
 | Document | Consolidated checklist of what remains to close M1, M2 and M3 |
-| Version | 1.0 |
-| Date | 2026-12-17 |
+| Version | 1.1 |
+| Date | 2026-12-18 |
 | Author | Krol (Software Analyst) |
-| Source | implementation plan v1.2, M1/M2/M3 evidence, Suurbier M3 security review, Gate P closure plan, live deployment checks |
-| Status | M1 and M2 closed for test-broker/test-lab; M3 implementation/deployment complete, closure checklist open below |
+| Source | implementation plan v1.6, M1/M2/M3 evidence, Suurbier M3 security review, Gate P closure plan, live deployment checks |
+| Status | M1 and M2 closed for test-broker/test-lab; M3 implementation/deployment complete; QA/co-acceptance and production blockers below remain open |
 
 ## 1. Milestone status summary
 
@@ -19,7 +19,12 @@
 | M3 — rollups, dashboards, auth/token, ops, soak | **Implemented and deployed**; application security verified; test-lab acceptance signed by Krol; closure items below | Gate P + M3-SEC findings fixes, QA/sign-off, real device validation |
 
 M1 and M2 have no remaining test-lab items. The open checklist is concentrated
-in M3 test-lab closure and production/v1 blockers.
+in M3 test-lab closure (QA and Cruyff co-acceptance) and production/v1 blockers.
+Milestone numbering starts at M1: there is no separate Milestone 0.
+
+Note: the implementation plan lives in `.docs/analysis/implementation-plan.md`
+(v1.6); the stale root copy was removed in commit `2184f01` and all README /
+AGENTS / analysis references point to the `.docs/analysis/` copy.
 
 ## 2. M3 test-lab closure — remaining now
 
@@ -48,18 +53,23 @@ in M3 test-lab closure and production/v1 blockers.
   updated vault, Portainer stack envs and 0600 local env files; old/wrong
   credentials rejected, new MQTT credentials connect, live fake-device
   enroll/command succeeded, queues have 1 consumer. No secrets in repo/docs/chat.
-- [ ] **Final evidence and plan alignment (owner: Krol/Michels/Neeskens).**
-  Progress: Neeskens updated `.docs/m3-test-evidence.md` with deployed commit,
-  build, Grafana 23/23, Loki visibility, F-03 outcome and cleanup; pending
-  push/Jenkins/deploy and live verification of local hardening `a77b27a`
-  (CSRF/chunked/rate-limit/audit), Jongbloed QA verdict, Cruyff co-acceptance,
-  final M3-US plan ticks and v1 release note.
-- [x] **Live state/cleanup check (owner: Neeskens/QA).** Verified: deployed
-  image `magicbox.local:5000/device-manager:fb5e02d7b5a3` matches code commit
-  `fb5e02d` on `origin/main`, Jenkins #22 SUCCESS, migration `0003_m3_ops`
-  applied, only fixture devices `fake-deploy-001` and `fake-m2-rep-001`
-  remain, no soak/test device state or secrets left; docs update committed
-  separately without Rep app-code edits.
+- [x] **Final evidence and plan alignment (owner: Krol/Michels/Neeskens).**
+  Done 2026-12-18: implementation plan moved to
+  `.docs/analysis/implementation-plan.md` (v1.6), root copy removed, references
+  updated, and M1/M2/M3 checkboxes reconciled (M1 10/10, M2 10/10; only Gate P,
+  M3-SEC-08 and final sign-off remain open in M3). M3 evidence records deployed
+  hardening and live checks: CSRF missing header 403 / cross-origin 403,
+  chunked 70 KB POST 413 and small chunked 200, HTTP Basic absent, `/health`
+  200. Jongbloed QA verdict, Cruyff co-acceptance and v1 release note remain
+  tracked in their own checklist items.
+- [x] **Live state/cleanup check (owner: Neeskens/QA).** Verified 2026-12-17:
+  deployed image `magicbox.local:5000/device-manager:fb5e02d7b5a3` matched
+  `fb5e02d`, Jenkins #22 SUCCESS, migration `0003_m3_ops` applied, no
+  soak/test state or secrets. Re-verified 2026-12-18 after catalog/live smoke:
+  live catalog is the intended fixture set (3 hardware ESP8266/MOCK/RPI_PICO,
+  3 firmware ESP826/MOCK01/RPICO1), 2 registry devices (Device test MOCK,
+  Banco prova C bare-metal), 1 simulator virtual device, and temporary CRUD
+  rows were deleted; bundle `index-CAEaRSed.js`, `/health` 200.
 
 ## 3. M3 production/v1 real-device blockers — NO-GO until closed
 
@@ -71,32 +81,38 @@ in M3 test-lab closure and production/v1 blockers.
   matrix with two distinct test identities and record PASS evidence; record
   TLS/mTLS decision and test if mTLS is claimed. Real devices/actuators/real
   telemetry remain NO-GO until this passes.
-- [ ] **M3-SEC-01 CSRF hardening (owner: Rep).** Implemented at app level in
-  local commit `a77b27a` (same-origin `Origin`/`Sec-Fetch-Site` + required
-  `X-Device-Manager-CSRF` header on unsafe methods; console updated; tests for
-  cross-site/missing/wrong header/bodyless mutations; 161 Python + 10 frontend
-  tests green, ruff clean). Pending push/Jenkins/deploy and live behind-Kong
-  verification (authenticated browser/CLI write + cross-origin rejection).
+- [x] **M3-SEC-01 CSRF hardening (owner: Rep).** Done and live verified
+  2026-12-18 behind Kong (deployed in `08963c8`/`20e24ee`, bundle
+  `index-CAEaRSed.js`): same-origin `Origin`/`Sec-Fetch-Site` plus required
+  `X-Device-Manager-CSRF` header on unsafe methods are always active; missing
+  header -> `403 csrf_validation_failed`, cross-origin -> `403
+  cross_origin_rejected`, same-origin write with header -> `200`. Tests cover
+  cross-site/missing/wrong header and bodyless mutations. Production origin
+  isolation is tracked separately in M3-SEC-02.
 - [ ] **M3-SEC-02 origin isolation (owners: Neeskens/Cruyff).** Dedicated
   origin/subdomain or gateway isolation for Device Manager before production, or
   explicitly accepted trusted-origin separation; test Basic credential scope.
-- [ ] **M3-SEC-04 chunked body cap (owner: Rep, optionally Kong).** Implemented
-  at app level in `a77b27a` (ASGI `RequestBodyLimitMiddleware` buffers at most
-  64 KiB for declared and chunked requests; oversized chunked returns 413;
-  small chunked replay tested). Pending push/deploy and live verification.
+- [x] **M3-SEC-04 chunked body cap (owner: Rep, optionally Kong).** Done and
+  live verified 2026-12-18: ASGI `RequestBodyLimitMiddleware` buffers at most
+  64 KiB for declared and chunked requests before replaying; live chunked
+  70 KB POST to `/api/v1/ops/dlq/requeue` returns `413 payload_too_large`
+  («Request body exceeds the maximum allowed size of 65536 bytes.»), while a
+  small chunked POST returns `200 {"requeued":0}`. Automated tests cover
+  oversized chunked 413 and small chunked replay.
 - [ ] **M3-SEC-05 rate-limit ordering/enrollment (owner: Rep, after Gate P).**
   Partially implemented in `a77b27a`: valid-token verification before charging
   the device bucket, enrollment per-UID/global limits, bounded O(1) bucket
-  eviction. **Residual M3-SEC-08:** invalid/missing-token uplinks bypass the
+  eviction. App-level ordering/enrollment limits are deployed and covered by
+  tests. **Residual M3-SEC-08:** invalid/missing-token uplinks bypass the
   limiter and still write rejected rows for known devices, allowing unbounded
   DB/log growth via broker write access; add a separate bad-token/per-source or
   global limiter before DB persistence with a flood test. Per-device broker ACL
   remains Gate P.
-- [ ] **M3-SEC-06 operator audit (owner: Rep).** Implemented at app level in
-  `a77b27a`: actor logged for command create/retry, disable/enable, token
-  rotation and DLQ requeue (Basic and gateway-header modes tested). Pending
-  push/deploy/live log verification; single shared operator + per-user RBAC
-  remains a documented v1 limitation.
+- [x] **M3-SEC-06 operator audit (owner: Rep).** Done at app level and
+  deployed in the live image: actor logged for command create/retry,
+  disable/enable, token rotation and DLQ requeue (tests cover authenticated and
+  gateway-header modes). Single shared operator and per-user RBAC remain a
+  documented v1 limitation.
 - [ ] **M3-SEC-07 Grafana/PostgreSQL TLS (owner: Cruyff/Neeskens).** Keep
   read-only role verified (live `dm_grafana_ro` and 23/23 panels recorded); use
   PostgreSQL TLS (`require`/`verify-full`) if Grafana/PostgreSQL leave the
@@ -123,7 +139,7 @@ in M3 test-lab closure and production/v1 blockers.
 | M3-US-02 Grafana dashboards | Done | Provisioning reconciled; host refreshed; 23/23 live SQL queries pass; datasource health 200; no duplicates |
 | M3-US-03 logs/health/visibility | Done (evidence) | Health/readiness, runbook/tests and Loki/Alloy live logs for API and worker verified |
 | M3-US-04 broker security/token identity | Partial — Gate P open | App-layer auth/token/rotation done; per-device broker ACL/mTLS remains Gate P; real/prod NO-GO |
-| M3-US-05 guardrails/rate limits | Partial | App limits/rate/body cap verified; streaming body cap and enrollment/bucket ordering fixed locally in `a77b27a` (pending deploy); **M3-SEC-08 invalid-token flood bypass residual** tracked for production |
+| M3-US-05 guardrails/rate limits | Partial | App limits/rate/body cap deployed and live verified (chunked 413, small chunked 200); enrollment/bucket ordering tested and deployed; **M3-SEC-08 invalid-token flood bypass residual** tracked for production |
 | M3-US-06 DLQ/retry | Done | Automated + live DLQ/requeue and explicit retry verified |
 | M3-US-07 performance/soak | Done (test-lab) | Live 50-device soak 450 messages/0 errors; local benchmark; deployed LAN latency/dashboard timing gaps documented |
 | M3-US-08 metrics/alerts | Deferred by decision | Could requirement; ADR-0004 records no Prometheus/alerts for v1 |
@@ -144,3 +160,19 @@ in M3 test-lab closure and production/v1 blockers.
 
 No application code, infrastructure, secrets or production scope were changed
 by Krol.
+
+## 6. Verification and reconciliation (Rep, 2026-12-18)
+
+- [x] Plan location verified on `origin/main`: only
+  `.docs/analysis/implementation-plan.md` exists (v1.6); no root
+  `implementation-plan.md`; README, AGENTS and analysis references updated.
+- [x] Milestones reconciled: there is no separate M0; M1 10/10 and M2 10/10 are
+  checked; M3 has 6/9 checked and exactly 3 open stories with reasons (Gate P,
+  M3-SEC-08, final sign-off).
+- [x] Deployed hardening verified live: CSRF missing header 403 and cross-origin
+  403, chunked 70 KB POST 413, small chunked POST 200, no HTTP Basic challenge,
+  `/health` 200; M3-SEC-01/04/06 marked done above, while Gate P, M3-SEC-02,
+  M3-SEC-05 residual M3-SEC-08, M3-SEC-07 TLS, QA/co-acceptance and final release
+  sign-off remain genuinely open.
+- [x] Live catalog/device cleanup re-checked: 3 hardware, 3 firmware, 2 registry
+  devices, no temporary CRUD rows; bundle `index-CAEaRSed.js`.

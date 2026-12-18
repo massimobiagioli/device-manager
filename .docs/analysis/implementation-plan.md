@@ -4,7 +4,7 @@
 |------|-------|
 | Project | `device-manager` |
 | Document | Implementation plan |
-| Version | 1.5 |
+| Version | 1.6 |
 | Date | 2026-12-18 |
 | Author | Krol (Software Analyst) |
 | Source | [Functional and technical analysis](functional-technical-analysis.md) |
@@ -34,6 +34,14 @@
 > remains complete; M3-US-04, M3-US-05 and M3-US-09 stay open with explicit
 > status notes for Gate P, M3-SEC-08 and final sign-offs. Production/real
 > devices remain NO-GO.
+>
+> Change note (v1.6): verified the documentation layout and milestone
+> reconciliation after owner review: the plan exists only at
+> `.docs/analysis/implementation-plan.md` (no root copy), README/AGENTS and
+> cross-references point there, there is no separate Milestone 0, M1 and M2 are
+> fully checked, and M3 stays open only for Gate P (M3-US-04), M3-SEC-08
+> (M3-US-05) and final sign-off (M3-US-09). Closure checklist and M3 security
+> review updated with deployed/live evidence for M3-SEC-01/04/06.
 
 ## How to use this plan
 

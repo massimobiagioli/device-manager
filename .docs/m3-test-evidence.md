@@ -1246,3 +1246,24 @@ validation.
   senza cascata sui fixture ESP826/ESP8266 verificati, catalogo finale 3
   hardware e 3 firmware intatto. Nessun backend/DB/infra/Gate P oltre al
   deploy applicativo; M1/M2 restano test-lab.
+
+
+## Plan location, milestone reconciliation and hardening live check (2026-12-18)
+
+- Implementation plan is only at `.docs/analysis/implementation-plan.md` (v1.6);
+  the stale root copy `implementation-plan.md` was removed in `2184f01`,
+  README/AGENTS/cross-references point to `.docs/analysis/`. There is no
+  separate Milestone 0: M1 and M2 are 10/10 checked; M3 is 6/9 checked with only
+  M3-US-04 (Gate P), M3-US-05 (M3-SEC-08 residual) and M3-US-09 (final sign-off)
+  open. Closure checklist updated to v1.1 and M3 security review status aligned.
+- Live behind Kong (`https://magicbox.local/device-manager`, bundle
+  `index-CAEaRSed.js`): chunked 70 KB POST
+  `/api/v1/ops/dlq/requeue` -> `413 payload_too_large`; small chunked POST ->
+  `200 {"requeued":0}`; POST without `X-Device-Manager-CSRF` -> `403
+  csrf_validation_failed`; `/health` 200. These verify M3-SEC-01/04/06 app-level
+  hardening on the deployed image; Gate P, origin isolation, SEC-08, TLS and
+  QA/owner sign-off remain open production items.
+- Live catalog/device state re-checked: 3 hardware (`ESP8266`, `MOCK`,
+  `RPI_PICO`), 3 firmware (`ESP826`, `MOCK01`, `RPICO1`), 2 registry devices
+  (`Device test MOCK`, `Banco prova C bare-metal`), 1 simulator virtual device;
+  temporary CRUD smoke rows cleaned up.
