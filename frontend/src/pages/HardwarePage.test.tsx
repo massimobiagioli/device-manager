@@ -108,7 +108,7 @@ describe('HardwarePage aligned form and toggle switch', () => {
 
     const form = await screen.findByRole('form', { name: 'Nuovo hardware' });
     expect(form.querySelector('.catalog-form-grid-hardware')).not.toBeNull();
-    expect(screen.getByText('Stato')).toBeInTheDocument();
+    expect(within(form).getByText('Stato')).toBeInTheDocument();
     const toggle = screen.getByRole('switch', { name: 'Attivo' });
     expect(toggle).toBeChecked();
     await user.click(toggle);
@@ -210,5 +210,67 @@ describe('HardwarePage shared table sorting and pagination', () => {
       'aria-sort',
       'descending',
     );
+  });
+});
+
+describe('HardwarePage filters', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('filters by search and status, shows the empty state and resets from the toolbar', async () => {
+    const items = [
+      { id: 'hw-1', code: 'ESP8266', description: 'Legacy Wi-Fi', active: true },
+      { id: 'hw-2', code: 'ESP32_C3', description: 'RISC-V Wi-Fi', active: true },
+      { id: 'hw-3', code: 'RPI_PICO', description: 'RP2040 board', active: false },
+    ];
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ items, total: 3 })));
+    const user = userEvent.setup();
+    render(<HardwarePage />);
+
+    expect(await screen.findByRole('cell', { name: 'ESP8266' })).toBeInTheDocument();
+    const filters = screen.getByRole('form', { name: 'Filtri hardware' });
+    expect(within(filters).getByText('3 hardware')).toBeInTheDocument();
+
+    await user.type(within(filters).getByLabelText('Cerca'), 'rpi');
+    expect(screen.getByRole('cell', { name: 'RPI_PICO' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'ESP8266' })).not.toBeInTheDocument();
+    expect(within(filters).getByText(/1 di 3 hardware/)).toHaveTextContent(
+      '1 di 3 hardware · 1 filtro attivo',
+    );
+    expect(within(filters).getByRole('button', { name: 'Azzera filtri' })).toBeInTheDocument();
+
+    await user.clear(within(filters).getByLabelText('Cerca'));
+    await user.selectOptions(within(filters).getByLabelText('Stato'), 'active');
+    expect(screen.getByRole('cell', { name: 'ESP8266' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'ESP32_C3' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'RPI_PICO' })).not.toBeInTheDocument();
+    expect(within(filters).getByText(/2 di 3 hardware/)).toHaveTextContent(
+      '2 di 3 hardware · 1 filtro attivo',
+    );
+
+    await user.selectOptions(within(filters).getByLabelText('Stato'), 'inactive');
+    expect(screen.getByRole('cell', { name: 'RPI_PICO' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'ESP8266' })).not.toBeInTheDocument();
+
+    await user.selectOptions(within(filters).getByLabelText('Stato'), 'active');
+    await user.type(within(filters).getByLabelText('Cerca'), 'inesistente');
+    expect(screen.getByRole('heading', { name: 'Nessun hardware trovato' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Nessun hardware corrisponde ai filtri selezionati.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(within(filters).getByText(/0 di 3 hardware/)).toHaveTextContent(
+      '0 di 3 hardware · 2 filtri attivi',
+    );
+
+    await user.click(within(filters).getByRole('button', { name: 'Azzera filtri' }));
+    expect(screen.getByRole('cell', { name: 'ESP8266' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'ESP32_C3' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'RPI_PICO' })).toBeInTheDocument();
+    expect(within(filters).getByText('3 hardware')).toBeInTheDocument();
+    expect(within(filters).getByLabelText('Cerca')).toHaveValue('');
+    expect(within(filters).getByLabelText('Stato')).toHaveValue('');
   });
 });

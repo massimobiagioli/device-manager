@@ -26,6 +26,8 @@ export function HardwarePage() {
   const [code, setCode] = useState('');
   const [description, setDescription] = useState('');
   const [active, setActive] = useState(true);
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: string; direction: TableSortDirection }>({
@@ -92,13 +94,33 @@ export function HardwarePage() {
     }
   }
 
-  const sortedItems = sortTableRows(items, sort.key, sort.direction, hardwareSortValue);
+  const normalizedQuery = query.trim().toLowerCase();
+  const activeFilterCount = [normalizedQuery, statusFilter].filter(Boolean).length;
+  const filteredItems = items.filter((item) => {
+    if (statusFilter === 'active' && !item.active) {
+      return false;
+    }
+    if (statusFilter === 'inactive' && item.active) {
+      return false;
+    }
+    if (!normalizedQuery) {
+      return true;
+    }
+    return `${item.code} ${item.description}`.toLowerCase().includes(normalizedQuery);
+  });
+  const sortedItems = sortTableRows(filteredItems, sort.key, sort.direction, hardwareSortValue);
   const pageCount = Math.max(1, Math.ceil(sortedItems.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const pageItems = sortedItems.slice(
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE,
   );
+
+  function clearFilters() {
+    setQuery('');
+    setStatusFilter('');
+    setPage(1);
+  }
 
   function handleSort(key: string) {
     setSort((previous) => {
@@ -210,6 +232,61 @@ export function HardwarePage() {
         </div>
       )}
 
+      <form
+        className="filters"
+        aria-label="Filtri hardware"
+        onSubmit={(event) => event.preventDefault()}
+      >
+        <div className="filters-toolbar">
+          <span className="filter-count" role="status" aria-live="polite">
+            {loading
+              ? 'Caricamento hardware...'
+              : activeFilterCount > 0
+                ? `${filteredItems.length} di ${items.length} hardware`
+                : `${items.length} hardware`}
+            {activeFilterCount > 0
+              ? ` · ${activeFilterCount} ${activeFilterCount === 1 ? 'filtro attivo' : 'filtri attivi'}`
+              : ''}
+          </span>
+          {activeFilterCount > 0 && (
+            <button type="button" className="link-button" onClick={clearFilters}>
+              Azzera filtri
+            </button>
+          )}
+        </div>
+        <div className="filters-grid">
+          <div className="field">
+            <label htmlFor="filter-hardware-status">Stato</label>
+            <select
+              id="filter-hardware-status"
+              value={statusFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">Tutti</option>
+              <option value="active">Attivo</option>
+              <option value="inactive">Disattivato</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="filter-hardware-query">Cerca</label>
+            <input
+              id="filter-hardware-query"
+              type="search"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Codice o descrizione"
+              autoComplete="off"
+            />
+          </div>
+        </div>
+      </form>
+
       {loading ? (
         <p className="loading" role="status">
           Caricamento hardware...
@@ -218,6 +295,16 @@ export function HardwarePage() {
         <div className="empty-state">
           <h2>Nessun hardware</h2>
           <p>Carica il primo hardware con il modulo qui sopra.</p>
+        </div>
+      ) : filteredItems.length === 0 ? (
+        <div className="empty-state">
+          <h2>Nessun hardware trovato</h2>
+          <p>Nessun hardware corrisponde ai filtri selezionati.</p>
+          <div className="button-row empty-actions">
+            <button type="button" className="secondary" onClick={clearFilters}>
+              Azzera filtri
+            </button>
+          </div>
         </div>
       ) : (
         <DataTable
@@ -229,7 +316,7 @@ export function HardwarePage() {
           onSort={handleSort}
           page={currentPage}
           pageSize={PAGE_SIZE}
-          total={items.length}
+          total={filteredItems.length}
           onPageChange={setPage}
           ariaLabel="Catalogo hardware"
           caption="Catalogo hardware, colonne ordinabili. Usa le intestazioni per ordinare."

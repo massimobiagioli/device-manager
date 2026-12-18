@@ -312,12 +312,13 @@ FastAPI (built into the image; Node is build-only and not present at runtime):
   pagination, online/offline/disabled badges, read-only compatibility label,
   loading/empty/error states.
 - `/hardware` — hardware catalog table with an aligned add form (Codice,
-  Descrizione, Stato switch) and active toggle; uses the same shared sortable
-  `DataTable` widget as devices (all columns sortable, block paginator always
-  visible with page size 10).
+  Descrizione, Stato switch), filters (Stato, Cerca per codice/descrizione) and
+  active toggle; uses the same shared sortable `DataTable` widget as devices
+  (all columns sortable, block paginator always visible with page size 10).
 - `/firmware` — firmware catalog table (linked to hardware) with an aligned
-  add form (Hardware, Versione, Descrizione, Stato switch) and active toggle;
-  same shared sortable `DataTable` and block paginator as devices.
+  add form (Hardware, Versione, Descrizione, Stato switch), filters (Stato,
+  Hardware, Cerca per versione/descrizione/hardware) and active toggle; same
+  shared sortable `DataTable` and block paginator as devices.
 - `/devices/:id` — state, RobotFile view/download panel, active descriptor
   (channels, fields, commands), disable/enable, command form with typed
   validation and simplified confirmation, command history and recent messages

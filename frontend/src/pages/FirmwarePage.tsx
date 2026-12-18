@@ -30,6 +30,9 @@ export function FirmwarePage() {
   const [version, setVersion] = useState('');
   const [description, setDescription] = useState('');
   const [active, setActive] = useState(true);
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [hardwareFilter, setHardwareFilter] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: string; direction: TableSortDirection }>({
@@ -102,13 +105,39 @@ export function FirmwarePage() {
     }
   }
 
-  const sortedItems = sortTableRows(items, sort.key, sort.direction, firmwareSortValue);
+  const normalizedQuery = query.trim().toLowerCase();
+  const activeFilterCount = [normalizedQuery, statusFilter, hardwareFilter].filter(Boolean).length;
+  const filteredItems = items.filter((item) => {
+    if (hardwareFilter && item.hardware_id !== hardwareFilter) {
+      return false;
+    }
+    if (statusFilter === 'active' && !item.active) {
+      return false;
+    }
+    if (statusFilter === 'inactive' && item.active) {
+      return false;
+    }
+    if (!normalizedQuery) {
+      return true;
+    }
+    return `${item.hardware_code} ${item.version} ${item.description}`
+      .toLowerCase()
+      .includes(normalizedQuery);
+  });
+  const sortedItems = sortTableRows(filteredItems, sort.key, sort.direction, firmwareSortValue);
   const pageCount = Math.max(1, Math.ceil(sortedItems.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const pageItems = sortedItems.slice(
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE,
   );
+
+  function clearFilters() {
+    setQuery('');
+    setStatusFilter('');
+    setHardwareFilter('');
+    setPage(1);
+  }
 
   function handleSort(key: string) {
     setSort((previous) => {
@@ -242,6 +271,79 @@ export function FirmwarePage() {
         </div>
       )}
 
+      <form
+        className="filters"
+        aria-label="Filtri firmware"
+        onSubmit={(event) => event.preventDefault()}
+      >
+        <div className="filters-toolbar">
+          <span className="filter-count" role="status" aria-live="polite">
+            {loading
+              ? 'Caricamento firmware...'
+              : activeFilterCount > 0
+                ? `${filteredItems.length} di ${items.length} firmware`
+                : `${items.length} firmware`}
+            {activeFilterCount > 0
+              ? ` · ${activeFilterCount} ${activeFilterCount === 1 ? 'filtro attivo' : 'filtri attivi'}`
+              : ''}
+          </span>
+          {activeFilterCount > 0 && (
+            <button type="button" className="link-button" onClick={clearFilters}>
+              Azzera filtri
+            </button>
+          )}
+        </div>
+        <div className="filters-grid">
+          <div className="field">
+            <label htmlFor="filter-firmware-status">Stato</label>
+            <select
+              id="filter-firmware-status"
+              value={statusFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">Tutti</option>
+              <option value="active">Attivo</option>
+              <option value="inactive">Disattivato</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="filter-firmware-hardware">Hardware</label>
+            <select
+              id="filter-firmware-hardware"
+              value={hardwareFilter}
+              onChange={(event) => {
+                setHardwareFilter(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">Tutti</option>
+              {hardware.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.code}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="filter-firmware-query">Cerca</label>
+            <input
+              id="filter-firmware-query"
+              type="search"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Versione, descrizione o hardware"
+              autoComplete="off"
+            />
+          </div>
+        </div>
+      </form>
+
       {loading ? (
         <p className="loading" role="status">
           Caricamento firmware...
@@ -250,6 +352,16 @@ export function FirmwarePage() {
         <div className="empty-state">
           <h2>Nessun firmware</h2>
           <p>Carica il primo firmware con il modulo qui sopra.</p>
+        </div>
+      ) : filteredItems.length === 0 ? (
+        <div className="empty-state">
+          <h2>Nessun firmware trovato</h2>
+          <p>Nessun firmware corrisponde ai filtri selezionati.</p>
+          <div className="button-row empty-actions">
+            <button type="button" className="secondary" onClick={clearFilters}>
+              Azzera filtri
+            </button>
+          </div>
         </div>
       ) : (
         <DataTable
@@ -261,7 +373,7 @@ export function FirmwarePage() {
           onSort={handleSort}
           page={currentPage}
           pageSize={PAGE_SIZE}
-          total={items.length}
+          total={filteredItems.length}
           onPageChange={setPage}
           ariaLabel="Catalogo firmware"
           caption="Catalogo firmware, colonne ordinabili. Usa le intestazioni per ordinare."

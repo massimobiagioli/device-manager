@@ -39,7 +39,7 @@ with no control box, so labels, inputs and the checkbox did not align visually.
   the shared `role="switch"` named `Attivo`, the visible `Disattivato` state
   text after clicking, posting `active: false`, and the form resetting to
   `Attivo` after creation.
-- Frontend suite: **36 tests in 8 files**; lint/typecheck/build including
+- Frontend suite: **38 tests in 8 files**; lint/typecheck/build including
   `VITE_BASE_PATH=/device-manager/` green. Python unchanged (**175** tests,
   ruff clean).
 
@@ -54,5 +54,5 @@ with no control box, so labels, inputs and the checkbox did not align visually.
   responsive breakpoints at `820px`/`560px` (compiled `width<=820px` /
   `width<=560px`).
 - Live APIs remain healthy: 3 hardware rows, 6 firmware rows; `/health` `ok`.
-- Automated tests: **36 frontend tests in 8 files** including aligned-form and
+- Automated tests: **38 frontend tests in 8 files** including aligned-form and
   switch tests on both Hardware and Firmware; Python unchanged **175**.

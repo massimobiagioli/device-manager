@@ -3,7 +3,7 @@
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
 - **175 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **36 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
+- **38 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -441,3 +441,21 @@ compatibility.
   `index-z3aeRmeF.css`): console `200`; JS contains switch/form-grid classes;
   CSS contains aligned grid proportions, switch styles and `width<=820px` /
   `width<=560px` breakpoints; live APIs 3 hardware / 6 firmware; `/health` ok.
+
+## Hardware and firmware catalog filters (2026-12-18)
+
+- Owner feedback: Hardware and Firmware views had no filters.
+- Added `.filters` panels matching Devices on both catalog pages:
+  - Hardware: Stato (`Tutti`/`Attivo`/`Disattivato`) and Cerca (code or
+    description).
+  - Firmware: Stato, Hardware select (loaded catalog rows by id, labelled by
+    code) and Cerca (hardware code, version or description).
+- Toolbar live count (`N hardware/firmware` or `X di N ... · filtri attivi`),
+  `Azzera filtri` in toolbar and filtered empty state (`Nessun hardware
+  trovato` / `Nessun firmware trovato`); filters reset to page 1 and feed the
+  shared sorting/block paginator; filtering is client-side over the loaded
+  list so no API change was required.
+- Added `HardwarePage filters` and `FirmwarePage filters` tests covering
+  search, status, hardware select, counts, empty state and reset. Frontend
+  suite **38 tests in 8 files**; Python unchanged (**175** tests);
+  lint/typecheck/build green.

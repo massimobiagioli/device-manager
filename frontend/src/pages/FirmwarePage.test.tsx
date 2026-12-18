@@ -60,7 +60,9 @@ describe('FirmwarePage', () => {
     render(<FirmwarePage />);
 
     expect(await screen.findByRole('cell', { name: '1.0.0' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Hardware')).toHaveValue(hardware.id);
+    expect(
+      within(screen.getByRole('form', { name: 'Nuovo firmware' })).getByLabelText('Hardware'),
+    ).toHaveValue(hardware.id);
     expect(screen.getByText(/la compatibilità è calcolata dal sistema/i)).toBeInTheDocument();
     expect(screen.queryByLabelText('Compatibile')).not.toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Paginazione firmware' });
@@ -136,7 +138,7 @@ describe('FirmwarePage aligned form and toggle switch', () => {
 
     const form = await screen.findByRole('form', { name: 'Nuovo firmware' });
     expect(form.querySelector('.catalog-form-grid-firmware')).not.toBeNull();
-    expect(screen.getByText('Stato')).toBeInTheDocument();
+    expect(within(form).getByText('Stato')).toBeInTheDocument();
     const toggle = screen.getByRole('switch', { name: 'Attivo' });
     expect(toggle).toBeChecked();
     await user.click(toggle);
@@ -253,5 +255,115 @@ describe('FirmwarePage shared table sorting and pagination', () => {
       'page',
     );
     expect(within(nav).getByRole('button', { name: 'Pagina successiva' })).toBeDisabled();
+  });
+});
+
+describe('FirmwarePage filters', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('filters by hardware, status and search, then clears all filters', async () => {
+    const hardware = [
+      { id: 'h-1', code: 'ESP8266', description: 'ESP8266 board', active: true },
+      { id: 'h-2', code: 'RPI_PICO', description: 'Pico board', active: true },
+      { id: 'h-3', code: 'ESP32_C3', description: 'ESP32-C3 board', active: true },
+    ];
+    const items = [
+      {
+        id: 'f-1',
+        hardware_id: 'h-1',
+        hardware_code: 'ESP8266',
+        version: '1.0.0',
+        description: 'Arduino legacy',
+        active: true,
+      },
+      {
+        id: 'f-2',
+        hardware_id: 'h-1',
+        hardware_code: 'ESP8266',
+        version: '1.1.0',
+        description: 'Arduino current',
+        active: false,
+      },
+      {
+        id: 'f-3',
+        hardware_id: 'h-2',
+        hardware_code: 'RPI_PICO',
+        version: '1.0.0',
+        description: 'Pico SDK first',
+        active: true,
+      },
+      {
+        id: 'f-4',
+        hardware_id: 'h-3',
+        hardware_code: 'ESP32_C3',
+        version: '1.0.0',
+        description: 'ESP-IDF first',
+        active: true,
+      },
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/hardware')) {
+          return Promise.resolve(jsonResponse({ items: hardware, total: hardware.length }));
+        }
+        if (url.endsWith('/api/v1/firmware')) {
+          return Promise.resolve(jsonResponse({ items, total: items.length }));
+        }
+        return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+      }),
+    );
+    const user = userEvent.setup();
+    render(<FirmwarePage />);
+
+    expect(await screen.findByRole('cell', { name: 'Arduino legacy' })).toBeInTheDocument();
+    const filters = screen.getByRole('form', { name: 'Filtri firmware' });
+    expect(within(filters).getByText('4 firmware')).toBeInTheDocument();
+
+    await user.selectOptions(within(filters).getByLabelText('Hardware'), 'h-1');
+    expect(screen.getByRole('cell', { name: 'Arduino legacy' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Arduino current' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'Pico SDK first' })).not.toBeInTheDocument();
+    expect(within(filters).getByText(/2 di 4 firmware/)).toHaveTextContent(
+      '2 di 4 firmware · 1 filtro attivo',
+    );
+
+    await user.selectOptions(within(filters).getByLabelText('Stato'), 'active');
+    expect(screen.getByRole('cell', { name: 'Arduino legacy' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'Arduino current' })).not.toBeInTheDocument();
+    expect(within(filters).getByText(/1 di 4 firmware/)).toHaveTextContent(
+      '1 di 4 firmware · 2 filtri attivi',
+    );
+
+    await user.type(within(filters).getByLabelText('Cerca'), 'sdk');
+    expect(screen.getByRole('heading', { name: 'Nessun firmware trovato' })).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(within(filters).getByText(/0 di 4 firmware/)).toHaveTextContent(
+      '0 di 4 firmware · 3 filtri attivi',
+    );
+
+    await user.click(within(filters).getByRole('button', { name: 'Azzera filtri' }));
+    expect(await screen.findByRole('cell', { name: 'Pico SDK first' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'ESP-IDF first' })).toBeInTheDocument();
+    expect(within(filters).getByText('4 firmware')).toBeInTheDocument();
+    expect(within(filters).getByLabelText('Hardware')).toHaveValue('');
+    expect(within(filters).getByLabelText('Stato')).toHaveValue('');
+    expect(within(filters).getByLabelText('Cerca')).toHaveValue('');
+
+    await user.type(within(filters).getByLabelText('Cerca'), '1.1');
+    expect(await screen.findByRole('cell', { name: 'Arduino current' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'Arduino legacy' })).not.toBeInTheDocument();
+    expect(within(filters).getByText(/1 di 4 firmware/)).toHaveTextContent(
+      '1 di 4 firmware · 1 filtro attivo',
+    );
+
+    await user.clear(within(filters).getByLabelText('Cerca'));
+    await user.selectOptions(within(filters).getByLabelText('Stato'), 'inactive');
+    expect(screen.getByRole('cell', { name: 'Arduino current' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'Arduino legacy' })).not.toBeInTheDocument();
   });
 });
