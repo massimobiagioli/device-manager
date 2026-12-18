@@ -400,3 +400,31 @@ On Simulator load (`SimulatorPage.loadData`):
   test UI aggiornato verifica corpo reale (nessun path zigzag), 4 bande colorate,
   cambio a 330 Ω e 1 kΩ, aria-label e riepilogo bande nell’ispettore. Suite
   **101 frontend in 10 file** verde; ESLint/typecheck/build/base-path puliti.
+
+
+## Collegamento fili diretto senza modalità (2026-12-18)
+
+- Rimossi i pulsanti di modalità `Seleziona` / `Collega fili`: il canvas è
+  sempre in modalità progetto e i pin sono sempre bersagli di collegamento.
+- **Trascina da un pin all'altro**: pointerdown su un pin (o entro il raggio
+  magnetico di un pin di un componente/board) avvia un filo; il filo di anteprima
+  tratteggiato segue il puntatore, si aggancia al pin più vicino entro 28 px
+  mondo con anello di snap ed etichetta, e il rilascio sul pin crea il filo.
+  Rilascio sul vuoto annulla; Esc annulla; uscita dal canvas annulla.
+- **Avvicinamento magnetico**: passando vicino a un pin compare un anello di
+  focus blu e il cursore crosshair; i pin di breadboard hanno area di hit
+  dedicata (6,5 px mondo) per non rubarsi i fori adiacenti, board 10 px,
+  componenti 16 px. Su componenti e board il pointerdown entro 16 px dal proprio
+  pin avvia il filo invece di spostare il componente (il corpo centrale continua
+  a trascinare il componente; per la breadboard resta il drag dal corpo/foro).
+- **Clic su due pin** resta supportato: primo clic arma il pin (anello ambra),
+  muovendo il puntatore il filo si aggancia al pin vicino, secondo clic completa;
+  stesso pin annulla. Il filo creato viene selezionato e apre l'ispettore.
+- I pin ora sono sempre disegnati come fori/pad fisici (niente overlay da
+  modalità); il trascinamento di un componente o breadboard, le pieghe dei fili
+  e il ricollocamento degli estremi restano invariati.
+- Test: rimossi i clic sulle vecchie modalità dai test esistenti; aggiunti test
+  UI per assenza dei pulsanti modalità, hover magnetico, clic-clic, drag
+  pin→pin con anteprima/snap/creazione, avvio del filo premendo vicino a un pin.
+  Suite **103 frontend in 10 file** verde; ESLint/typecheck/build/base-path/ruff
+  puliti.

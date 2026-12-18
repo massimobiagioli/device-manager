@@ -1174,3 +1174,14 @@ validation.
   bundle contains `data-resistor-band`, body colour `#d8b56f` and inspector
   readout `Bande colore (4 bande`; previous `index-DGtdgBMo.js` no longer
   referenced; `/health` 200. No backend/DB/infra changes.
+
+
+## Collegamento fili diretto senza modalità (2026-12-18)
+
+- Rimossa la coppia di pulsanti `Seleziona` / `Collega fili`; i pin sono sempre
+  collegabili con drag pin→pin magnetico (anteprima tratteggiata, snap ring ed
+  etichetta entro 28 px mondo), hover ring vicino ai pin, clic su due pin ancora
+  supportato. Su componenti/board il drag vicino a un proprio pin avvia il filo;
+  il corpo trascina il componente (breadboard invariata).
+- Test: suite **214 Python / 103 frontend in 10 file** verde; ESLint/typecheck/
+  build/base-path/ruff puliti. Nessun backend/DB/infra/Gate P toccato.

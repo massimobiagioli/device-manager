@@ -546,7 +546,6 @@ describe('SimulatorPage workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Ruota' }));
     expect(firstLed.getAttribute('transform')).toContain('rotate(90');
 
-    await user.click(screen.getByRole('button', { name: 'Collega fili' }));
     const wireCountBefore = container.querySelectorAll('.sim-wire').length;
     const portA = container.querySelector(
       '[data-port-component="led-1"][data-port-id="a"]',
@@ -1110,6 +1109,125 @@ describe('Widget properties inspector', () => {
 });
 
 
+describe('Direct pin wiring without mode switch', () => {
+  it('has no Seleziona/Collega fili modes and wires by dragging pin to pin with magnetic snap', async () => {
+    makeFetch();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    expect(screen.queryByRole('button', { name: 'Collega fili' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Seleziona' })).toBeNull();
+    const svg = container.querySelector('.sim-svg') as SVGSVGElement;
+    mockSvgRect(svg);
+    const storedProject = () =>
+      JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as {
+        wires?: Array<{
+          id: string;
+          from: { componentId: string; portId: string };
+          to: { componentId: string; portId: string };
+        }>;
+      };
+    const wireCountBefore = storedProject().wires?.length || 0;
+    const source = portCentre(container, 'button-1', 'p1');
+    const target = portCentre(container, 'led-1', 'a');
+    const sourcePort = container.querySelector(
+      '[data-port-component="button-1"][data-port-id="p1"]',
+    ) as Element;
+    const targetPort = container.querySelector(
+      '[data-port-component="led-1"][data-port-id="a"]',
+    ) as Element;
+
+    // Hovering near a pin highlights it as a live wiring target.
+    fireEvent.pointerMove(svg, { clientX: source.x + 2, clientY: source.y + 2 });
+    expect(sourcePort).toHaveClass('is-hovered');
+    expect(sourcePort.querySelector('.sim-port-focus-ring')).not.toBeNull();
+
+    // Click-to-click remains available: one click arms the first pin, the next completes it.
+    const clickSource = container.querySelector(
+      '[data-port-component="button-1"][data-port-id="p2"]',
+    ) as Element;
+    const clickTarget = container.querySelector(
+      '[data-port-component="led-1"][data-port-id="k"]',
+    ) as Element;
+    fireEvent.click(clickSource);
+    expect(clickSource).toHaveClass('is-pending');
+    fireEvent.click(clickTarget);
+    await waitFor(() => {
+      const wires = storedProject().wires || [];
+      expect(wires).toHaveLength(wireCountBefore + 1);
+      expect(wires[wires.length - 1]).toMatchObject({
+        from: { componentId: 'button-1', portId: 'p2' },
+        to: { componentId: 'led-1', portId: 'k' },
+      });
+    });
+
+    // Drag from the first pin to the second: preview follows and snaps on the target.
+    fireEvent.pointerDown(sourcePort, {
+      button: 0,
+      clientX: source.x,
+      clientY: source.y,
+    });
+    fireEvent.pointerMove(svg, {
+      clientX: target.x + 4,
+      clientY: target.y - 3,
+    });
+    expect(container.querySelector('.sim-wire-snap-ring')).not.toBeNull();
+    expect(targetPort).toHaveClass('is-snap');
+    expect(
+      container.querySelector('.sim-canvas-surface .sim-svg path[stroke-dasharray="8 6"]'),
+    ).not.toBeNull();
+    fireEvent.pointerUp(svg, { clientX: target.x, clientY: target.y });
+    await waitFor(() => {
+      const wires = storedProject().wires || [];
+      expect(wires).toHaveLength(wireCountBefore + 2);
+      expect(wires[wires.length - 1]).toMatchObject({
+        from: { componentId: 'button-1', portId: 'p1' },
+        to: { componentId: 'led-1', portId: 'a' },
+      });
+    });
+    expect(screen.getByRole('complementary', { name: 'Proprietà filo' })).toBeInTheDocument();
+    expect(container.querySelector('.sim-wire-snap-ring')).toBeNull();
+  });
+
+  it('starts a wire when pressing near a component pin and dragging to another pin', async () => {
+    makeFetch();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const svg = container.querySelector('.sim-svg') as SVGSVGElement;
+    mockSvgRect(svg);
+    const storedProject = () =>
+      JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as {
+        wires?: Array<{
+          from: { componentId: string; portId: string };
+          to: { componentId: string; portId: string };
+        }>;
+      };
+    const before = storedProject().wires?.length || 0;
+    const nearPin = portCentre(container, 'resistor-1', 'p1');
+    const destination = portCentre(container, 'board-1', 'GND1');
+    const resistor = container.querySelector('[data-component-id="resistor-1"]') as Element;
+    fireEvent.pointerDown(resistor, {
+      button: 0,
+      clientX: nearPin.x + 7,
+      clientY: nearPin.y + 4,
+    });
+    fireEvent.pointerMove(svg, { clientX: destination.x, clientY: destination.y });
+    expect(container.querySelector('.sim-wire-snap-ring')).not.toBeNull();
+    fireEvent.pointerUp(svg, { clientX: destination.x, clientY: destination.y });
+    await waitFor(() => {
+      const wires = storedProject().wires || [];
+      expect(wires).toHaveLength(before + 1);
+      expect(wires[wires.length - 1]).toMatchObject({
+        from: { componentId: 'resistor-1', portId: 'p1' },
+        to: { componentId: 'board-1', portId: 'GND1' },
+      });
+    });
+  });
+});
+
 describe('Elastic wire stretching', () => {
   it('stretches, colours, moves by keyboard, bends from the inspector and straightens a wire', async () => {
     makeFetch();
@@ -1145,7 +1263,6 @@ describe('Elastic wire stretching', () => {
     };
 
     // Create a new wire by clicking two ports.
-    await user.click(screen.getByRole('button', { name: 'Collega fili' }));
     const wireCountBefore = storedProject().wires?.length || 0;
     fireEvent.click(
       container.querySelector('[data-port-component="led-1"][data-port-id="a"]') as Element,
@@ -1159,7 +1276,6 @@ describe('Elastic wire stretching', () => {
     const wireInspector = screen.getByRole('complementary', { name: 'Proprietà filo' });
     expect(wireInspector).toBeInTheDocument();
     expect(within(wireInspector).getByLabelText('Proprietà generali filo')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Seleziona' }));
     const wireId = lastWire().id;
 
     // Stretch the wire body: a bend is created at the pointer and follows the drag.
@@ -1399,7 +1515,7 @@ function portCentre(container: HTMLElement, componentId: string, portId: string)
   const port = container.querySelector(
     `[data-port-component="${componentId}"][data-port-id="${portId}"]`,
   ) as Element;
-  const circle = port.querySelector('circle[r="9"]') as Element;
+  const circle = port.querySelector('.sim-port-hit') as Element;
   return {
     x: Number(circle.getAttribute('cx')),
     y: Number(circle.getAttribute('cy')),
@@ -1478,7 +1594,6 @@ describe('Breadboard complete pins and R x C dimensions', () => {
     const user = userEvent.setup();
     const { container } = renderSimulator();
     await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
-    await user.click(screen.getByRole('button', { name: 'Collega fili' }));
     fireEvent.click(
       container.querySelector(
         '[data-port-component="breadboard-1"][data-port-id="A10"]',
@@ -1581,8 +1696,8 @@ describe('ESP8266 full pinout and flexible wire endpoints', () => {
       ?.getAttribute('d');
     const component = container.querySelector('[data-component-id="resistor-1"]') as Element;
     const port = portCentre(container, 'resistor-1', 'p1');
-    fireEvent.pointerDown(component, { button: 0, clientX: port.x, clientY: port.y });
-    fireEvent.pointerMove(svg, { clientX: port.x + 40, clientY: port.y + 30 });
+    fireEvent.pointerDown(component, { button: 0, clientX: port.x + 55, clientY: port.y + 10 });
+    fireEvent.pointerMove(svg, { clientX: port.x + 95, clientY: port.y + 40 });
     await waitFor(() => {
       const afterPath = container
         .querySelector('[data-wire-id="wire-1"] path.sim-wire-hit')

@@ -84,21 +84,36 @@ export function CircuitCanvas({
 }: CircuitCanvasProps) {
   const locked = sessionState !== 'idle';
   const svgRef = useRef<SVGSVGElement>(null);
-  const [mode, setMode] = useState<'select' | 'wire'>('select');
+  const ignoreNextPortClickRef = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
   const [pendingPort, setPendingPort] = useState<WireEndpoint | null>(null);
+  const [hoverPort, setHoverPort] = useState<WireEndpoint | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [pointerWorld, setPointerWorld] = useState<{ x: number; y: number } | null>(null);
-  const [snapTarget, setSnapTarget] = useState<{ x: number; y: number; label: string } | null>(null);
+  const [snapTarget, setSnapTarget] = useState<{
+    x: number;
+    y: number;
+    label: string;
+    endpoint?: WireEndpoint;
+  } | null>(null);
   const dragRef = useRef<{
-    type: 'component' | 'pan' | 'wire-pending' | 'wire-bend' | 'wire-endpoint' | 'wire-add';
+    type:
+      | 'component'
+      | 'pan'
+      | 'wire-new'
+      | 'wire-pending'
+      | 'wire-bend'
+      | 'wire-endpoint'
+      | 'wire-add';
     id?: string;
     bendId?: string;
     endpointSide?: 'from' | 'to';
     originalEndpoint?: WireEndpoint;
+    fromEndpoint?: WireEndpoint;
     snappedEndpoint?: WireEndpoint | null;
+    moved?: boolean;
     offsetX: number;
     offsetY: number;
     startX: number;
@@ -125,13 +140,10 @@ export function CircuitCanvas({
   }, [circuit.components, circuit.wires, selectedId, selectedWireId]);
 
   useEffect(() => {
-    setPendingPort(null);
-  }, [mode]);
-
-  useEffect(() => {
     if (locked) {
-      setMode('select');
       setPendingPort(null);
+      setHoverPort(null);
+      setSnapTarget(null);
       dragRef.current = null;
     }
   }, [locked]);
@@ -150,6 +162,8 @@ export function CircuitCanvas({
       }
       if (event.key === 'Escape') {
         setPendingPort(null);
+        setHoverPort(null);
+        setSnapTarget(null);
         setSelectedId(null);
         setSelectedWireId(null);
         dragRef.current = null;
@@ -237,7 +251,7 @@ export function CircuitCanvas({
     _segment: number,
     midpoint: { x: number; y: number },
   ) {
-    if (locked || mode !== 'select' || event.button !== 0 || !wireCanAddBend(wire)) {
+    if (locked || event.button !== 0 || !wireCanAddBend(wire)) {
       return;
     }
     event.stopPropagation();
@@ -274,7 +288,7 @@ export function CircuitCanvas({
     wire: CircuitWire,
     side: 'from' | 'to',
   ) {
-    if (mode !== 'select' || event.button !== 0) {
+    if (event.button !== 0) {
       return;
     }
     event.stopPropagation();
@@ -316,7 +330,7 @@ export function CircuitCanvas({
     event: PointerEvent<SVGPathElement>,
     wire: CircuitWire,
   ) {
-    if (mode !== 'select' || event.button !== 0) {
+    if (event.button !== 0) {
       return;
     }
     event.stopPropagation();
@@ -345,7 +359,7 @@ export function CircuitCanvas({
     bendX: number,
     bendY: number,
   ) {
-    if (locked || mode !== 'select' || event.button !== 0) {
+    if (locked || event.button !== 0) {
       return;
     }
     event.stopPropagation();
@@ -411,7 +425,6 @@ export function CircuitCanvas({
     onChange({ ...circuit, components: [...circuit.components, component] });
     setSelectedId(component.id);
     setSelectedWireId(null);
-    setMode('select');
   }
 
   function clientToWorld(clientX: number, clientY: number): { x: number; y: number } {
@@ -442,7 +455,6 @@ export function CircuitCanvas({
     onChange({ ...circuit, components: [...circuit.components, component] });
     setSelectedId(component.id);
     setSelectedWireId(null);
-    setMode('select');
   }
 
   function handleBackgroundPointerDown(event: PointerEvent<SVGSVGElement>) {
@@ -463,23 +475,61 @@ export function CircuitCanvas({
     };
   }
 
+  function startWireGesture(
+    event: PointerEvent<SVGElement>,
+    endpoint: WireEndpoint,
+  ) {
+    if (locked || event.button !== 0) {
+      return;
+    }
+    event.stopPropagation();
+    ignoreNextPortClickRef.current = false;
+    dragRef.current = {
+      type: 'wire-new',
+      fromEndpoint: endpoint,
+      snappedEndpoint: null,
+      moved: false,
+      offsetX: 0,
+      offsetY: 0,
+      startX: event.clientX,
+      startY: event.clientY,
+      panX: pan.x,
+      panY: pan.y,
+    };
+  }
+
+  function handlePortPointerDown(
+    event: PointerEvent<SVGGElement>,
+    component: CircuitComponent,
+    portId: string,
+  ) {
+    event.stopPropagation();
+    startWireGesture(event, { componentId: component.id, portId });
+  }
+
   function handleComponentPointerDown(
     event: PointerEvent<SVGGElement>,
     component: CircuitComponent,
   ) {
-    if (mode === 'wire') {
-      return;
-    }
     if (event.button !== 0) {
       return;
     }
     event.stopPropagation();
-    setSelectedId(component.id);
-    setSelectedWireId(null);
     if (locked) {
+      setSelectedId(component.id);
+      setSelectedWireId(null);
       return;
     }
     const world = clientToWorld(event.clientX, event.clientY);
+    if (component.kind !== 'breadboard') {
+      const near = findPortNear(circuit.components, world.x, world.y, 16);
+      if (near && near.componentId === component.id) {
+        startWireGesture(event, { componentId: near.componentId, portId: near.portId });
+        return;
+      }
+    }
+    setSelectedId(component.id);
+    setSelectedWireId(null);
     const memberIds =
       component.kind === 'breadboard'
         ? breadboardMoveGroupIds(circuit.components, circuit.wires, component.id)
@@ -521,6 +571,59 @@ export function CircuitCanvas({
     setPointerWorld(world);
     const drag = dragRef.current;
     if (!drag) {
+      if (locked) {
+        setHoverPort(null);
+        setSnapTarget(null);
+        return;
+      }
+      const near = findPortNear(circuit.components, world.x, world.y, pendingPort ? 28 : 22);
+      if (pendingPort && near && !sameEndpoint(near, pendingPort)) {
+        const endpoint = { componentId: near.componentId, portId: near.portId };
+        setHoverPort(endpoint);
+        setSnapTarget({
+          x: near.x,
+          y: near.y,
+          label: near.title || near.label,
+          endpoint,
+        });
+        setPointerWorld({ x: near.x, y: near.y });
+      } else if (!pendingPort && near) {
+        setHoverPort({ componentId: near.componentId, portId: near.portId });
+        setSnapTarget(null);
+      } else {
+        setHoverPort(null);
+        setSnapTarget(null);
+      }
+      return;
+    }
+    if (drag.type === 'wire-new' && drag.fromEndpoint) {
+      const moved =
+        Boolean(drag.moved) ||
+        Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 4;
+      if (!moved) {
+        return;
+      }
+      drag.moved = true;
+      setPendingPort(drag.fromEndpoint);
+      setSelectedId(null);
+      setSelectedWireId(null);
+      const near = findPortNear(circuit.components, world.x, world.y, 28);
+      if (near && !sameEndpoint(near, drag.fromEndpoint)) {
+        const endpoint = { componentId: near.componentId, portId: near.portId };
+        drag.snappedEndpoint = endpoint;
+        setHoverPort(endpoint);
+        setSnapTarget({
+          x: near.x,
+          y: near.y,
+          label: near.title || near.label,
+          endpoint,
+        });
+        setPointerWorld({ x: near.x, y: near.y });
+      } else {
+        drag.snappedEndpoint = null;
+        setHoverPort(null);
+        setSnapTarget(null);
+      }
       return;
     }
     if (drag.type === 'pan') {
@@ -591,10 +694,12 @@ export function CircuitCanvas({
       if (near) {
         const target = { componentId: near.componentId, portId: near.portId };
         drag.snappedEndpoint = target;
+        setHoverPort(target);
         setSnapTarget({
           x: near.x,
           y: near.y,
           label: near.title || near.label,
+          endpoint: target,
         });
         if (
           JSON.stringify(wire[drag.endpointSide]) !== JSON.stringify(target)
@@ -603,11 +708,14 @@ export function CircuitCanvas({
         }
       } else {
         drag.snappedEndpoint = null;
+        setHoverPort(null);
         setSnapTarget(null);
       }
       return;
     }
     if (drag.type === 'component' && drag.id) {
+      setHoverPort(null);
+      setSnapTarget(null);
       const initial = drag.initialPositions?.[drag.id];
       if (!initial || !drag.initialPositions) {
         return;
@@ -649,8 +757,58 @@ export function CircuitCanvas({
     }
   }
 
-  function handlePointerUp() {
+  function sameEndpoint(
+    a: WireEndpoint,
+    b: WireEndpoint,
+  ): boolean {
+    return a.componentId === b.componentId && a.portId === b.portId;
+  }
+
+  function connectWire(from: WireEndpoint, to: WireEndpoint) {
+    const wire: CircuitWire = {
+      id: nextWireId(),
+      from,
+      to,
+      color: nextWireColor(circuit.wires.length),
+    };
+    onChange({ ...circuit, wires: [...circuit.wires, wire] });
+    setPendingPort(null);
+    setHoverPort(null);
+    setSnapTarget(null);
+    setPointerWorld(null);
+    setSelectedWireId(wire.id);
+    setSelectedId(null);
+  }
+
+  function handlePointerUp(event?: PointerEvent<SVGSVGElement>) {
     const drag = dragRef.current;
+    if (drag?.type === 'wire-new' && drag.fromEndpoint) {
+      if (drag.moved) {
+        ignoreNextPortClickRef.current = true;
+        window.setTimeout(() => {
+          ignoreNextPortClickRef.current = false;
+        }, 0);
+        let target = drag.snappedEndpoint;
+        if (!target && event) {
+          const world = clientToWorld(event.clientX, event.clientY);
+          const near = findPortNear(circuit.components, world.x, world.y, 28);
+          if (near && !sameEndpoint(near, drag.fromEndpoint)) {
+            target = { componentId: near.componentId, portId: near.portId };
+          }
+        }
+        if (target && !sameEndpoint(drag.fromEndpoint, target)) {
+          connectWire(drag.fromEndpoint, target);
+        } else {
+          setPendingPort(null);
+          setHoverPort(null);
+          setSnapTarget(null);
+          setPointerWorld(null);
+        }
+      }
+      dragRef.current = null;
+      setSnapTarget(null);
+      return;
+    }
     if (drag?.type === 'wire-endpoint' && drag.id && drag.endpointSide) {
       const wire = circuit.wires.find((item) => item.id === drag.id);
       if (wire) {
@@ -661,6 +819,7 @@ export function CircuitCanvas({
           updateWire(replaceWireEndpoint(wire, drag.endpointSide, drag.originalEndpoint));
         }
       }
+      setHoverPort(null);
       setSnapTarget(null);
     }
     if (drag?.type === 'wire-add') {
@@ -670,32 +829,25 @@ export function CircuitCanvas({
   }
 
   function handlePortClick(component: CircuitComponent, portId: string) {
-    if (locked || mode !== 'wire') {
+    if (locked) {
+      return;
+    }
+    if (ignoreNextPortClickRef.current) {
+      ignoreNextPortClickRef.current = false;
       return;
     }
     const endpoint: WireEndpoint = { componentId: component.id, portId };
+    setSelectedId(null);
+    setSelectedWireId(null);
     if (!pendingPort) {
       setPendingPort(endpoint);
       return;
     }
-    if (
-      pendingPort.componentId === endpoint.componentId &&
-      pendingPort.portId === endpoint.portId
-    ) {
+    if (sameEndpoint(pendingPort, endpoint)) {
       setPendingPort(null);
       return;
     }
-    const wire: CircuitWire = {
-      id: nextWireId(),
-      from: pendingPort,
-      to: endpoint,
-      color: nextWireColor(circuit.wires.length),
-    };
-    onChange({ ...circuit, wires: [...circuit.wires, wire] });
-    setPendingPort(null);
-    setSelectedWireId(wire.id);
-    setSelectedId(null);
-    setMode('select');
+    connectWire(pendingPort, endpoint);
   }
 
   function adjustZoom(delta: number, clientX?: number, clientY?: number) {
@@ -724,7 +876,7 @@ export function CircuitCanvas({
   }
 
   function toggleButton(component: CircuitComponent, event: MouseEvent) {
-    if (mode !== 'select' || sessionState !== 'running' || !canInteract) {
+    if (sessionState !== 'running' || !canInteract) {
       return;
     }
     event.stopPropagation();
@@ -768,7 +920,8 @@ export function CircuitCanvas({
         className={`sim-component sim-component-${component.kind}${selected ? ' is-selected' : ''}${component.pressed ? ' is-pressed' : ''}`}
         onPointerDown={(event) => handleComponentPointerDown(event, component)}
         onClick={(event) => {
-          if (mode !== 'select') {
+          if (ignoreNextPortClickRef.current) {
+            ignoreNextPortClickRef.current = false;
             return;
           }
           if (component.kind === 'pushbutton' && sessionState === 'running' && canInteract) {
@@ -1268,25 +1421,6 @@ export function CircuitCanvas({
           <div className="button-row">
             <button
               type="button"
-              className={mode === 'select' ? 'primary' : 'secondary'}
-              aria-pressed={mode === 'select'}
-              onClick={() => setMode('select')}
-            >
-              Seleziona
-            </button>
-            <button
-              type="button"
-              className={mode === 'wire' ? 'primary' : 'secondary'}
-              aria-pressed={mode === 'wire'}
-              onClick={() => setMode('wire')}
-              disabled={locked}
-            >
-              Collega fili
-            </button>
-          </div>
-          <div className="button-row">
-            <button
-              type="button"
               className="secondary"
               onClick={rotateSelected}
               disabled={locked || !selectedComponent}
@@ -1339,7 +1473,7 @@ export function CircuitCanvas({
         </div>
 
         <div
-          className={`sim-canvas-surface${mode === 'wire' ? ' is-wiring' : ''}${sessionState === 'running' ? ' is-running' : ''}${sessionState === 'paused' ? ' is-paused' : ''}`}
+          className={`sim-canvas-surface${sessionState === 'running' ? ' is-running' : ''}${sessionState === 'paused' ? ' is-paused' : ''}`}
           onDragOver={(event) => {
             event.preventDefault();
             event.dataTransfer.dropEffect = 'copy';
@@ -1383,8 +1517,10 @@ export function CircuitCanvas({
             onPointerUp={handlePointerUp}
             onPointerLeave={() => {
               setPointerWorld(null);
+              setHoverPort(null);
               setSnapTarget(null);
               dragRef.current = null;
+              setPendingPort(null);
             }}
             onWheel={(event) => {
               event.preventDefault();
@@ -1436,16 +1572,15 @@ export function CircuitCanvas({
                       onPointerDown={(event) => handleWirePointerDown(event, wire)}
                       onDoubleClick={(event) => {
                         event.stopPropagation();
-                        if (mode === 'select' && wireCanAddBend(wire)) {
+                        if (wireCanAddBend(wire)) {
                           handleAddWireBend();
                         }
                       }}
                       onClick={(event) => {
                         event.stopPropagation();
-                        if (mode === 'select') {
-                          setSelectedWireId(wire.id);
-                          setSelectedId(null);
-                        }
+                        setSelectedWireId(wire.id);
+                        setSelectedId(null);
+                        setPendingPort(null);
                       }}
                     />
                     {selected && (
@@ -1487,7 +1622,7 @@ export function CircuitCanvas({
                       strokeWidth={1.2}
                       pointerEvents="none"
                     />
-                    {selected && mode === 'select' && (
+                    {selected && (
                       <>
                         <g
                           className="sim-wire-handle sim-wire-endpoint-handle"
@@ -1522,7 +1657,6 @@ export function CircuitCanvas({
                       </>
                     )}
                     {selected &&
-                      mode === 'select' &&
                       wireCanAddBend(wire) &&
                       segmentMidpoints.map(({ segment, point }) => (
                         <g
@@ -1554,7 +1688,6 @@ export function CircuitCanvas({
                         </g>
                       ))}
                     {selected &&
-                      mode === 'select' &&
                       bends.map((bend, index) => (
                         <g
                           key={bend.id}
@@ -1609,9 +1742,16 @@ export function CircuitCanvas({
               {circuit.components.map(renderComponent)}
               {circuit.components.flatMap((component) =>
                 componentPorts(component).map((port) => {
+                  const endpoint = { componentId: port.componentId, portId: port.portId };
                   const isPending =
                     pendingPort?.componentId === port.componentId &&
                     pendingPort?.portId === port.portId;
+                  const isHovered =
+                    hoverPort?.componentId === port.componentId &&
+                    hoverPort?.portId === port.portId;
+                  const isSnap =
+                    snapTarget?.endpoint?.componentId === port.componentId &&
+                    snapTarget?.endpoint?.portId === port.portId;
                   const isBreadboard = component.kind === 'breadboard';
                   const isBoard = component.kind === 'board';
                   const isRail =
@@ -1620,30 +1760,33 @@ export function CircuitCanvas({
                       port.portId.startsWith('T-') ||
                       port.portId.startsWith('B+') ||
                       port.portId.startsWith('B-'));
+                  const hitRadius = isBreadboard ? 6.5 : isBoard ? 10 : 16;
+                  const focusRadius = isBreadboard ? 7 : isBoard ? 12 : 14;
                   return (
                     <g
                       key={`${port.componentId}:${port.portId}`}
-                      className={`sim-port${mode === 'wire' ? ' is-wire-target' : ''}${isPending ? ' is-pending' : ''}`}
-                      onPointerDown={(event) => event.stopPropagation()}
+                      className={`sim-port${isPending ? ' is-pending' : ''}${isHovered ? ' is-hovered' : ''}${isSnap ? ' is-snap' : ''}`}
+                      onPointerDown={(event) =>
+                        handlePortPointerDown(event, component, port.portId)
+                      }
                       onClick={(event) => {
                         event.stopPropagation();
                         handlePortClick(component, port.portId);
                       }}
                       data-port-component={port.componentId}
                       data-port-id={port.portId}
+                      data-port-endpoint={`${endpoint.componentId}:${endpoint.portId}`}
                     >
-                      {mode === 'wire' && (
+                      {(isPending || isHovered || isSnap) && (
                         <circle
                           cx={port.x}
                           cy={port.y}
-                          r={10}
-                          fill={isPending ? '#f59e0b' : '#dbeafe'}
-                          stroke={isPending ? '#b45309' : '#0b5cad'}
-                          strokeWidth={2}
-                          opacity={0.9}
+                          r={focusRadius}
+                          className="sim-port-focus-ring"
+                          pointerEvents="none"
                         />
                       )}
-                      {mode !== 'wire' && isBreadboard && (
+                      {isBreadboard && (
                         <>
                           <circle
                             cx={port.x}
@@ -1669,7 +1812,7 @@ export function CircuitCanvas({
                           />
                         </>
                       )}
-                      {mode !== 'wire' && isBoard && (
+                      {isBoard && (
                         <>
                           <circle
                             cx={port.x}
@@ -1687,7 +1830,7 @@ export function CircuitCanvas({
                           />
                         </>
                       )}
-                      {mode !== 'wire' && !isBreadboard && !isBoard && (
+                      {!isBreadboard && !isBoard && (
                         <circle
                           cx={port.x}
                           cy={port.y}
@@ -1696,7 +1839,13 @@ export function CircuitCanvas({
                           opacity={0.8}
                         />
                       )}
-                      <circle cx={port.x} cy={port.y} r={9} fill="transparent" />
+                      <circle
+                        cx={port.x}
+                        cy={port.y}
+                        r={hitRadius}
+                        fill="transparent"
+                        className="sim-port-hit"
+                      />
                       <title>{`${port.title || port.label} · ${component.label || component.kind}`}</title>
                     </g>
                   );
@@ -1738,11 +1887,9 @@ export function CircuitCanvas({
             ? sessionState === 'running'
               ? 'Simulazione in esecuzione: circuito e firmware sono bloccati. Clicca un pulsante per commutare il LED e pubblicare l’evento sul broker, oppure metti in pausa/ripristina.'
               : 'Simulazione in pausa: circuito, firmware e interazioni sono sospesi. Premi RUN per riprendere o STOP per tornare al progetto.'
-            : mode === 'wire'
-              ? pendingPort
-                ? 'Seleziona il secondo foro/pin per completare il filo. Esc annulla.'
-                : 'Seleziona il primo foro/pin da collegare.'
-              : 'Modalità progetto: trascina e seleziona i componenti per modificarli. I pulsanti del circuito rispondono solo durante RUN. Per piegare un filo trascinalo: compare una maniglia da spostare. Rotella per zoom.'}
+            : pendingPort
+              ? 'Filo in corso: clicca o rilascia su un secondo pin per completarlo. Esc annulla.'
+              : 'Per collegare un filo avvicina il puntatore a un pin e trascinalo su un altro pin (oppure clicca due pin). Trascina i componenti per spostarli, i fili per piegarli. Rotella per zoom.'}
         </p>
       </div>
       <WidgetInspector

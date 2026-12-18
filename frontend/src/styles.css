@@ -2474,11 +2474,6 @@ button.secondary-danger:hover:not(:disabled) {
   height: clamp(360px, 50vw, 620px);
 }
 
-.sim-canvas-surface.is-wiring {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 2px rgba(11, 92, 173, 0.18);
-}
-
 .sim-svg {
   width: 100%;
   height: 100%;
@@ -2486,10 +2481,6 @@ button.secondary-danger:hover:not(:disabled) {
   touch-action: none;
   user-select: none;
   cursor: grab;
-}
-
-.sim-canvas-surface.is-wiring .sim-svg {
-  cursor: crosshair;
 }
 
 .sim-canvas-surface:active .sim-svg {
@@ -2546,22 +2537,38 @@ button.secondary-danger:hover:not(:disabled) {
 }
 
 .sim-port {
-  cursor: default;
-}
-
-.sim-canvas-surface.is-wiring .sim-port {
   cursor: crosshair;
 }
 
-.sim-wire-hit {
-  cursor: pointer;
+.sim-canvas-surface.is-running .sim-port,
+.sim-canvas-surface.is-paused .sim-port {
+  cursor: default;
 }
 
-.sim-canvas-surface:not(.is-wiring) .sim-wire-hit {
+.sim-port-focus-ring {
+  fill: rgba(11, 92, 173, 0.12);
+  stroke: #0b5cad;
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.sim-port.is-pending .sim-port-focus-ring {
+  fill: rgba(245, 158, 11, 0.24);
+  stroke: #b45309;
+  stroke-width: 2.4;
+}
+
+.sim-port.is-snap .sim-port-focus-ring {
+  fill: rgba(11, 92, 173, 0.24);
+  stroke: #0b5cad;
+  stroke-width: 2.6;
+}
+
+.sim-wire-hit {
   cursor: grab;
 }
 
-.sim-canvas-surface:not(.is-wiring) .sim-wire-hit:active {
+.sim-wire-hit:active {
   cursor: grabbing;
 }
 
