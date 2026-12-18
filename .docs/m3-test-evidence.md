@@ -2,8 +2,8 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **199 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **71 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
+- **201 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **72 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -492,7 +492,7 @@ compatibility.
   forward/ack/nack and reconnect loop, ingest enrollment/permanent errors,
   retry headers/DLQ mapping, command wrapper/retry mapping, eager task
   entrypoint, periodic wrappers and unique MQTT client id. Full suites:
-  **199 Python tests**, **46 frontend tests / 8 files**; ruff clean.
+  **201 Python tests**, **46 frontend tests / 8 files**; ruff clean.
 - Portainer/ACL activation (`worker`, `beat`, `gateway` services, `dm.celery`
   queue permission) belongs to Neeskens/Cruyff; `deploy/stack.yml` was not
   edited by Rep. Deployment/live verification recorded after infra activation.
@@ -548,7 +548,7 @@ defects. Findings fixed:
    Descriptor field types in the console are localized (`Stringa`, `Intero`,
    `Numero`, `Booleano`, `Elenco`).
 
-Verification: **199 Python tests** (3 new: immutable catalog PATCH, natural
+Verification: **201 Python tests** (3 new: immutable catalog PATCH, natural
 firmware order, observed legacy hardware filter, dispatcher incompatibility and
 incompatible command reason checks included in updated catalog/command tests;
 `test_catalog.py` existing assertions extended) and **46 frontend tests in 8
@@ -562,6 +562,34 @@ legacy incompatible device returns 409 `device_incompatible`; hardware filter
 `?hardware=esp32` returns 200 total 2 and unknown code 422 `invalid_query`;
 hardware code / firmware version PATCH return 422 `invalid_request`; live
 catalog remains 3 hardware / 6 firmware with natural `1.0.0`/`1.1.0` order.
+
+## Simulator MicroPython + static RobotFile compatibility (2026-12-18)
+
+Owner requirement: circuit compatible with hardware/firmware and RobotFile
+defined statically inside the MicroPython project. Binding spec applied across
+templates, compile, promotion, Flash and AI assistant.
+
+- All templates are MicroPython projects with one top-level static
+  `ROBOTFILE_YAML` YAML v1 literal; C++ template/compiler branch removed;
+  `cpp` requests blocked with clear Italian diagnostic.
+- Static RobotFile extracted via AST (`app/simulator/robotfile.py`), validated
+  with the existing YAML v1 parser; missing/dynamic/nested/duplicate/JSON/
+  invalid/hardware-firmware-mismatched descriptors blocked.
+- Circuit validated against selected active catalog hardware/firmware: exactly
+  one board matching hardware; wire ports and firmware `Pin(...)` constants
+  must exist in the board pinout; descriptor channels and commands must be
+  referenced by firmware.
+- Promotion enrolls the extracted static YAML (no backend-built descriptor);
+  Flash re-extracts and rejects descriptor changes with `robotfile_mismatch`.
+- Assistant prompt/schema/validation/output validator are MicroPython-only and
+  enforce the same rules; real local DeepSeek call returned valid MicroPython
+  static-RobotFile proposal (1559 bytes compiled).
+- UI: MicroPython labels, static RobotFile note in editor and Flash wizard,
+  compile sends circuit; legacy C++ stored projects/devices blocked with
+  Italian banner and **Rigenera dal template MicroPython** button.
+- Tests: **201 Python tests**, **72 frontend tests in 10 files**; ruff,
+  ESLint, typecheck, build and base-path build green.
+- Live verification: pending deployment of commit below; recorded after check.
 
 ## Circuit simulator RAD/IDE (2026-12-18)
 
@@ -630,7 +658,7 @@ simulator and firmware RAD/IDE:
   `src/pages/SimulatorPage.test.tsx` (4 workspace/virtual/Flash tests) plus
   App route/menu test; widget inspector editing and persisted properties across
   all palette widgets; elastic wire paths/bends/UI and persistence; total
-  **199 Python tests** and **71 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
+  **201 Python tests** and **72 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
 - Embedded assistant live evidence (commit `f4369ae`, bundle
   `index-CpLoxQdQ.js` / `index-CNd7xoWc.css`): assistant panel/upload/apply/
   error strings live; status endpoint returns deepseek/deepseek-chat with

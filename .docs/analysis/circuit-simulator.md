@@ -19,9 +19,10 @@ and owner/security sign-off.
 
 - New sidebar entry **Simulatore** under `Operatività` (`/simulator`).
 - Project bar: project name and firmware template selector. Selecting a
-  template (catalog hardware/firmware version) preloads its source code and
-  language (C++/Arduino for ESP8266 and ESP32_C3, MicroPython for RPI_PICO) and
-  synchronizes the board label on the canvas.
+  template (catalog hardware/firmware version) preloads its MicroPython source
+  code containing the static `ROBOTFILE_YAML` literal and synchronizes the
+  board label on the canvas. Legacy C++ projects are blocked with a clear
+  Italian banner and **Rigenera dal template MicroPython** action.
 - Circuit workspace:
   - Palette (drag & drop onto canvas, or click to add): Breadboard, hardware
     boards from active catalog templates (ESP8266, RPI_PICO, ESP32_C3), LED,
@@ -77,10 +78,12 @@ and owner/security sign-off.
   backend compiler. Compiler result shows artifact id, size and checksum and
   is clearly marked as virtual compiler (test-lab).
 - Virtual device panel:
-  - `Promuovi a virtual device` registers the circuit as a real registry
-    device (hardware/firmware template RobotFile with `telemetry` channel and
-    `set_relay` / `read_sensor` commands) with an internal credential hash and
-    an initial trusted heartbeat making it online.
+  - `Promuovi a virtual device` validates the full project compatibility
+    (active catalog hardware/firmware, matching board, valid pins, static
+    `ROBOTFILE_YAML` matching hardware/firmware and referenced by firmware) and
+    registers the circuit as a real registry device using the extracted static
+    RobotFile (`telemetry`, `set_relay`, `read_sensor`), with an internal
+    credential hash and an initial trusted heartbeat making it online.
   - Select an existing virtual device to restore name, hardware/firmware,
     code, circuit and binding.
   - Interact in-place: send heartbeat, send telemetry (temperature + relay
@@ -104,11 +107,16 @@ and owner/security sign-off.
 - Migration `0008_simulator_devices` adds `simulator_devices` linked 1:1 to
   `devices` (project code, circuit JSON, language, compiled/flashed checksums,
   flashed_at, timestamps).
-- `app/simulator/templates.py`: builds deterministic RobotFile YAML per active
-  catalog hardware/firmware and language templates.
-- `app/simulator/compiler.py`: virtual compiler (`device-manager-simc-1`):
-  C++ delimiter/string/comment scan + required `void setup()` / `void loop()`;
-  Python `ast.parse`; diagnostics with line/column; checksum/size/artifact id.
+- `app/simulator/templates.py`: deterministic MicroPython project templates per
+  active catalog hardware/firmware with embedded static `ROBOTFILE_YAML`.
+- `app/simulator/robotfile.py`: AST extractor enforcing exactly one top-level
+  literal `ROBOTFILE_YAML` (YAML v1, no JSON/dynamic/nested/duplicate).
+- `app/simulator/boards.py`: board pinout aliases and component ports.
+- `app/simulator/compatibility.py`: catalog/board/pin/firmware/descriptor
+  coherence validation shared by compile, promotion, Flash and assistant.
+- `app/simulator/compiler.py`: virtual MicroPython compiler
+  (`device-manager-simc-1`): Python `ast.parse`; C++ unsupported; diagnostics
+  with line/column; checksum/size/artifact id.
 - `app/simulator/service.py`: template lookup, compile, promote (existing
   `enroll` service with source-constructed envelope; internal token hash kept,
   plaintext never returned), trusted heartbeat/ingest, Flash update, listing
@@ -152,7 +160,7 @@ and owner/security sign-off.
   incoming command ack/result, Flash wizard full walk; App route/menu test.
   Backend `tests/test_simulator.py` verifies widget properties survive
   promotion and Flash.
-- Totals: **199 Python tests**, **71 frontend tests in 10 files**;
+- Totals: **201 Python tests**, **72 frontend tests in 10 files**;
   ruff/ESLint/typecheck/`npm run build` and `VITE_BASE_PATH=/device-manager/`
   build green.
 - Live verification fili elastici (commit `3d85fd7`, bundle

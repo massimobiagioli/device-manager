@@ -226,7 +226,7 @@ export function FlashWizard({
                 </div>
                 <div>
                   <dt>Linguaggio</dt>
-                  <dd>{project.language === 'python' ? 'MicroPython' : 'C++ / Arduino'}</dd>
+                  <dd>MicroPython</dd>
                 </div>
                 <div>
                   <dt>Circuito</dt>
@@ -246,6 +246,11 @@ export function FlashWizard({
                   Seleziona un template valido prima di eseguire il Flash.
                 </p>
               )}
+              <p className="muted">
+                RobotFile statico: deve essere definito in <code>ROBOTFILE_YAML</code> dentro
+                il progetto MicroPython e superare la verifica di compatibilità con hardware,
+                firmware, board e pin.
+              </p>
               <p className="warning-banner" role="note">
                 <strong>Flash virtuale (test lab).</strong> Il firmware viene compilato dal
                 compilatore virtuale e caricato sul virtual device simulato: nessun hardware
@@ -259,7 +264,7 @@ export function FlashWizard({
               <h3 id="flash-step2-title">Compila il firmware</h3>
               <p className="muted">
                 Precompilazione di {project.hardware} {project.firmwareVersion} (
-                {project.language === 'python' ? 'MicroPython' : 'C++ / Arduino'}).
+                MicroPython).
               </p>
               <div className="button-row">
                 <button

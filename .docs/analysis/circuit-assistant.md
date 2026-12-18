@@ -50,7 +50,11 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
 - `app/assistant/schemas.py`: typed PydanticAI output model (`AssistantProposal`)
   with explicit component/property/port schemas, current-project input model,
   response/status models.
-- `app/assistant/validation.py`: server-side authoritative validation:
+- `app/assistant/validation.py`: server-side authoritative validation (all
+  firmware proposals are MicroPython-only with a static top-level
+  `ROBOTFILE_YAML` YAML v1 constant extracted via AST; the full simulator
+  compatibility validator is shared and enforced in the PydanticAI output
+  validator and again in the endpoint):
   - active catalog hardware/firmware pair and template language match;
   - exactly one board widget matching the selected hardware;
   - unique component/wire/bend IDs and supported widget kinds;
@@ -96,10 +100,10 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
   503, injected-model proposal endpoint (alias serialization, no device
   persisted, invalid project 422), untrusted attachment context + 80 KB upload
   allowed/truncated + bad file rejected, output validator retry then success
-  and persistent-invalid 422. Total **199 Python tests**.
+  and persistent-invalid 422. Total **201 Python tests**.
 - Frontend tests: `SimulatorPage.test.tsx` assistant status/model/file upload/
   prompt submission/apply proposal/missing-key disabled/error handling;
-  `api.test.ts` multipart CSRF/no-JSON-content-type/status. Total **71 frontend
+  `api.test.ts` multipart CSRF/no-JSON-content-type/status. Total **72 frontend
   tests in 10 files**; lint, typecheck, build and `VITE_BASE_PATH=/device-manager/`
   build green.
 - Live verification (commit `f4369ae`, bundle `index-CpLoxQdQ.js` /
@@ -117,9 +121,10 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
   `DEEPSEEK_API_KEY` (Vault; written to the local git-ignored app env file
   `Shared/device-manager/.env.app.local`, permissions 600), a real
   `run_assistant_proposal` call against the live configured `deepseek-chat`
-  returned a valid structured proposal: ESP8266/1.0.0/cpp preserved,
-  board + 220 Ω resistor + red LED with D1→resistor→LED→GND wires, firmware
-  compiles (`success: true`, 83 bytes). No secret was printed or committed.
+  returned a valid structured proposal. After the MicroPython/static-RobotFile
+  update the run returned a MicroPython project with static `ROBOTFILE_YAML`,
+  board + 220 Ω resistor + red LED on D1→resistor→LED→GND, compile success
+  (1559 bytes) and valid compatibility. No secret was printed or committed.
 - Deployed container env still needs `DEEPSEEK_API_KEY` in the Portainer stack
   environment (infra-owned by Neeskens/Cruyff) to make the live endpoint ready;
   until then live status is `ready: false` and propose returns 503

@@ -27,10 +27,10 @@ operator prepare and confirm an action that cannot succeed.
 
 ## Tests and evidence
 
-- Python: **199 tests** (`tests/test_catalog.py`, `tests/test_commands.py`
+- Python: **201 tests** (`tests/test_catalog.py`, `tests/test_commands.py`
   extended for immutable patch, natural version order, observed legacy hardware
   filter, incompatible command refusal and dispatcher incompatibility).
-- Frontend: **71 tests in 10 files** (new tests for gated DevicePage command
+- Frontend: **72 tests in 10 files** (new tests for gated DevicePage command
   panel across incompatible/disabled/offline/available states, boolean switch,
   CommandPage action gating, localized server error closing confirmation,
   HardwarePage error state, catalog-backed/observed hardware filter options).

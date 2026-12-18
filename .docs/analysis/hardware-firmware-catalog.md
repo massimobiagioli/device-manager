@@ -151,7 +151,7 @@ fixtures.
 - Frontend: `HardwarePage.test.tsx`, `FirmwarePage.test.tsx`,
   `DevicesPage.test.tsx` compatibility filter/read-only label,
   `DevicePage.test.tsx` read-only incompatibility state.
-- Suites: **199 Python tests**, **71 frontend tests in 10 files**; ruff, eslint,
+- Suites: **201 Python tests**, **71 frontend tests in 10 files**; ruff, eslint,
   typecheck and builds green.
 
 ## Live verification (2026-12-18)

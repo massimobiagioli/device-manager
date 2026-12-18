@@ -4,7 +4,8 @@ import uuid
 
 from sqlalchemy import select
 
-from app.persistence.models import DeviceCredential, SimulatorDevice
+from app.persistence.models import DeviceCredential, RobotFileVersion, SimulatorDevice
+from app.simulator.robotfile import extract_static_robotfile
 
 
 def _template(client, hardware: str, version: str) -> dict:
@@ -17,28 +18,107 @@ def _template(client, hardware: str, version: str) -> dict:
     )
 
 
-def test_simulator_templates_and_virtual_compiler(client) -> None:
+def _circuit(hardware: str) -> dict:
+    return {
+        "components": [
+            {
+                "id": "board-1",
+                "kind": "board",
+                "x": 40,
+                "y": 60,
+                "rotation": 0,
+                "hardware": hardware,
+                "properties": {"boardColor": "blue"},
+            },
+            {
+                "id": "resistor-1",
+                "kind": "resistor",
+                "x": 320,
+                "y": 90,
+                "rotation": 0,
+                "properties": {"resistanceOhm": 220},
+            },
+            {
+                "id": "led-1",
+                "kind": "led",
+                "x": 520,
+                "y": 80,
+                "rotation": 0,
+                "properties": {"color": "red"},
+            },
+        ],
+        "wires": [
+            {
+                "id": "wire-1",
+                "from": {"componentId": "board-1", "portId": "3V3"},
+                "to": {"componentId": "resistor-1", "portId": "p1"},
+                "color": "#dc2626",
+                "bends": [{"id": "bend-1", "x": 60, "y": 80}],
+            },
+            {
+                "id": "wire-2",
+                "from": {"componentId": "resistor-1", "portId": "p2"},
+                "to": {"componentId": "led-1", "portId": "a"},
+                "color": "#f59e0b",
+            },
+            {
+                "id": "wire-3",
+                "from": {"componentId": "led-1", "portId": "k"},
+                "to": {"componentId": "board-1", "portId": "GND"},
+                "color": "#16a34a",
+            },
+        ],
+    }
+
+
+def test_simulator_templates_are_micropython_with_static_robotfile_and_compile(client) -> None:
     templates = client.get("/api/v1/simulator/templates")
     assert templates.status_code == 200
     payload = templates.json()
     assert payload["total"] == len(payload["items"]) >= 2
+    assert all(item["language"] == "python" for item in payload["items"])
     pico = next(
         item
         for item in payload["items"]
         if item["hardware"] == "rpi_pico" and item["firmware_version"] == "1.0.0"
     )
-    assert pico["language"] == "python"
     assert "machine" in pico["code"]
     esp = next(
         item
         for item in payload["items"]
         if item["hardware"] == "esp32" and item["firmware_version"] == "1.0.0"
     )
-    assert esp["language"] == "cpp"
-    assert "void setup()" in esp["code"]
-    assert "void loop()" in esp["code"]
+    assert esp["language"] == "python"
+    assert "void setup()" not in esp["code"]
+    assert 'ROBOTFILE_YAML = """' in esp["code"]
+    extracted = extract_static_robotfile(esp["code"])
+    assert extracted.robotfile.hardware == "esp32"
+    assert extracted.robotfile.firmware_version == "1.0.0"
+    assert extracted.robotfile.channels[0].name == "telemetry"
+    assert any(command.name == "set_relay" for command in extracted.robotfile.commands)
+    assert "Template MicroPython" in esp["description"]
 
     compiled = client.post(
+        "/api/v1/simulator/compile",
+        json={
+            "hardware": "esp32",
+            "firmware_version": "1.0.0",
+            "language": "python",
+            "code": esp["code"],
+            "circuit": _circuit("esp32"),
+        },
+    )
+    assert compiled.status_code == 200
+    body = compiled.json()
+    assert body["success"] is True
+    assert body["language"] == "python"
+    assert body["simulated"] is True
+    assert body["artifact_id"].startswith("simfw-esp32-1.0.0-")
+    assert len(body["checksum"]) == 64
+    assert body["size_bytes"] == len(esp["code"].encode())
+    assert body["diagnostics"] == []
+
+    cpp = client.post(
         "/api/v1/simulator/compile",
         json={
             "hardware": "esp32",
@@ -47,62 +127,29 @@ def test_simulator_templates_and_virtual_compiler(client) -> None:
             "code": esp["code"],
         },
     )
-    assert compiled.status_code == 200
-    body = compiled.json()
-    assert body["success"] is True
-    assert body["simulated"] is True
-    assert body["artifact_id"].startswith("simfw-esp32-1.0.0-")
-    assert len(body["checksum"]) == 64
-    assert body["size_bytes"] == len(esp["code"].encode())
-    assert body["diagnostics"] == []
+    assert cpp.status_code == 200
+    assert cpp.json()["success"] is False
+    assert any("MicroPython" in item["message"] for item in cpp.json()["diagnostics"])
 
     broken = client.post(
         "/api/v1/simulator/compile",
         json={
             "hardware": "esp32",
             "firmware_version": "1.0.0",
-            "language": "cpp",
-            "code": "void setup() {\n  int x = 1;\nvoid loop() {}",
+            "language": "python",
+            "code": esp["code"] + "\ndef broken(:\n    pass\n",
         },
     )
     assert broken.status_code == 200
     assert broken.json()["success"] is False
-    diagnostics = broken.json()["diagnostics"]
-    assert diagnostics
-    assert diagnostics[0]["line"] == 1
-    assert "non chiusa" in diagnostics[0]["message"]
-
-    missing_functions = client.post(
-        "/api/v1/simulator/compile",
-        json={
-            "hardware": "esp32",
-            "firmware_version": "1.0.0",
-            "language": "cpp",
-            "code": "int main() { return 0; }",
-        },
-    )
-    assert missing_functions.json()["success"] is False
-    assert any("setup()" in item["message"] for item in missing_functions.json()["diagnostics"])
-
-    python_error = client.post(
-        "/api/v1/simulator/compile",
-        json={
-            "hardware": "rpi_pico",
-            "firmware_version": "1.0.0",
-            "language": "python",
-            "code": "def main(:\n    pass\n",
-        },
-    )
-    assert python_error.status_code == 200
-    assert python_error.json()["success"] is False
-    assert python_error.json()["diagnostics"][0]["severity"] == "error"
+    assert broken.json()["diagnostics"][0]["severity"] == "error"
 
     missing_template = client.post(
         "/api/v1/simulator/compile",
         json={
             "hardware": "NOT_A_BOARD",
             "firmware_version": "1.0.0",
-            "language": "cpp",
+            "language": "python",
             "code": esp["code"],
         },
     )
@@ -111,53 +158,183 @@ def test_simulator_templates_and_virtual_compiler(client) -> None:
     assert "diagnostics" not in missing_template.json()
 
 
-def test_simulator_promote_ingest_commands_and_flash(
+def test_static_robotfile_compatibility_and_pin_errors_block_compile(client) -> None:
+    esp = _template(client, "esp32", "1.0.0")
+    code = esp["code"]
+
+    def compile_code(source: str, *, circuit: dict | None = None, hardware: str = "esp32"):
+        return client.post(
+            "/api/v1/simulator/compile",
+            json={
+                "hardware": hardware,
+                "firmware_version": "1.0.0",
+                "language": "python",
+                "code": source,
+                "circuit": circuit if circuit is not None else _circuit(hardware),
+            },
+        ).json()
+
+    missing = compile_code(code[code.index("from machine") :])
+    assert missing["success"] is False
+    assert any("RobotFile statico mancante" in d["message"] for d in missing["diagnostics"])
+
+    dynamic = compile_code(
+        code.replace(
+            'ROBOTFILE_YAML = """',
+            'ROBOTFILE_YAML = f"""',
+            1,
+        )
+    )
+    assert dynamic["success"] is False
+    assert any("stringa letterale statica" in d["message"] for d in dynamic["diagnostics"])
+
+    concatenated = compile_code(
+        code.replace(
+            'ROBOTFILE_YAML = """',
+            'ROBOTFILE_YAML = "prefix" + """',
+            1,
+        )
+    )
+    assert concatenated["success"] is False
+    assert any("stringa letterale statica" in d["message"] for d in concatenated["diagnostics"])
+
+    duplicate = compile_code(
+        code.replace(
+            "from machine import Pin",
+            "ROBOTFILE_YAML = \"robotfile: '1'\"\nfrom machine import Pin",
+            1,
+        )
+    )
+    assert duplicate["success"] is False
+    assert any("una sola volta" in d["message"] for d in duplicate["diagnostics"])
+
+    nested = compile_code(
+        "def build():\n"
+        "    ROBOTFILE_YAML = '''robotfile: '1' '''\n"
+        "    return ROBOTFILE_YAML\n" + code[code.index("from machine") :]
+    )
+    assert nested["success"] is False
+    assert any("livello di modulo" in d["message"] for d in nested["diagnostics"])
+
+    json_source = (
+        code[: code.index('ROBOTFILE_YAML = """')]
+        + (
+            "ROBOTFILE_YAML = '''"
+            '{"robotfile":"1","name":"sim-esp32","hardware":"esp32",'
+            '"firmware_version":"1.0.0","heartbeat_interval_s":30,"channels":[],"commands":[]}'
+            "'''\n\n"
+        )
+        + code[code.index("from machine import Pin") :]
+    )
+    non_yaml = compile_code(json_source)
+    assert non_yaml["success"] is False
+    assert any("non JSON" in d["message"] for d in non_yaml["diagnostics"])
+
+    invalid_yaml = compile_code(
+        code.replace("heartbeat_interval_s: 30", "heartbeat_interval_s: [", 1)
+    )
+    assert invalid_yaml["success"] is False
+    assert any("RobotFile statico non valido" in d["message"] for d in invalid_yaml["diagnostics"])
+
+    wrong_hardware = compile_code(code.replace("hardware: esp32", "hardware: rpi_pico", 1))
+    assert wrong_hardware["success"] is False
+    assert any(
+        "RobotFile statico incompatibile" in d["message"] and "rpi_pico" in d["message"]
+        for d in wrong_hardware["diagnostics"]
+    )
+
+    wrong_firmware = compile_code(
+        code.replace("firmware_version: 1.0.0", "firmware_version: 9.9.9", 1)
+    )
+    assert wrong_firmware["success"] is False
+    assert any("firmware_version" in d["message"] for d in wrong_firmware["diagnostics"])
+
+    wrong_board = _circuit("esp32")
+    wrong_board["components"][0]["hardware"] = "rpi_pico"
+    result = compile_code(code, circuit=wrong_board)
+    assert result["success"] is False
+    assert any("Board `board-1` incompatibile" in d["message"] for d in result["diagnostics"])
+
+    missing_board = _circuit("esp32")
+    missing_board["components"] = missing_board["components"][1:]
+    missing_board["wires"] = []
+    result = compile_code(code, circuit=missing_board)
+    assert result["success"] is False
+    assert any("esattamente una board" in d["message"] for d in result["diagnostics"])
+
+    bad_pin_circuit = _circuit("esp32")
+    bad_pin_circuit["wires"][0]["from"]["portId"] = "D99"
+    result = compile_code(code, circuit=bad_pin_circuit)
+    assert result["success"] is False
+    assert any(
+        "D99" in d["message"] and "inesistente" in d["message"] for d in result["diagnostics"]
+    )
+
+    bad_firmware_pin = compile_code(code.replace("Pin(2, Pin.OUT)", "Pin(99, Pin.OUT)", 1))
+    assert bad_firmware_pin["success"] is False
+    assert any(
+        "pin firmware `99` inesistente" in d["message"] for d in bad_firmware_pin["diagnostics"]
+    )
+
+    missing_channel_ref = compile_code(
+        code.replace('TELEMETRY_CHANNEL = "telemetry"', 'TELEMETRY_CHANNEL = "other"', 1)
+    )
+    assert missing_channel_ref["success"] is False
+    assert any("canale `telemetry`" in d["message"] for d in missing_channel_ref["diagnostics"])
+
+    missing_command_ref = compile_code(
+        code.replace('COMMAND_SET_RELAY = "set_relay"', 'COMMAND_SET_RELAY = "other"', 1)
+    )
+    assert missing_command_ref["success"] is False
+    assert any("comando `set_relay`" in d["message"] for d in missing_command_ref["diagnostics"])
+
+
+def test_simulator_promote_uses_static_robotfile_ingest_commands_and_flash(
     client, settings, session_factory, clock
 ) -> None:
     template = _template(client, "esp32", "1.0.0")
+    expected_descriptor = extract_static_robotfile(template["code"]).robotfile
     bad_promote = client.post(
         "/api/v1/simulator/devices",
         json={
             "name": "Bad board",
             "hardware": "esp32",
             "firmware_version": "1.0.0",
-            "language": "cpp",
-            "code": "void setup() {",
-            "circuit": {"components": []},
+            "language": "python",
+            "code": "def broken(:\n",
+            "circuit": _circuit("esp32"),
         },
     )
     assert bad_promote.status_code == 422
     assert bad_promote.json()["code"] == "compile_failed"
     assert bad_promote.json()["diagnostics"]
 
-    circuit = {
-        "components": [
-            {
-                "id": "led-1",
-                "kind": "led",
-                "x": 10,
-                "y": 20,
-                "rotation": 0,
-                "properties": {"color": "blue"},
-            }
-        ],
-        "wires": [
-            {
-                "id": "wire-1",
-                "from": {"componentId": "led-1", "portId": "a"},
-                "to": {"componentId": "led-1", "portId": "k"},
-                "color": "#dc2626",
-                "bends": [{"id": "bend-1", "x": 60, "y": 80}],
-            }
-        ],
-    }
+    wrong_board = _circuit("esp32")
+    wrong_board["components"][0]["hardware"] = "rpi_pico"
+    bad_board = client.post(
+        "/api/v1/simulator/devices",
+        json={
+            "name": "Wrong board",
+            "hardware": "esp32",
+            "firmware_version": "1.0.0",
+            "language": "python",
+            "code": template["code"],
+            "circuit": wrong_board,
+        },
+    )
+    assert bad_board.status_code == 422
+    assert bad_board.json()["code"] == "compile_failed"
+    assert any("incompatibile" in d["message"] for d in bad_board.json()["diagnostics"])
+    assert client.get("/api/v1/simulator/devices").json()["total"] == 0
+
+    circuit = _circuit("esp32")
     promoted = client.post(
         "/api/v1/simulator/devices",
         json={
             "name": "Banco prova virtuale",
             "hardware": "esp32",
             "firmware_version": "1.0.0",
-            "language": "cpp",
+            "language": "python",
             "code": template["code"],
             "circuit": circuit,
         },
@@ -167,6 +344,7 @@ def test_simulator_promote_ingest_commands_and_flash(
     assert sim["name"] == "Banco prova virtuale"
     assert sim["hardware"] == "esp32"
     assert sim["firmware_version"] == "1.0.0"
+    assert sim["language"] == "python"
     assert sim["status"] == "active"
     assert sim["online"] is True
     assert sim["compatible"] is True
@@ -196,6 +374,12 @@ def test_simulator_promote_ingest_commands_and_flash(
             )
             is not None
         )
+        descriptor = session.scalar(
+            select(RobotFileVersion).where(RobotFileVersion.device_id == uuid.UUID(device_id))
+        )
+        assert descriptor is not None
+        assert descriptor.content_hash == expected_descriptor.content_hash
+        assert descriptor.raw_yaml == extract_static_robotfile(template["code"]).source
 
     listed = client.get("/api/v1/simulator/devices").json()
     assert listed["total"] == 1
@@ -261,13 +445,22 @@ def test_simulator_promote_ingest_commands_and_flash(
     messages = client.get(f"/api/v1/devices/{device_id}/messages").json()
     assert messages["total"] >= 5
 
-    updated_code = template["code"] + "\n// flashed revision\n"
+    updated_code = template["code"] + "\n# flashed revision\n"
     updated_circuit = {
         "components": [
             {
+                "id": "board-1",
+                "kind": "board",
+                "x": 20,
+                "y": 20,
+                "rotation": 0,
+                "hardware": "esp32",
+                "properties": {"boardColor": "green"},
+            },
+            {
                 "id": "led-1",
                 "kind": "led",
-                "x": 10,
+                "x": 210,
                 "y": 20,
                 "rotation": 0,
                 "properties": {"color": "green"},
@@ -275,7 +468,7 @@ def test_simulator_promote_ingest_commands_and_flash(
             {
                 "id": "power-1",
                 "kind": "power",
-                "x": 100,
+                "x": 400,
                 "y": 20,
                 "rotation": 0,
                 "properties": {"voltage": 5},
@@ -284,19 +477,31 @@ def test_simulator_promote_ingest_commands_and_flash(
         "wires": [
             {
                 "id": "wire-1",
-                "from": {"componentId": "led-1", "portId": "a"},
-                "to": {"componentId": "power-1", "portId": "plus"},
+                "from": {"componentId": "board-1", "portId": "D1"},
+                "to": {"componentId": "led-1", "portId": "a"},
                 "color": "#16a34a",
                 "bends": [
                     {"id": "bend-1", "x": 60, "y": 80},
                     {"id": "bend-2", "x": 80, "y": 40},
                 ],
-            }
+            },
+            {
+                "id": "wire-2",
+                "from": {"componentId": "led-1", "portId": "k"},
+                "to": {"componentId": "power-1", "portId": "minus"},
+                "color": "#dc2626",
+            },
+            {
+                "id": "wire-3",
+                "from": {"componentId": "power-1", "portId": "plus"},
+                "to": {"componentId": "board-1", "portId": "3V3"},
+                "color": "#dc2626",
+            },
         ],
     }
     flash = client.post(
         f"/api/v1/simulator/devices/{sim['id']}/flash",
-        json={"language": "cpp", "code": updated_code, "circuit": updated_circuit},
+        json={"language": "python", "code": updated_code, "circuit": updated_circuit},
     )
     assert flash.status_code == 200, flash.text
     flash_body = flash.json()
@@ -305,16 +510,25 @@ def test_simulator_promote_ingest_commands_and_flash(
     assert flash_body["device"]["code"] == updated_code
     assert flash_body["device"]["circuit"] == updated_circuit
     assert flash_body["compile"]["success"] is True
+
+    changed_descriptor = updated_code.replace("name: sim-esp32", "name: sim-esp32-alt", 1)
+    mismatch = client.post(
+        f"/api/v1/simulator/devices/{sim['id']}/flash",
+        json={"language": "python", "code": changed_descriptor},
+    )
+    assert mismatch.status_code == 422
+    assert mismatch.json()["code"] == "robotfile_mismatch"
+
     bad_flash = client.post(
         f"/api/v1/simulator/devices/{sim['id']}/flash",
-        json={"language": "cpp", "code": "void setup() {"},
+        json={"language": "python", "code": "def broken(:\n"},
     )
     assert bad_flash.status_code == 422
     assert bad_flash.json()["code"] == "compile_failed"
     assert bad_flash.json()["diagnostics"]
     unknown = client.post(
         f"/api/v1/simulator/devices/{uuid.uuid4()}/flash",
-        json={"language": "cpp", "code": updated_code},
+        json={"language": "python", "code": updated_code},
     )
     assert unknown.status_code == 404
     assert unknown.json()["code"] == "simulator_device_not_found"
@@ -341,15 +555,12 @@ def test_simulator_requires_active_catalog_template(client) -> None:
         },
     ).json()
     templates = client.get("/api/v1/simulator/templates").json()
-    assert any(
-        item["hardware"] == "SIM_TEST_BOARD" and item["firmware_version"] == "1.0.0"
-        for item in templates["items"]
-    )
     template = next(
         item
         for item in templates["items"]
         if item["hardware"] == "SIM_TEST_BOARD" and item["firmware_version"] == "1.0.0"
     )
+    assert template["language"] == "python"
     client.patch(f"/api/v1/hardware/{hardware['id']}", json={"active": False})
     rejected = client.post(
         "/api/v1/simulator/devices",
@@ -357,11 +568,82 @@ def test_simulator_requires_active_catalog_template(client) -> None:
             "name": "Inactive board",
             "hardware": "SIM_TEST_BOARD",
             "firmware_version": "1.0.0",
-            "language": "cpp",
+            "language": "python",
             "code": template["code"],
-            "circuit": {},
+            "circuit": _circuit("SIM_TEST_BOARD"),
         },
     )
     assert rejected.status_code == 422
     assert rejected.json()["code"] == "template_unavailable"
     assert client.get("/api/v1/simulator/devices").json()["total"] == 0
+
+
+def test_catalog_hardware_codes_use_micropython_static_robotfile_and_require_circuit(
+    client,
+) -> None:
+    hardware = client.post(
+        "/api/v1/hardware",
+        json={"code": "ESP32_C3", "description": "ESP32-C3 fixture", "active": True},
+    ).json()
+    client.post(
+        "/api/v1/firmware",
+        json={
+            "hardware_id": hardware["id"],
+            "version": "1.0.0",
+            "description": "ESP32-C3 firmware 1.0.0",
+            "active": True,
+        },
+    ).json()
+
+    for code in ("ESP32_C3", "rpi_pico"):
+        template = _template(client, code, "1.0.0")
+        assert template["language"] == "python"
+        extracted = extract_static_robotfile(template["code"]).robotfile
+        assert extracted.hardware == code
+        assert extracted.firmware_version == "1.0.0"
+        compiled = client.post(
+            "/api/v1/simulator/compile",
+            json={
+                "hardware": code,
+                "firmware_version": "1.0.0",
+                "language": "python",
+                "code": template["code"],
+                "circuit": _circuit(code),
+            },
+        )
+        assert compiled.status_code == 200, compiled.text
+        assert compiled.json()["success"] is True, compiled.json()
+
+    missing_circuit = client.post(
+        "/api/v1/simulator/compile",
+        json={
+            "hardware": "ESP32_C3",
+            "firmware_version": "1.0.0",
+            "language": "python",
+            "code": _template(client, "ESP32_C3", "1.0.0")["code"],
+        },
+    )
+    assert missing_circuit.status_code == 200
+    assert missing_circuit.json()["success"] is False
+    assert any(
+        "circuito è obbligatorio" in item["message"]
+        for item in missing_circuit.json()["diagnostics"]
+    )
+
+    c3_template = _template(client, "ESP32_C3", "1.0.0")
+    promoted = client.post(
+        "/api/v1/simulator/devices",
+        json={
+            "name": "Virtual ESP32-C3",
+            "hardware": "ESP32_C3",
+            "firmware_version": "1.0.0",
+            "language": "python",
+            "code": c3_template["code"],
+            "circuit": _circuit("ESP32_C3"),
+        },
+    )
+    assert promoted.status_code == 201, promoted.text
+    body = promoted.json()
+    assert body["hardware"] == "ESP32_C3"
+    assert body["language"] == "python"
+    assert body["compatible"] is True

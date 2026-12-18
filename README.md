@@ -71,7 +71,7 @@ app/
   main.py       API app factory (`uvicorn app.main:app`)
   celery_app.py Celery app: AMQPS broker, durable `dm.celery`, Beat schedule
   tasks.py      Celery tasks: ingest, command dispatch, heartbeat/sweeps/rollups/retention
-  simulator/    circuit simulator templates, virtual compiler, virtual device service
+  simulator/    MicroPython templates with static ROBOTFILE_YAML, compatibility, virtual compiler, virtual device service
   assistant/    PydanticAI + DeepSeek circuit assistant, config loader, validation, attachments
 config/         non-secret assistant model configuration (assistant.yaml)
   ingest_gateway.py raw ingress relay (`python -m app.ingest_gateway`) -> Celery tasks
@@ -155,16 +155,16 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   (txt, md, PDF, images via OCR when `tesseract` is available) are in-memory
   only, bounded and treated as untrusted data. See
   `.docs/analysis/circuit-assistant.md`.
-- `GET /api/v1/simulator/templates`, `POST /api/v1/simulator/compile`,
+- `GET /api/v1/simulator/templates`, `POST /api/v1/simulator/compile` (requires `circuit`),
   `GET/POST /api/v1/simulator/devices`, `GET /api/v1/simulator/devices/{id}`,
   `POST /api/v1/simulator/devices/{id}/ingest`, `POST /api/v1/simulator/devices/{id}/flash`
-  — circuit simulator templates preloaded from active catalog hardware/firmware
-  versions, deterministic virtual firmware compiler (C++/Arduino syntax checks
-  for ESP boards, Python AST checks for RPI_PICO), virtual device promotion
-  (real registry device with descriptor + trusted simulator ingress for
+  — MicroPython circuit simulator projects with static `ROBOTFILE_YAML` in the source,
+  server-side hardware/firmware/board/pin/RobotFile compatibility validation,
+  deterministic virtual compiler, virtual device promotion (real registry device
+  with the extracted static descriptor + trusted simulator ingress for
   heartbeat/channel_data/command_ack/command_result), and the virtual Flash
   wizard endpoint. No physical hardware is flashed; test-lab only. See
-  `.docs/analysis/circuit-simulator.md`.
+  `.docs/analysis/circuit-simulator.md` and `.docs/analysis/simulator-compatibility-robotfile.md`.
 - `GET /api/v1/devices` — filters `status`, `online`, `hardware` (catalog code
   or hardware code observed on a device), `firmware_version`, `compatible`
   (`true`/`false`); sorting `sort` (`name`,

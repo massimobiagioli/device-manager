@@ -9,11 +9,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.catalog.service import natural_version_key
-from app.descriptor import parse_robotfile_yaml
 from app.descriptor.parser import canonical_yaml
 from app.persistence.models import Firmware, Hardware
+from app.simulator.robotfile import extract_static_robotfile
 
-CPP_LANGUAGE = "cpp"
 PYTHON_LANGUAGE = "python"
 
 
@@ -44,7 +43,8 @@ class FirmwareTemplate:
 
 
 def language_for_hardware(hardware_code: str) -> str:
-    return PYTHON_LANGUAGE if hardware_code.upper() == "RPI_PICO" else CPP_LANGUAGE
+    """All simulator firmware projects are MicroPython."""
+    return PYTHON_LANGUAGE
 
 
 def robotfile_name_for_hardware(hardware_code: str) -> str:
@@ -53,53 +53,53 @@ def robotfile_name_for_hardware(hardware_code: str) -> str:
     return name[:63].rstrip("-") or "sim-board"
 
 
-def firmware_code(hardware_code: str, firmware_version: str) -> str:
-    language = language_for_hardware(hardware_code)
-    if language == PYTHON_LANGUAGE:
-        return (
-            f"# Device Manager Firmware Template - {hardware_code} {firmware_version}\n"
-            "# Virtual firmware compiled by the Device Manager circuit simulator (test-lab).\n"
-            "from machine import Pin\n"
-            "import time\n"
-            "\n"
-            "RELAY = Pin(15, Pin.OUT)\n"
-            "SENSOR_PIN = 26\n"
-            "\n"
-            "\n"
-            "def read_temperature():\n"
-            "    return 24.5\n"
-            "\n"
-            "\n"
-            "def main():\n"
-            "    while True:\n"
-            "        relay_on = RELAY.value() == 1\n"
-            '        print("telemetry", read_temperature(), relay_on)\n'
-            "        time.sleep(1)\n"
-            "\n"
-            "\n"
-            'if __name__ == "__main__":\n'
-            "    main()\n"
-        )
+def _recipe_code(hardware_code: str, firmware_version: str) -> str:
+    from app.simulator.boards import firmware_pins
+
+    relay_pin, sensor_pin = firmware_pins(hardware_code)
     return (
-        f"// Device Manager Firmware Template - {hardware_code} {firmware_version}\n"
-        "// Virtual firmware compiled by the Device Manager circuit simulator (test-lab).\n"
-        "#include <Arduino.h>\n"
+        f"# Device Manager Firmware Template - {hardware_code} {firmware_version}\n"
+        "# Progetto MicroPython con RobotFile statico (YAML v1) incorporato.\n"
+        "from machine import Pin\n"
+        "import time\n"
         "\n"
-        "constexpr int RELAY_PIN = D1;\n"
-        "constexpr int SENSOR_PIN = A0;\n"
+        f'TELEMETRY_CHANNEL = "telemetry"\n'
+        f'COMMAND_SET_RELAY = "set_relay"\n'
+        f'COMMAND_READ_SENSOR = "read_sensor"\n'
         "\n"
-        "void setup() {\n"
-        "  pinMode(RELAY_PIN, OUTPUT);\n"
-        "  Serial.begin(115200);\n"
-        "}\n"
+        f"RELAY = Pin({relay_pin}, Pin.OUT)\n"
+        f"SENSOR_PIN = {sensor_pin}\n"
         "\n"
-        "void loop() {\n"
-        "  const float temperature = 24.5f;\n"
-        "  const bool relayOn = digitalRead(RELAY_PIN) == HIGH;\n"
-        '  Serial.printf("telemetry temperature=%.2f relay_on=%d\\n", '
-        "temperature, relayOn ? 1 : 0);\n"
-        "  delay(1000);\n"
-        "}\n"
+        "\n"
+        "def read_temperature():\n"
+        "    return 24.5\n"
+        "\n"
+        "\n"
+        "def handle_command(name, params):\n"
+        "    if name == COMMAND_SET_RELAY:\n"
+        '        RELAY.value(1 if params.get("on") else 0)\n'
+        "        return True\n"
+        "    if name == COMMAND_READ_SENSOR:\n"
+        "        return read_temperature()\n"
+        "    return False\n"
+        "\n"
+        "\n"
+        "def main():\n"
+        "    while True:\n"
+        "        relay_on = RELAY.value() == 1\n"
+        "        print(TELEMETRY_CHANNEL, read_temperature(), relay_on)\n"
+        "        time.sleep(1)\n"
+        "\n"
+        "\n"
+        'if __name__ == "__main__":\n'
+        "    main()\n"
+    )
+
+
+def firmware_code(hardware_code: str, firmware_version: str) -> str:
+    yaml_source = canonical_yaml(robotfile_document(hardware_code, firmware_version))
+    return f'ROBOTFILE_YAML = """\n{yaml_source}"""\n\n' + _recipe_code(
+        hardware_code, firmware_version
     )
 
 
@@ -111,14 +111,16 @@ def build_template(
     firmware_description: str = "",
 ) -> FirmwareTemplate:
     language = language_for_hardware(hardware_code)
+    code = firmware_code(hardware_code, firmware_version)
+    static_robotfile = extract_static_robotfile(code).robotfile
     return FirmwareTemplate(
         id=f"{hardware_code}:{firmware_version}",
         hardware=hardware_code,
         firmware_version=firmware_version,
         language=language,
-        code=firmware_code(hardware_code, firmware_version),
-        description=f"Template {language} per {hardware_code} {firmware_version}",
-        robotfile_name=robotfile_name_for_hardware(hardware_code),
+        code=code,
+        description=f"Template MicroPython per {hardware_code} {firmware_version}",
+        robotfile_name=static_robotfile.name,
         hardware_description=hardware_description,
         firmware_description=firmware_description,
     )
@@ -210,8 +212,3 @@ def robotfile_document(hardware_code: str, firmware_version: str) -> dict[str, o
             },
         ],
     }
-
-
-def build_robotfile(hardware_code: str, firmware_version: str):
-    raw_yaml = canonical_yaml(robotfile_document(hardware_code, firmware_version))
-    return parse_robotfile_yaml(raw_yaml)

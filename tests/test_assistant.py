@@ -23,6 +23,7 @@ from app.assistant.config import AssistantConfigError, load_assistant_config
 from app.assistant.schemas import AssistantProposal, AssistantTemplateInfo
 from app.assistant.validation import normalize_proposal, validate_proposal
 from app.main import create_app
+from app.simulator.templates import firmware_code
 
 
 def _proposal_dict(**overrides) -> dict:
@@ -31,15 +32,8 @@ def _proposal_dict(**overrides) -> dict:
         "summary": "Ho aggiunto un LED verde con resistenza da 330 ohm collegato a D3.",
         "hardware": "esp32",
         "firmware_version": "1.0.0",
-        "language": "cpp",
-        "code": (
-            "void setup() {\n"
-            "  pinMode(D1, OUTPUT);\n"
-            "}\n\n"
-            "void loop() {\n"
-            "  digitalWrite(D1, HIGH);\n"
-            "}\n"
-        ),
+        "language": "python",
+        "code": firmware_code("esp32", "1.0.0"),
         "components": [
             {
                 "id": "board-1",
@@ -107,8 +101,8 @@ def _project_input_dict() -> dict:
         "name": "Progetto corrente",
         "hardware": "esp32",
         "firmwareVersion": "1.0.0",
-        "language": "cpp",
-        "code": "void setup() {}\nvoid loop() {}\n",
+        "language": "python",
+        "code": firmware_code("esp32", "1.0.0"),
         "components": [
             {
                 "id": "board-1",
@@ -130,8 +124,8 @@ def _template_infos() -> list[AssistantTemplateInfo]:
         AssistantTemplateInfo(
             hardware="esp32",
             firmware_version="1.0.0",
-            language="cpp",
-            description="Template cpp per esp32 1.0.0",
+            language="python",
+            description="Template MicroPython per esp32 1.0.0",
         ),
         AssistantTemplateInfo(
             hardware="rpi_pico",
@@ -250,15 +244,62 @@ def test_validation_rejects_incompatible_catalog_board_ports_and_firmware() -> N
     assert not result.valid
     assert any("catalogo attivo" in error for error in result.errors)
 
-    wrong_language = _proposal_dict(language="python")
-    result = validate_proposal(AssistantProposal.model_validate(wrong_language), templates)
+    wrong_language = _proposal_dict()
+    wrong_templates = [
+        AssistantTemplateInfo(
+            hardware="esp32",
+            firmware_version="1.0.0",
+            language="cpp",
+            description="legacy cpp",
+        )
+    ]
+    result = validate_proposal(AssistantProposal.model_validate(wrong_language), wrong_templates)
     assert not result.valid
     assert any("Linguaggio firmware" in error for error in result.errors)
 
-    bad_code = _proposal_dict(code="void setup() {")
+    bad_code = _proposal_dict(code="def broken(:\n")
     result = validate_proposal(AssistantProposal.model_validate(bad_code), templates)
     assert not result.valid
     assert any("Compilazione firmware fallita" in error for error in result.errors)
+
+    missing_robotfile = _proposal_dict(
+        code=_proposal_dict()["code"][_proposal_dict()["code"].index("from machine") :]
+    )
+    result = validate_proposal(AssistantProposal.model_validate(missing_robotfile), templates)
+    assert not result.valid
+    assert any("RobotFile statico mancante" in error for error in result.errors)
+
+    dynamic_robotfile = _proposal_dict(
+        code=_proposal_dict()["code"].replace('ROBOTFILE_YAML = """', 'ROBOTFILE_YAML = f"""', 1)
+    )
+    result = validate_proposal(AssistantProposal.model_validate(dynamic_robotfile), templates)
+    assert not result.valid
+    assert any("stringa letterale statica" in error for error in result.errors)
+
+    wrong_descriptor_hardware = _proposal_dict(
+        code=_proposal_dict()["code"].replace("hardware: esp32", "hardware: rpi_pico", 1)
+    )
+    result = validate_proposal(
+        AssistantProposal.model_validate(wrong_descriptor_hardware), templates
+    )
+    assert not result.valid
+    assert any("RobotFile statico incompatibile" in error for error in result.errors)
+
+    missing_channel = _proposal_dict(
+        code=_proposal_dict()["code"].replace(
+            'TELEMETRY_CHANNEL = "telemetry"', 'TELEMETRY_CHANNEL = "other"', 1
+        )
+    )
+    result = validate_proposal(AssistantProposal.model_validate(missing_channel), templates)
+    assert not result.valid
+    assert any("canale `telemetry`" in error for error in result.errors)
+
+    bad_firmware_pin = _proposal_dict(
+        code=_proposal_dict()["code"].replace("Pin(2, Pin.OUT)", "Pin(99, Pin.OUT)", 1)
+    )
+    result = validate_proposal(AssistantProposal.model_validate(bad_firmware_pin), templates)
+    assert not result.valid
+    assert any("pin firmware `99` inesistente" in error for error in result.errors)
 
     duplicate_ids = _proposal_dict()
     duplicate_ids["components"].append(dict(duplicate_ids["components"][0]))
@@ -402,13 +443,14 @@ def test_assistant_propose_with_injected_model_returns_validated_proposal(
         assert proposal["name"] == "Serra intelligente"
         assert proposal["hardware"] == "esp32"
         assert proposal["firmware_version"] == "1.0.0"
-        assert proposal["language"] == "cpp"
+        assert proposal["language"] == "python"
         assert proposal["circuit"]["components"][0]["properties"]["boardColor"] == "blue"
         assert proposal["circuit"]["wires"][0]["from"] == {
             "componentId": "board-1",
             "portId": "3V3",
         }
         assert "from_" not in proposal["circuit"]["wires"][0]
+        assert 'ROBOTFILE_YAML = """' in proposal["code"]
         assert proposal["circuit"]["wires"][0]["bends"] == [{"id": "bend-1", "x": 300, "y": 80}]
         # Proposal only: no virtual device or DB row was created.
         assert client.get("/api/v1/simulator/devices").json()["total"] == 0

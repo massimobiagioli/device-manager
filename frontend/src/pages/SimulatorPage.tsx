@@ -40,19 +40,40 @@ import type {
 
 const STORAGE_KEY = 'device-manager.simulator.project.v1';
 
-function readStoredProject(): SimulatorProject | null {
+function readStoredProject(): {
+  project: SimulatorProject | null;
+  legacyLanguage: string | null;
+} {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return null;
+      return { project: null, legacyLanguage: null };
     }
     const parsed: unknown = JSON.parse(raw);
-    if (!validateProjectShape(parsed)) {
-      return null;
+    if (parsed && typeof parsed === 'object') {
+      const record = parsed as Record<string, unknown>;
+      if (
+        typeof record.name === 'string' &&
+        typeof record.hardware === 'string' &&
+        typeof record.firmwareVersion === 'string' &&
+        typeof record.language === 'string' &&
+        record.language !== 'python' &&
+        typeof record.code === 'string' &&
+        Array.isArray(record.components) &&
+        Array.isArray(record.wires)
+      ) {
+        return { project: null, legacyLanguage: record.language };
+      }
     }
-    return { ...parsed, ...normalizeCircuitState(parsed) };
+    if (!validateProjectShape(parsed)) {
+      return { project: null, legacyLanguage: null };
+    }
+    return {
+      project: { ...parsed, ...normalizeCircuitState(parsed) },
+      legacyLanguage: null,
+    };
   } catch {
-    return null;
+    return { project: null, legacyLanguage: null };
   }
 }
 
@@ -71,6 +92,7 @@ export function SimulatorPage() {
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [legacyLanguage, setLegacyLanguage] = useState<string | null>(null);
   const [compiling, setCompiling] = useState(false);
   const [compileResult, setCompileResult] = useState<SimulatorCompileResult | null>(null);
   const [compileError, setCompileError] = useState<string | null>(null);
@@ -119,7 +141,10 @@ export function SimulatorPage() {
       setTemplates(templateResponse.items);
       setSimDevices(deviceResponse.items);
       setAssistantStatus(statusResponse);
-      const stored = readStoredProject();
+      const { project: stored, legacyLanguage: legacy } = readStoredProject();
+      if (legacy) {
+        setLegacyLanguage(legacy);
+      }
       let next = stored || createDefaultProject();
       if (next.virtualDeviceId && !deviceResponse.items.some((d) => d.id === next.virtualDeviceId)) {
         next = { ...next, virtualDeviceId: null };
@@ -188,6 +213,7 @@ export function SimulatorPage() {
     if (!template) {
       return;
     }
+    setLegacyLanguage(null);
     setCompileResult(null);
     setCompileError(null);
     setProject((previous) => ({
@@ -267,6 +293,7 @@ export function SimulatorPage() {
       wires: normalized.wires,
       virtualDeviceId: null,
     }));
+    setLegacyLanguage(null);
     setCompileResult(null);
     setCompileError(null);
     setAssistantResult(null);
@@ -287,6 +314,7 @@ export function SimulatorPage() {
         firmware_version: project.firmwareVersion,
         language: project.language,
         code: project.code,
+        circuit: { components: project.components, wires: project.wires },
       });
       setCompileResult(result);
       return result;
@@ -298,9 +326,11 @@ export function SimulatorPage() {
     }
   }, [
     project.code,
+    project.components,
     project.firmwareVersion,
     project.hardware,
     project.language,
+    project.wires,
   ]);
 
   function handleCompileClick() {
@@ -378,6 +408,8 @@ export function SimulatorPage() {
     }
     setCompileResult(null);
     setCompileError(null);
+    const isLegacy = (found.language as string) !== 'python';
+    setLegacyLanguage(isLegacy ? String(found.language) : null);
     setProject({
       name: found.name,
       hardware: found.hardware,
@@ -556,7 +588,7 @@ export function SimulatorPage() {
             type="button"
             className="secondary"
             onClick={handleCompileClick}
-            disabled={compiling || !project.code.trim()}
+            disabled={compiling || !project.code.trim() || Boolean(legacyLanguage)}
           >
             {compiling ? 'Compilazione...' : 'Compila'}
           </button>
@@ -564,7 +596,7 @@ export function SimulatorPage() {
             type="button"
             className="primary"
             onClick={() => setFlashOpen(true)}
-            disabled={!project.code.trim() || templates.length === 0}
+            disabled={!project.code.trim() || templates.length === 0 || Boolean(legacyLanguage)}
           >
             Flash
           </button>
@@ -576,6 +608,29 @@ export function SimulatorPage() {
           <p>{error}</p>
           <button type="button" className="secondary" onClick={() => void loadData()}>
             Riprova
+          </button>
+        </div>
+      )}
+
+      {legacyLanguage && (
+        <div className="error-banner sim-legacy-banner" role="alert">
+          <p>
+            Il progetto usa un linguaggio non più supportato ({legacyLanguage}). I firmware
+            del simulatore devono essere progetti MicroPython con RobotFile statico
+            <code> ROBOTFILE_YAML</code> nel sorgente.
+          </p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              const target = selectedTemplate || templates[0];
+              if (target) {
+                handleTemplateChange(target.id);
+              }
+              setLegacyLanguage(null);
+            }}
+          >
+            Rigenera dal template MicroPython
           </button>
         </div>
       )}
@@ -606,8 +661,7 @@ export function SimulatorPage() {
                 {!selectedTemplate && <option value="">Seleziona template...</option>}
                 {templates.map((template) => (
                   <option key={template.id} value={template.id}>
-                    {template.hardware} · {template.firmware_version} ·{' '}
-                    {template.language === 'python' ? 'MicroPython' : 'C++'}
+                    {template.hardware} · {template.firmware_version} · MicroPython
                   </option>
                 ))}
               </select>
@@ -719,7 +773,10 @@ export function SimulatorPage() {
                 className="primary"
                 onClick={() => void handleAssistantSubmit()}
                 disabled={
-                  assistantBusy || !assistantStatus?.ready || !assistantPrompt.trim()
+                  assistantBusy ||
+                  !assistantStatus?.ready ||
+                  !assistantPrompt.trim() ||
+                  Boolean(legacyLanguage)
                 }
               >
                 {assistantBusy ? 'Elaborazione proposta...' : 'Chiedi proposta'}
@@ -759,8 +816,7 @@ export function SimulatorPage() {
                     <p className="muted">
                       <strong>{assistantResult.proposal.name}</strong> ·{' '}
                       {assistantResult.proposal.hardware}{' '}
-                      {assistantResult.proposal.firmware_version} ·{' '}
-                      {assistantResult.proposal.language === 'python' ? 'MicroPython' : 'C++'}
+                      {assistantResult.proposal.firmware_version} · MicroPython
                     </p>
                   </div>
                   <span
@@ -813,19 +869,24 @@ export function SimulatorPage() {
                 <div>
                   <h2 id="sim-code-heading">Editor firmware</h2>
                   <p className="muted">
-                    {project.language === 'python' ? 'MicroPython' : 'C++ / Arduino'} ·{' '}
-                    {project.hardware} {project.firmwareVersion} · Ctrl+Invio per compilare
+                    MicroPython · {project.hardware} {project.firmwareVersion} · Ctrl+Invio
+                    per compilare
                   </p>
                 </div>
                 <button
                   type="button"
                   className="secondary"
                   onClick={handleCompileClick}
-                  disabled={compiling || !project.code.trim()}
+                  disabled={compiling || !project.code.trim() || Boolean(legacyLanguage)}
                 >
                   {compiling ? 'Compilazione...' : 'Compila'}
                 </button>
               </div>
+              <p className="muted sim-robotfile-note" role="note">
+                <strong>RobotFile statico.</strong> È definito nel progetto MicroPython come
+                costante <code>ROBOTFILE_YAML</code> (YAML v1): il server lo estrae via AST e
+                verifica hardware, firmware, board, pin e coerenza con il firmware.
+              </p>
               <SimulatorCodeEditor
                 code={project.code}
                 language={project.language}
@@ -923,7 +984,9 @@ export function SimulatorPage() {
                     type="button"
                     className="primary"
                     onClick={() => void handlePromoteClick()}
-                    disabled={virtualBusy || !project.code.trim()}
+                    disabled={
+                      virtualBusy || !project.code.trim() || Boolean(legacyLanguage)
+                    }
                   >
                     {virtualBusy ? 'Promozione...' : 'Promuovi a virtual device'}
                   </button>

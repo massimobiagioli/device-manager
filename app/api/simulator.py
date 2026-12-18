@@ -98,6 +98,7 @@ def post_simulator_compile(
             firmware_version=body.firmware_version,
             language=body.language,
             code=body.code,
+            circuit=body.circuit,
             now=now,
         )
     except SimulatorError as exc:

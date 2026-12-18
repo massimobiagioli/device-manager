@@ -236,6 +236,7 @@ class SimulatorCompileRequest(BaseModel):
     firmware_version: str
     language: str | None = None
     code: str
+    circuit: dict[str, Any] | None = None
 
 
 class SimulatorDiagnostic(BaseModel):

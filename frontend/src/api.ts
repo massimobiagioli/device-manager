@@ -359,6 +359,7 @@ export function compileSimulatorFirmware(payload: {
   firmware_version: string;
   language: string;
   code: string;
+  circuit: CircuitState;
 }): Promise<SimulatorCompileResult> {
   return request<SimulatorCompileResult>('/api/v1/simulator/compile', {
     method: 'POST',

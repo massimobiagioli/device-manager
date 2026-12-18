@@ -15,7 +15,7 @@ from datetime import datetime
 
 from app.clock import ensure_utc, iso_utc, utcnow
 
-LANGUAGES = {"cpp", "python"}
+LANGUAGES = {"python"}
 MAX_FIRMWARE_LENGTH = 50_000
 COMPILER_NAME = "device-manager-simc-1"
 
@@ -68,83 +68,6 @@ def _diagnostic(line: int, column: int, message: str, severity: str = "error") -
     )
 
 
-def _check_cpp_syntax(code: str) -> list[CompileDiagnostic]:
-    diagnostics: list[CompileDiagnostic] = []
-    pairs = {")": "(", "]": "[", "}": "{"}
-    stack: list[tuple[str, int, int]] = []
-    line = 1
-    column = 0
-    index = 0
-    length = len(code)
-    in_string: str | None = None
-    in_line_comment = False
-    in_block_comment = False
-    while index < length:
-        char = code[index]
-        column += 1
-        if char == "\n":
-            line += 1
-            column = 0
-            in_line_comment = False
-            index += 1
-            continue
-        if in_line_comment:
-            index += 1
-            continue
-        if in_block_comment:
-            if char == "*" and index + 1 < length and code[index + 1] == "/":
-                in_block_comment = False
-                index += 2
-                continue
-            index += 1
-            continue
-        if in_string:
-            if char == "\\":
-                index += 2
-                continue
-            if char == in_string:
-                in_string = None
-            index += 1
-            continue
-        if char == "/" and index + 1 < length:
-            nxt = code[index + 1]
-            if nxt == "/":
-                in_line_comment = True
-                index += 2
-                continue
-            if nxt == "*":
-                in_block_comment = True
-                index += 2
-                continue
-        if char in ('"', "'"):
-            in_string = char
-            index += 1
-            continue
-        if char in "([{":
-            stack.append((char, line, column))
-        elif char in ")]}":
-            if not stack or stack[-1][0] != pairs[char]:
-                diagnostics.append(
-                    _diagnostic(line, column, f"Parentesi di chiusura `{char}` senza apertura")
-                )
-            else:
-                stack.pop()
-        index += 1
-    if in_block_comment:
-        diagnostics.append(_diagnostic(line, column, "Commento `/*` non chiuso"))
-    if in_string:
-        diagnostics.append(_diagnostic(line, column, "Stringa non chiusa"))
-    for opener, open_line, open_column in reversed(stack):
-        diagnostics.append(_diagnostic(open_line, open_column, f"Parentesi `{opener}` non chiusa"))
-    if diagnostics:
-        return diagnostics
-    if not re.search(r"\bvoid\s+setup\s*\(", code):
-        diagnostics.append(_diagnostic(1, 1, "Funzione `void setup()` mancante"))
-    if not re.search(r"\bvoid\s+loop\s*\(", code):
-        diagnostics.append(_diagnostic(1, 1, "Funzione `void loop()` mancante"))
-    return diagnostics
-
-
 def _check_python_syntax(code: str) -> list[CompileDiagnostic]:
     try:
         tree = ast.parse(code)
@@ -187,7 +110,8 @@ def compile_firmware(
                 _diagnostic(
                     1,
                     1,
-                    f"Linguaggio firmware non supportato `{language}`. Usa cpp o python.",
+                    f"Linguaggio firmware non supportato `{language}`. Tutti i progetti "
+                    "devono essere MicroPython (`python`).",
                 )
             ],
             compiled_at=current,
@@ -225,9 +149,7 @@ def compile_firmware(
             size_bytes=len(encoded),
             compiled_at=current,
         )
-    diagnostics = (
-        _check_python_syntax(code) if resolved_language == "python" else _check_cpp_syntax(code)
-    )
+    diagnostics = _check_python_syntax(code)
     if any(item.severity == "error" for item in diagnostics):
         return CompileResult(
             success=False,

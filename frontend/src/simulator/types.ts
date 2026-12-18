@@ -1,4 +1,4 @@
-export type SimulatorLanguage = 'cpp' | 'python';
+export type SimulatorLanguage = 'python';
 
 export type ComponentKind =
   | 'breadboard'

@@ -11,17 +11,10 @@ from app.assistant.schemas import (
     AssistantTemplateInfo,
     AssistantWire,
 )
+from app.simulator.boards import COMPONENT_PORTS, component_ports
+from app.simulator.compatibility import validate_project_compatibility
 from app.simulator.compiler import compile_firmware
 
-# Ports must stay in sync with frontend/src/simulator/circuit.ts.
-COMPONENT_PORTS: dict[str, tuple[str, ...]] = {
-    "breadboard": ("a1", "a2", "a3", "a4", "a5", "b1", "b2", "b3", "b4", "b5"),
-    "board": ("3V3", "GND", "D1", "D2", "A0"),
-    "led": ("a", "k"),
-    "resistor": ("p1", "p2"),
-    "pushbutton": ("p1", "p2"),
-    "power": ("minus", "plus"),
-}
 ALLOWED_PROPERTIES: dict[str, tuple[str, ...]] = {
     "breadboard": ("breadboardColor",),
     "board": ("boardColor",),
@@ -175,7 +168,11 @@ def validate_proposal(
                     f"`{endpoint.componentId}`."
                 )
                 continue
-            allowed_ports = COMPONENT_PORTS[component.kind]
+            allowed_ports = (
+                component_ports("board", proposal.hardware)
+                if component.kind == "board"
+                else COMPONENT_PORTS[component.kind]
+            )
             if endpoint.portId not in allowed_ports:
                 errors.append(
                     f"Filo `{wire.id}`: porta `{endpoint.portId}` inesistente sul componente "
@@ -197,6 +194,21 @@ def validate_proposal(
     if errors:
         return ValidationResult(errors)
 
+    circuit_payload = {
+        "components": [
+            component.model_dump(exclude_none=True) for component in proposal.components
+        ],
+        "wires": [wire.model_dump(by_alias=True, exclude_none=True) for wire in proposal.wires],
+    }
+    compatibility = validate_project_compatibility(
+        hardware=proposal.hardware,
+        firmware_version=proposal.firmware_version,
+        language=proposal.language,
+        code=proposal.code,
+        circuit=circuit_payload,
+    )
+    errors.extend(compatibility.errors)
+
     compiled = compile_firmware(
         hardware=proposal.hardware,
         firmware_version=proposal.firmware_version,
@@ -205,10 +217,12 @@ def validate_proposal(
     )
     if not compiled.success:
         for diagnostic in compiled.diagnostics[:8]:
-            errors.append(
+            message = (
                 f"Compilazione firmware fallita (riga {diagnostic.line}, "
                 f"colonna {diagnostic.column}): {diagnostic.message}."
             )
+            if message not in errors:
+                errors.append(message)
     return ValidationResult(errors)
 
 

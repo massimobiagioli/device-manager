@@ -21,13 +21,22 @@ from app.messaging.envelope import Envelope
 from app.persistence.models import (
     Device,
     DeviceState,
+    RobotFileVersion,
     SimulatorDevice,
 )
 from app.registry.service import enroll, heartbeat
-from app.simulator.compiler import CompileResult, compile_firmware, validate_language
+from app.simulator.compatibility import (
+    CompatibilityResult,
+    validate_project_compatibility,
+)
+from app.simulator.compiler import (
+    CompileDiagnostic,
+    CompileResult,
+    compile_firmware,
+    validate_language,
+)
 from app.simulator.templates import (
     FirmwareTemplate,
-    build_robotfile,
     list_templates,
     template_for_hardware,
 )
@@ -112,6 +121,56 @@ def list_simulator_templates(session: Session) -> list[FirmwareTemplate]:
     return list_templates(session)
 
 
+def _compile_project_details(
+    session: Session,
+    *,
+    hardware: str,
+    firmware_version: str,
+    language: str | None,
+    code: str,
+    circuit: dict[str, Any] | None,
+    now: datetime | None = None,
+    require_circuit: bool = False,
+) -> tuple[CompileResult, CompatibilityResult]:
+    template = _template_or_error(session, hardware, firmware_version)
+    resolved_language = language or template.language
+    compiled = compile_firmware(
+        hardware=hardware,
+        firmware_version=firmware_version,
+        language=resolved_language,
+        code=code,
+        now=now,
+    )
+    if not compiled.success:
+        return compiled, CompatibilityResult(language=compiled.language)
+    compatibility = validate_project_compatibility(
+        hardware=hardware,
+        firmware_version=firmware_version,
+        language=resolved_language,
+        code=code,
+        circuit=circuit,
+        require_circuit=require_circuit,
+    )
+    if compatibility.errors:
+        diagnostics = [
+            CompileDiagnostic(line=1, column=1, severity="error", message=message)
+            for message in compatibility.errors
+        ]
+        return (
+            CompileResult(
+                success=False,
+                language=compiled.language,
+                diagnostics=diagnostics,
+                size_bytes=compiled.size_bytes,
+                compiler=compiled.compiler,
+                simulated=compiled.simulated,
+                compiled_at=compiled.compiled_at,
+            ),
+            compatibility,
+        )
+    return compiled, compatibility
+
+
 def compile_project(
     session: Session,
     *,
@@ -119,17 +178,20 @@ def compile_project(
     firmware_version: str,
     language: str | None,
     code: str,
+    circuit: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> CompileResult:
-    template = _template_or_error(session, hardware, firmware_version)
-    resolved_language = language or template.language
-    return compile_firmware(
+    result, _ = _compile_project_details(
+        session,
         hardware=hardware,
         firmware_version=firmware_version,
-        language=resolved_language,
+        language=language,
         code=code,
+        circuit=circuit,
         now=now,
+        require_circuit=True,
     )
+    return result
 
 
 def _compile_or_error(
@@ -139,27 +201,31 @@ def _compile_or_error(
     firmware_version: str,
     language: str | None,
     code: str,
+    circuit: dict[str, Any] | None,
     now: datetime | None,
-) -> CompileResult:
-    result = compile_project(
+    require_circuit: bool,
+) -> tuple[CompileResult, CompatibilityResult]:
+    result, compatibility = _compile_project_details(
         session,
         hardware=hardware,
         firmware_version=firmware_version,
         language=language,
         code=code,
+        circuit=circuit,
         now=now,
+        require_circuit=require_circuit,
     )
     if not result.success:
         diagnostics = [item.to_dict() for item in result.diagnostics]
         first = diagnostics[0]["message"] if diagnostics else "Errore di compilazione"
         raise SimulatorError(
             422,
-            "Compilazione firmware fallita",
-            f"Il firmware non è compilabile: {first}",
+            "Progetto non compatibile",
+            f"Il progetto non è valido: {first}",
             "compile_failed",
             diagnostics=diagnostics,
         )
-    return result
+    return result, compatibility
 
 
 def _envelope(
@@ -223,19 +289,28 @@ def promote_device(
         raise SimulatorError(
             422,
             "Linguaggio firmware non supportato",
-            "Usa cpp oppure python per il firmware del simulatore.",
+            "Tutti i progetti devono essere MicroPython (`python`). Seleziona un "
+            "template MicroPython o rigeneralo.",
             "invalid_language",
         )
-    compiled = _compile_or_error(
+    clean_circuit = _normalize_circuit(circuit)
+    compiled, compatibility = _compile_or_error(
         session,
         hardware=hardware,
         firmware_version=firmware_version,
         language=resolved_language,
         code=code,
+        circuit=clean_circuit,
         now=current,
+        require_circuit=True,
     )
-    clean_circuit = _normalize_circuit(circuit)
-    robotfile = build_robotfile(hardware, firmware_version)
+    if compatibility.robotfile is None:
+        raise SimulatorError(
+            422,
+            "RobotFile statico mancante",
+            "Il progetto MicroPython deve definire ROBOTFILE_YAML statico.",
+            "compile_failed",
+        )
     hardware_uid = f"sim-{uuid.uuid4().hex[:12]}"
     enroll_envelope = _envelope(
         message_type="enroll",
@@ -243,7 +318,7 @@ def promote_device(
         payload={
             "hardware_uid": hardware_uid,
             "name": clean_name,
-            "robotfile": robotfile.raw_source,
+            "robotfile": compatibility.robotfile.source,
         },
         topic="dm/v1/enroll",
         now=current,
@@ -324,19 +399,46 @@ def flash_device(
         raise SimulatorError(
             422,
             "Linguaggio firmware non supportato",
-            "Usa cpp oppure python per il firmware del simulatore.",
+            "Tutti i progetti devono essere MicroPython (`python`). Seleziona un "
+            "template MicroPython o rigeneralo.",
             "invalid_language",
         )
-    compiled = _compile_or_error(
+    effective_circuit = _normalize_circuit(circuit if circuit is not None else row.circuit)
+    compiled, compatibility = _compile_or_error(
         session,
         hardware=row.hardware,
         firmware_version=row.firmware_version,
         language=resolved_language,
         code=code,
+        circuit=effective_circuit,
         now=current,
+        require_circuit=True,
     )
-    if circuit is not None:
-        row.circuit = _normalize_circuit(circuit)
+    if compatibility.robotfile is None:
+        raise SimulatorError(
+            422,
+            "RobotFile statico mancante",
+            "Il progetto MicroPython deve definire ROBOTFILE_YAML statico.",
+            "compile_failed",
+        )
+    device = session.get(Device, row.device_id)
+    active_descriptor = (
+        session.get(RobotFileVersion, device.active_descriptor_id)
+        if device is not None and device.active_descriptor_id is not None
+        else None
+    )
+    if (
+        active_descriptor is None
+        or active_descriptor.content_hash != compatibility.robotfile.robotfile.content_hash
+    ):
+        raise SimulatorError(
+            422,
+            "RobotFile statico diverso dal device",
+            "Il RobotFile statico nel progetto è diverso da quello registrato per il "
+            "virtual device: promuovi un nuovo virtual device con il progetto aggiornato.",
+            "robotfile_mismatch",
+        )
+    row.circuit = effective_circuit
     row.language = resolved_language
     row.code = code
     row.compiled_checksum = compiled.checksum
