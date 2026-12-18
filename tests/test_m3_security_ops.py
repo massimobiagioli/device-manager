@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import func, select
@@ -28,6 +29,7 @@ from tests.support import (
 def _auth_settings(settings) -> Settings:
     return settings.model_copy(
         update={
+            "api_auth_enabled": True,
             "api_auth_username": "operator",
             "api_auth_password": SecretStr("test-operator-pass"),
         }
@@ -367,17 +369,46 @@ def test_dispatcher_bounded_retries_mark_command_failed(
         assert row.dispatch_attempts == 3
 
 
-def test_production_requires_api_auth_password(tmp_path) -> None:
-    import pytest
+def test_production_single_user_console_has_no_login_prompt(
+    settings, session_factory, clock
+) -> None:
+    production = settings.model_copy(
+        update={
+            "environment": "production",
+            "api_auth_enabled": False,
+            # A stale env password must not re-enable the browser login dialog.
+            "api_auth_password": SecretStr("stale-operator-pass"),
+        }
+    )
+    app = create_app(
+        production,
+        session_factory=session_factory,
+        queue_health_check=lambda: (True, "ok"),
+        clock=clock,
+        run_startup_migrations=False,
+    )
+    with TestClient(app) as client:
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert health.json()["auth"]["enabled"] is False
+        devices = client.get("/api/v1/devices")
+        assert devices.status_code == 200
+        assert "www-authenticate" not in devices.headers
+        docs = client.get("/docs")
+        assert docs.status_code == 200
+        assert "www-authenticate" not in docs.headers
 
-    production = Settings(
+
+def test_enabled_api_auth_requires_password(tmp_path) -> None:
+    enabled = Settings(
         _env_file=None,
-        environment="production",
-        database_url=f"sqlite:///{tmp_path / 'prod.db'}",
+        environment="development",
+        database_url=f"sqlite:///{tmp_path / 'enabled.db'}",
         run_migrations_on_startup=False,
+        api_auth_enabled=True,
         api_auth_password=SecretStr(""),
     )
-    app = create_app(production, run_startup_migrations=False)
+    app = create_app(enabled, run_startup_migrations=False)
     with pytest.raises(RuntimeError, match="API_AUTH_PASSWORD"):
         with TestClient(app):
             pass

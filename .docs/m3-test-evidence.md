@@ -2,7 +2,7 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **161 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **162 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
 - **19 frontend tests passing** in 6 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
@@ -168,3 +168,22 @@ Remaining production/infra items are unchanged (Gate P broker ACL/mTLS,
 origin isolation M3-SEC-02, PostgreSQL TLS M3-SEC-07, deployed verification of
 this hardening commit, QA/owner sign-off). Deploy requires Neeskens/Cruyff and
 a fresh Jenkins build; local tests run on SQLite/in-memory.
+
+## Owner feedback change: single-user console without login (2026-12-18)
+
+- Owner rejected the browser Basic authentication dialog for the sole-user
+  console. `API_AUTH_ENABLED` now defaults to `false`; `API_AUTH_PASSWORD` is
+  ignored unless auth is explicitly enabled, so existing Portainer env cannot
+  trigger the login prompt and `ENVIRONMENT=production` starts without login.
+- Optional opt-in HTTP Basic remains available with
+  `API_AUTH_ENABLED=true` + `API_AUTH_PASSWORD`; when enabled without a password
+  startup fails closed, and CSRF protection remains active. `/health` reports
+  `auth.enabled` (`false` default, `true` opt-in).
+- Tests: `test_production_single_user_console_has_no_login_prompt` verifies
+  production startup with a stale password returns 200 on `/health`,
+  `/api/v1/devices` and `/docs` with `auth.enabled: false` and no
+  `WWW-Authenticate` header; `test_enabled_api_auth_requires_password` verifies
+  opt-in fail-closed. Full suite: **162 Python tests**, ruff clean; frontend
+  19 tests unchanged. Device token verification, rotation, security headers,
+  rate limits, DLQ/retry and audit logs are unchanged; Gate P and
+  M3-SEC-08/02/07 remain open for real devices/production.

@@ -23,10 +23,14 @@
   `auth.enabled`); JSON logs already carry `message_id`/`command_id` correlation;
   fleet samples expose DLQ depth and rejected count; Loki queries and
   troubleshooting in `.docs/operations-runbook.md`.
-- **M3-US-04 broker security and device identity** — app-level HTTP Basic auth
-  (`API_AUTH_USERNAME`/`API_AUTH_PASSWORD`): protects console/API/docs/ops with
-  `401` + `WWW-Authenticate`; `/health*` stays public; production fails closed
-  without a password. Authenticated username becomes `issued_by`.
+- **M3-US-04 broker security and device identity** — single-user console with
+  no login prompt by default (`API_AUTH_ENABLED=false`; any stale
+  `API_AUTH_PASSWORD` is ignored and `ENVIRONMENT=production` starts without
+  login). HTTP Basic is optional opt-in (`API_AUTH_ENABLED=true` +
+  `API_AUTH_USERNAME`/`API_AUTH_PASSWORD`): then it protects console/API/docs/ops
+  with `401` + `WWW-Authenticate`, `/health*` stays public, and a password is
+  required (fail closed when enabled without password). Authenticated username
+  becomes `issued_by`; without auth it falls back to `operator`.
   `REQUIRE_DEVICE_TOKEN=true` (default) verifies the per-device bearer token
   (SHA-256 hash, constant-time compare) on register/heartbeat/channel/command
   events; missing/wrong token yields `unauthorized` rejected row without
@@ -61,6 +65,12 @@
 - **M3-US-08 optional metrics/alerts** — deferred (Could): ADR-0004 remains
   "Grafana reads PostgreSQL rollups (no Prometheus in v1)"; rationale/decision
   recorded, `/metrics` and alert rules are post-v1.
+- **Owner feedback change (2026-12-18)** — the owner rejected the Basic login
+  dialog for the single-user console. Auth is now disabled by default via
+  `API_AUTH_ENABLED=false`; existing Portainer env passwords cannot re-enable
+  the prompt unless the flag is explicitly set. Device token verification,
+  rotation, rate limits, security headers and optional auth/CSRF remain.
+  Gate P/SEC-08/02/07 security items are unchanged.
 - **Post-review hardening (M3-SEC-01/04/05/06, 2026-12-17)** — CSRF middleware
   (same-origin `Origin`/`Sec-Fetch-Site` + `X-Device-Manager-CSRF` header on
   unsafe methods when app auth or gateway header identity is active; console
@@ -78,9 +88,11 @@
 ## Deployment prerequisites (infra owner)
 
 - Portainer app/worker environment must include from vault:
-  `API_AUTH_USERNAME`, `API_AUTH_PASSWORD` (mandatory in production),
   `REQUIRE_DEVICE_TOKEN=true`; optional M3 tuning vars from `.env.example`.
-  Without `API_AUTH_PASSWORD` in production the app fails closed at startup.
+  Operator login is off by default (`API_AUTH_ENABLED=false`); stale
+  `API_AUTH_PASSWORD` is ignored. Set `API_AUTH_ENABLED=true` with
+  `API_AUTH_USERNAME`/`API_AUTH_PASSWORD` only for opt-in HTTP Basic; when
+  enabled without a password the app fails closed at startup.
 - Existing broker topology `dm.commands`, `dm.ingest`, retry/DLQ unchanged;
   DLQ ops uses worker AMQP credentials with read/write on `dm.ingest.dlq` and
   `dm.ingest` (already granted to `dm-worker` on test broker; confirm prod).
@@ -91,13 +103,16 @@
 - Broker per-device identity/mTLS (Gate P) is not closed by app token
   verification alone; **real devices/actuators/production remain NO-GO** until
   infra ACL/mTLS and security sign-off are recorded.
-- Frontend Basic auth uses the browser prompt; no credentials in bundle. Kong
-  gateway auth can be layered later by Neeskens; set `AUTHENTICATED_OPERATOR_HEADER`
-  only if Kong overwrites/strips that header and app Basic auth is disabled.
+- Default console has no login prompt or credentials in the bundle. Optional
+  opt-in Basic auth uses the browser prompt; Kong gateway auth can be layered
+  later by Neeskens; set `AUTHENTICATED_OPERATOR_HEADER` only if Kong
+  overwrites/strips that header and app Basic auth is disabled.
 
 ## Known limitations / deferred
 
-- Single shared operator Basic credential, no per-user RBAC screens (out of scope v1).
+- Default single-user console is unauthenticated on the LAN behind Kong (owner
+  decision, sole user). Optional shared operator Basic credential exists for
+  opt-in deployments; no per-user RBAC screens (out of scope v1).
 - Per-device broker ACLs/mTLS and token recovery beyond rotate-token remain Gate P.
 - `CommandDispatcher` bounded retries have short backoff, no dedicated DLQ for
   command publish failures; failed command is visible/retryable explicitly.

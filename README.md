@@ -41,13 +41,14 @@ state, read API and fake-device lifecycle. Milestone 2 adds:
   service image and served by FastAPI with SPA fallback behind Kong.
 
 Milestone 3 adds hourly message rollups, fleet samples/rollups and retention;
-provisioned Grafana dashboards in `dashboards/`; app-level Basic API auth with
-fail-closed production; per-device token verification and rotation; per-device
-ingest rate limiting; DLQ inspect/requeue API; explicit command retry (new
-`command_id`, `retry_of_id`); bounded dispatcher retries; `/health/live` and
-`/health/ready`; deterministic fake-device `soak`; and the operations runbook.
-Real devices/actuators/production remain NO-GO until Gate P broker isolation
-and owner/security sign-off are recorded.
+provisioned Grafana dashboards in `dashboards/`; a single-user console with no
+login prompt by default (optional opt-in HTTP Basic via `API_AUTH_ENABLED=true`);
+per-device token verification and rotation; per-device ingest rate limiting;
+DLQ inspect/requeue API; explicit command retry (new `command_id`, `retry_of_id`);
+bounded dispatcher retries; `/health/live` and `/health/ready`; deterministic
+fake-device `soak`; and the operations runbook. Real devices/actuators/production
+remain NO-GO until Gate P broker isolation and owner/security sign-off are
+recorded.
 
 ### Layout
 
@@ -135,7 +136,7 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   returns the new token once (`Cache-Control: no-store`); old token is invalid
   immediately; only the hash is stored.
 - `GET /api/v1/ops/dlq` and `POST /api/v1/ops/dlq/requeue` — inspect (does not
-  remove) and requeue dead letters (operator auth protected).
+  remove) and requeue dead letters (optional operator auth when enabled).
 - `GET /health`, `/health/live` (liveness), `/health/ready` (DB/queue/worker),
   `/docs`, `/openapi.json`; static SPA assets and client-route fallback are
   served last (unknown `/api/...` and missing assets return 404, never HTML).
@@ -143,24 +144,31 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
 List responses use `{ "items": [...], "total": N, "limit": L, "offset": O }`.
 ### Authentication and audit identity (M3)
 
-- App-level HTTP Basic auth is enabled when `API_AUTH_PASSWORD` is set (from the
-  vault; `API_AUTH_USERNAME` default `operator`). It protects `/`, `/docs`,
-  `/api/v1/**` and `/ops/**`, returning RFC 7807 `401 unauthorized` with
-  `WWW-Authenticate: Basic`; `/health`, `/health/live` and `/health/ready` stay
-  public for Jenkins/probes. In `ENVIRONMENT=production` the app fails closed at
-  startup if `API_AUTH_PASSWORD` is empty. Browser users get the native Basic
-  prompt; no credential is embedded in the frontend bundle.
+- **Single-user console (default):** no login prompt and no HTTP Basic
+  challenge. `API_AUTH_ENABLED` defaults to `false`, so `API_AUTH_PASSWORD`
+  (even if left in old Portainer env) is ignored and the console opens
+  directly. `/health` reports `auth.enabled: false`; `/`, `/docs`,
+  `/api/v1/**` and `/ops/**` are reachable on the LAN behind Kong without
+  credentials. This matches the owner decision for the sole user.
+- **Optional opt-in HTTP Basic:** set `API_AUTH_ENABLED=true` and
+  `API_AUTH_USERNAME`/`API_AUTH_PASSWORD` from the vault. All paths except
+  `/health`, `/health/live` and `/health/ready` then require valid credentials
+  (`401 unauthorized`, `WWW-Authenticate: Basic`). When enabled, a password is
+  required at startup (otherwise the app fails closed); when disabled,
+  `ENVIRONMENT=production` starts normally. No credential is embedded in the
+  frontend bundle.
 - `issued_by` is the authenticated Basic username when app auth is enabled;
   `X-Operator-Id` is always ignored. If a gateway overwrites a trusted header
   and app Basic auth is disabled, set `AUTHENTICATED_OPERATOR_HEADER` (for
-  example `X-Consumer-Username`). It is a single shared operator label, not
-  per-user RBAC.
+  example `X-Consumer-Username`). Without either, it falls back to `operator`;
+  this is a single shared operator label, not per-user RBAC.
 - CSRF protection is enabled whenever app auth or `AUTHENTICATED_OPERATOR_HEADER`
   is configured: state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) need
   `X-Device-Manager-CSRF: 1` (configurable via `CSRF_HEADER_NAME`/`CSRF_HEADER_VALUE`)
   and same-origin `Origin`/`Sec-Fetch-Site`; otherwise the API returns `403`
   `csrf_validation_failed`/`cross_origin_rejected`. The console adds the header
-  automatically; CLI clients must send it on writes.
+  automatically; CLI clients must send it on writes when auth/gateway identity
+  is enabled.
 - Write endpoints enforce `MAX_REQUEST_BODY_BYTES` (default 64 KiB, `413
   payload_too_large`) for both declared Content-Length and chunked/streamed
   bodies; all console/API responses set CSP, nosniff, frame-deny and
@@ -328,11 +336,13 @@ FastAPI at `/app/frontend/dist`.
 - Logs are structured JSON and redact sensitive keys and DSN credentials; noisy
   broker/HTTP/SQL loggers are quieted. Missing MQTT/AMQP credentials fail closed
   (no `guest/guest` fallback). TLS verifies the MagicBox CA and hostname.
-- **M3 adds mandatory-in-production Basic API auth, per-device token
-  verification and token rotation, rate limits, security headers/body caps,
-  DLQ/requeue and explicit retry.** M3 test-lab deployment still needs
-  `API_AUTH_PASSWORD` from the vault and live `401`/authenticated `200`
-  verification before any production-facing use.
+- **M3 adds optional opt-in Basic API auth (disabled by default for the
+  single-user console), per-device token verification and token rotation, rate
+  limits, security headers/body caps, DLQ/requeue and explicit retry.** Device
+  token verification (`REQUIRE_DEVICE_TOKEN=true`) remains mandatory for
+  non-enroll uplinks. M3 test-lab deployment uses no operator login by default;
+  optional auth mode still requires `API_AUTH_PASSWORD` plus live `401`/`200`
+  verification.
 - **Real devices/actuators/production remain NO-GO** until Gate P closes
   per-device broker ACLs/mTLS, credential rotation for real hardware and
   security/owner sign-off; M3 test-broker scope uses fake devices only. See
@@ -359,9 +369,11 @@ apps registry) to container port 8000; Kong serves it at
 port, change 8000 in `Dockerfile` and `deploy/stack.yml`.
 
 Runtime deployment needs the database/broker/MQTT environment (from the vault),
-`API_AUTH_USERNAME`/`API_AUTH_PASSWORD` (mandatory in production),
 `REQUIRE_DEVICE_TOKEN=true`, the optional M3 hardening settings (`CSRF_HEADER_*`,
 `RATE_LIMIT_MAX_BUCKETS`, `ENROLL_*`), the durable `dm.commands` queue and a worker process
-from the same image (`python -m app.worker`); these infrastructure values and
-topology belong to Neeskens/Cruyff. See `.docs/m3-technical-notes.md` and
+from the same image (`python -m app.worker`). Operator login is off by default
+(`API_AUTH_ENABLED=false`); only set `API_AUTH_ENABLED=true` with
+`API_AUTH_USERNAME`/`API_AUTH_PASSWORD` from the vault when HTTP Basic is
+explicitly wanted. These infrastructure values and topology belong to
+Neeskens/Cruyff. See `.docs/m3-technical-notes.md` and
 `.docs/operations-runbook.md` for M3 operational notes.

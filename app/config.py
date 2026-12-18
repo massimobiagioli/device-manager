@@ -36,8 +36,9 @@ class Settings(BaseSettings):
     max_robotfile_bytes: int = 64 * 1024
     max_request_body_bytes: int = 64 * 1024
 
-    # API authentication (HTTP Basic). Empty password keeps local/dev tests open;
-    # production deploys must set API_AUTH_PASSWORD from the vault.
+    # Single-user console: no login prompt by default. HTTP Basic is opt-in
+    # only when API_AUTH_ENABLED=true and API_AUTH_PASSWORD is configured.
+    api_auth_enabled: bool = False
     api_auth_username: str = "operator"
     api_auth_password: SecretStr = SecretStr("")
     # CSRF defense for unsafe methods when browser credentials/auth are in use:
@@ -126,10 +127,6 @@ class Settings(BaseSettings):
 
     # Token / credential hashing
     token_bytes: int = 32
-
-    @property
-    def api_auth_enabled(self) -> bool:
-        return bool(self.api_auth_password.get_secret_value())
 
     @property
     def csrf_protection_enabled(self) -> bool:

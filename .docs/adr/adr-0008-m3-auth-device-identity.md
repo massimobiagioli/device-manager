@@ -49,3 +49,20 @@ authentication was recommended; an equivalent app-level mechanism is allowed.
 - Single shared operator credential is a label, not per-user RBAC; per-user auth
   and per-device broker ACLs remain future hardening. Real devices stay NO-GO
   until Gate P broker isolation/mTLS is closed and signed off.
+
+## Addendum 2026-12-18 — single-user console without login
+
+The owner rejected the browser Basic authentication prompt for the sole-user
+console. To keep the console immediately usable without manual changes:
+
+- HTTP Basic is now opt-in. `API_AUTH_ENABLED` defaults to `false`; when false
+  the console/API/docs/ops are open on the LAN behind Kong, `/health` reports
+  `auth.enabled: false`, no `WWW-Authenticate` challenge is sent, and a stale
+  `API_AUTH_PASSWORD` in existing Portainer env is ignored.
+- When `API_AUTH_ENABLED=true`, the existing Basic behavior applies (`401` +
+  `WWW-Authenticate`, CSRF required on unsafe methods) and `API_AUTH_PASSWORD`
+  is mandatory at startup even outside production. Production no longer fails
+  closed merely because login is disabled.
+- Device token verification/rotation (`REQUIRE_DEVICE_TOKEN=true`), security
+  headers, body caps, rate limits and audit logging remain unchanged. Gate P,
+  M3-SEC-08/02/07 and the NO-GO for real devices/production are unaffected.
