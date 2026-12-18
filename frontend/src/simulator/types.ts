@@ -1,0 +1,126 @@
+export type SimulatorLanguage = 'cpp' | 'python';
+
+export type ComponentKind =
+  | 'breadboard'
+  | 'board'
+  | 'led'
+  | 'resistor'
+  | 'pushbutton'
+  | 'power';
+
+export interface CircuitComponent {
+  id: string;
+  kind: ComponentKind;
+  x: number;
+  y: number;
+  rotation: number;
+  label?: string;
+  hardware?: string;
+  pressed?: boolean;
+}
+
+export interface WireEndpoint {
+  componentId: string;
+  portId: string;
+}
+
+export interface CircuitWire {
+  id: string;
+  from: WireEndpoint;
+  to: WireEndpoint;
+  color: string;
+}
+
+export interface CircuitState {
+  components: CircuitComponent[];
+  wires: CircuitWire[];
+}
+
+export interface SimulatorProject extends CircuitState {
+  name: string;
+  hardware: string;
+  firmwareVersion: string;
+  language: SimulatorLanguage;
+  code: string;
+  virtualDeviceId: string | null;
+}
+
+export interface SimulatorTemplate {
+  id: string;
+  hardware: string;
+  firmware_version: string;
+  language: SimulatorLanguage;
+  code: string;
+  description: string;
+  robotfile_name: string;
+  hardware_description: string;
+  firmware_description: string;
+}
+
+export interface SimulatorTemplateListResponse {
+  items: SimulatorTemplate[];
+  total: number;
+}
+
+export interface SimulatorCompileDiagnostic {
+  line: number;
+  column: number;
+  severity: string;
+  message: string;
+}
+
+export interface SimulatorCompileResult {
+  success: boolean;
+  language: SimulatorLanguage;
+  diagnostics: SimulatorCompileDiagnostic[];
+  artifact_id: string | null;
+  checksum: string | null;
+  size_bytes: number;
+  compiler: string;
+  simulated: boolean;
+  compiled_at: string | null;
+}
+
+export interface SimulatorDevice {
+  id: string;
+  device_id: string;
+  name: string;
+  hardware_uid: string;
+  hardware: string;
+  firmware_version: string;
+  language: SimulatorLanguage;
+  code: string;
+  circuit: CircuitState;
+  compiled_checksum: string | null;
+  compiled_size_bytes: number | null;
+  flashed_checksum: string | null;
+  flashed_at: string | null;
+  status: string;
+  online: boolean;
+  compatible: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SimulatorDeviceListResponse {
+  items: SimulatorDevice[];
+  total: number;
+}
+
+export interface SimulatorFlashResponse {
+  device: SimulatorDevice;
+  compile: SimulatorCompileResult;
+}
+
+export interface SimulatorIngestResponse {
+  kind: string;
+  message_id: string;
+  status: string;
+  outcome: string;
+  device_id: string;
+  command_id?: string | null;
+  command_status?: string | null;
+  late?: boolean;
+  error?: Record<string, unknown> | null;
+}

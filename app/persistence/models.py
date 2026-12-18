@@ -231,6 +231,32 @@ class Command(Base):
     )
 
 
+class SimulatorDevice(Base):
+    """Virtual device promoted from the circuit simulator (test-lab only)."""
+
+    __tablename__ = "simulator_devices"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    device_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("devices.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    hardware: Mapped[str] = mapped_column(String(64), nullable=False)
+    firmware_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    language: Mapped[str] = mapped_column(String(16), nullable=False, default="cpp")
+    code: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    circuit: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    compiled_checksum: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    compiled_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    flashed_checksum: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    flashed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+
+
 class WorkerHeartbeat(Base):
     __tablename__ = "worker_heartbeats"
 

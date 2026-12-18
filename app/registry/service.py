@@ -147,9 +147,16 @@ def authenticate_device(
     session: Session,
     envelope: Envelope,
     settings: Settings,
+    *,
+    trusted: bool = False,
 ) -> dict[str, Any] | None:
-    """Verify the per-device bearer token when token enforcement is enabled."""
-    if not settings.require_device_token:
+    """Verify the per-device bearer token when enforcement is enabled.
+
+    ``trusted`` is reserved for server-side simulator endpoints which have
+    already authorized the virtual device through the operator console; the
+    MQTT/RabbitMQ ingest path never sets it.
+    """
+    if trusted or not settings.require_device_token:
         return None
     if envelope.device_id is None or not envelope.device_token:
         return _unauthorized_token_error()
@@ -480,6 +487,7 @@ def register_device(
     settings: Settings,
     *,
     now: datetime | None = None,
+    trusted: bool = False,
 ) -> RegistrationResult:
     """Handle register (descriptor update) with immutable versioned hashes."""
     current = ensure_utc(now or utcnow())
@@ -531,7 +539,7 @@ def register_device(
             reply_topic=reply_topic,
         )
 
-    auth_error = authenticate_device(session, envelope, settings)
+    auth_error = authenticate_device(session, envelope, settings, trusted=trusted)
     if auth_error is not None:
         _record_rejected(
             session,
@@ -772,6 +780,7 @@ def heartbeat(
     settings: Settings,
     *,
     now: datetime | None = None,
+    trusted: bool = False,
 ) -> HeartbeatResult:
     """Handle a heartbeat: update last contact and online state."""
     current = ensure_utc(now or utcnow())
@@ -811,7 +820,7 @@ def heartbeat(
             error=error,
         )
 
-    auth_error = authenticate_device(session, envelope, settings)
+    auth_error = authenticate_device(session, envelope, settings, trusted=trusted)
     if auth_error is not None:
         _record_rejected(
             session,

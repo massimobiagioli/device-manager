@@ -1,4 +1,13 @@
 import type {
+  CircuitState,
+  SimulatorCompileResult,
+  SimulatorDevice,
+  SimulatorDeviceListResponse,
+  SimulatorFlashResponse,
+  SimulatorIngestResponse,
+  SimulatorTemplateListResponse,
+} from './simulator/types';
+import type {
   CommandAccepted,
   CommandDetail,
   CommandListResponse,
@@ -67,6 +76,13 @@ const ITALIAN_ERROR_MESSAGES: Record<string, string> = {
   csrf_validation_failed: 'Richiesta non valida o sessione scaduta. Ricarica la pagina e riprova.',
   payload_too_large: 'La richiesta è troppo grande.',
   dlq_unavailable: 'La coda dei messaggi non recapitati non è disponibile.',
+  template_unavailable: 'Template firmware non disponibile: hardware o firmware non sono attivi.',
+  compile_failed: 'Compilazione firmware fallita: correggi gli errori indicati.',
+  simulator_device_not_found: 'Virtual device non trovato.',
+  invalid_name: 'Nome dispositivo non valido.',
+  invalid_circuit: 'Circuito non valido o troppo grande.',
+  invalid_language: 'Linguaggio firmware non supportato.',
+  promotion_failed: 'Promozione a virtual device non riuscita.',
 };
 
 export function apiErrorMessage(error: unknown, fallback: string): string {
@@ -297,4 +313,82 @@ export function updateFirmware(
     method: 'PATCH',
     body: JSON.stringify(payload),
   });
+}
+
+
+export function getSimulatorTemplates(): Promise<SimulatorTemplateListResponse> {
+  return request<SimulatorTemplateListResponse>('/api/v1/simulator/templates');
+}
+
+export function compileSimulatorFirmware(payload: {
+  hardware: string;
+  firmware_version: string;
+  language: string;
+  code: string;
+}): Promise<SimulatorCompileResult> {
+  return request<SimulatorCompileResult>('/api/v1/simulator/compile', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listSimulatorDevices(): Promise<SimulatorDeviceListResponse> {
+  return request<SimulatorDeviceListResponse>('/api/v1/simulator/devices');
+}
+
+export function promoteSimulatorDevice(payload: {
+  name: string;
+  hardware: string;
+  firmware_version: string;
+  language: string;
+  code: string;
+  circuit: CircuitState;
+}): Promise<SimulatorDevice> {
+  return request<SimulatorDevice>('/api/v1/simulator/devices', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getSimulatorDevice(id: string): Promise<SimulatorDevice> {
+  return request<SimulatorDevice>(`/api/v1/simulator/devices/${encodeURIComponent(id)}`);
+}
+
+export function simulatorIngest(
+  id: string,
+  payload: {
+    kind: 'heartbeat' | 'channel_data' | 'command_ack' | 'command_result';
+    channel?: string;
+    payload?: Record<string, unknown>;
+    command_id?: string;
+    status?: string;
+    reason?: string;
+    result?: Record<string, unknown>;
+    error?: string;
+  },
+): Promise<SimulatorIngestResponse> {
+  return request<SimulatorIngestResponse>(
+    `/api/v1/simulator/devices/${encodeURIComponent(id)}/ingest`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function flashSimulatorDevice(
+  id: string,
+  payload: {
+    language: string;
+    code: string;
+    circuit?: CircuitState;
+  },
+): Promise<SimulatorFlashResponse> {
+  return request<SimulatorFlashResponse>(
+    `/api/v1/simulator/devices/${encodeURIComponent(id)}/flash`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
 }

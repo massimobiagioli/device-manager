@@ -15,12 +15,14 @@ import {
   FirmwareIcon,
   HardwareIcon,
   MenuIcon,
+  SimulatorIcon,
 } from './components/Icons';
 import { CommandPage } from './pages/CommandPage';
 import { DevicePage } from './pages/DevicePage';
 import { DevicesPage } from './pages/DevicesPage';
 import { FirmwarePage } from './pages/FirmwarePage';
 import { HardwarePage } from './pages/HardwarePage';
+import { SimulatorPage } from './pages/SimulatorPage';
 import type { HealthResponse } from './types';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
@@ -193,6 +195,10 @@ function AppShell() {
               <DevicesIcon className="nav-icon" />
               <span>Dispositivi</span>
             </NavLink>
+            <NavLink to="/simulator" onClick={closeMenu} aria-describedby="nav-section-operations">
+              <SimulatorIcon className="nav-icon" />
+              <span>Simulatore</span>
+            </NavLink>
             <p className="nav-section-label" id="nav-section-catalog">
               Catalogo
             </p>
@@ -228,6 +234,7 @@ function AppShell() {
               <Route path="/devices/:id" element={<DevicePage />} />
               <Route path="/hardware" element={<HardwarePage />} />
               <Route path="/firmware" element={<FirmwarePage />} />
+              <Route path="/simulator" element={<SimulatorPage />} />
               <Route path="/commands/:id" element={<CommandPage />} />
               <Route
                 path="*"

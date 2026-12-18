@@ -46,6 +46,7 @@ def test_static_serving_spa_fallback_cache_headers_and_api_priority(
             "/devices",
             "/devices/11111111-1111-4111-8111-111111111111",
             "/commands/c1a2b3c4-d5e6-4f70-8a9b-0c1d2e3f4a5b",
+            "/simulator",
         ):
             response = client.get(deep_link)
             assert response.status_code == 200

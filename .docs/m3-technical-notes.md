@@ -71,7 +71,7 @@
   on every unsafe method (console sends header, CLI must send it). Any future
   operator login must be an in-app SPA login or Kong SSO. Device token
   verification, rotation, rate limits, security headers/body caps and audit
-  labels remain; **189 Python tests** and **46 frontend tests** (2026-12-18) and Gate P/SEC-08/02/07
+  labels remain; **192 Python tests** and **58 frontend tests** (2026-12-18) and Gate P/SEC-08/02/07
   security items unchanged.
 - **Post-review hardening (M3-SEC-01/04/05/06, 2026-12-17)** — CSRF middleware
   (same-origin `Origin`/`Sec-Fetch-Site` + `X-Device-Manager-CSRF` header on

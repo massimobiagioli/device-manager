@@ -23,6 +23,7 @@ EXPECTED_TABLES = {
     "message_rollup_hourly",
     "messages",
     "robotfiles",
+    "simulator_devices",
     "worker_heartbeats",
 }
 
@@ -71,6 +72,20 @@ def test_alembic_upgrade_is_idempotent_on_sqlite(tmp_path) -> None:
         assert "compatibility_disabled" in {
             column["name"] for column in inspect(engine).get_columns("devices")
         }
+        simulator_columns = {
+            column["name"] for column in inspect(engine).get_columns("simulator_devices")
+        }
+        assert {
+            "device_id",
+            "hardware",
+            "firmware_version",
+            "language",
+            "code",
+            "circuit",
+            "compiled_checksum",
+            "flashed_checksum",
+            "flashed_at",
+        } <= simulator_columns
     finally:
         engine.dispose()
 

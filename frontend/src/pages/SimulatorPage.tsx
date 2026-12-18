@@ -1,0 +1,861 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  apiErrorMessage,
+  compileSimulatorFirmware,
+  flashSimulatorDevice,
+  getDevice,
+  getSimulatorTemplates,
+  listCommands,
+  listMessages,
+  listSimulatorDevices,
+  promoteSimulatorDevice,
+  simulatorIngest,
+} from '../api';
+import { CommandStatusBadge } from '../components/Badges';
+import { ToggleSwitch } from '../components/ToggleSwitch';
+import { formatDate, messageKindLabel, messageOutcomeLabel, payloadPreview } from '../lib/format';
+import type { CommandDetail, DeviceDetail, MessageItem } from '../types';
+import { CircuitCanvas } from '../simulator/CircuitCanvas';
+import { FlashWizard } from '../simulator/FlashWizard';
+import { SimulatorCodeEditor } from '../simulator/SimulatorCodeEditor';
+import {
+  createDefaultProject,
+  defaultStarterCircuit,
+  syncBoardComponent,
+  validateProjectShape,
+} from '../simulator/circuit';
+import type {
+  SimulatorCompileResult,
+  SimulatorDevice,
+  SimulatorFlashResponse,
+  SimulatorProject,
+  SimulatorTemplate,
+} from '../simulator/types';
+
+const STORAGE_KEY = 'device-manager.simulator.project.v1';
+
+function readStoredProject(): SimulatorProject | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    return validateProjectShape(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredProject(project: SimulatorProject): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
+  } catch {
+    // Storage is optional (private mode/quota); the backend remains authoritative.
+  }
+}
+
+export function SimulatorPage() {
+  const [templates, setTemplates] = useState<SimulatorTemplate[]>([]);
+  const [simDevices, setSimDevices] = useState<SimulatorDevice[]>([]);
+  const [project, setProject] = useState<SimulatorProject>(() => createDefaultProject());
+  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [compiling, setCompiling] = useState(false);
+  const [compileResult, setCompileResult] = useState<SimulatorCompileResult | null>(null);
+  const [compileError, setCompileError] = useState<string | null>(null);
+  const [flashOpen, setFlashOpen] = useState(false);
+  const [virtualBusy, setVirtualBusy] = useState(false);
+  const [virtualError, setVirtualError] = useState<string | null>(null);
+  const [virtualMessage, setVirtualMessage] = useState<string | null>(null);
+  const [deviceDetail, setDeviceDetail] = useState<DeviceDetail | null>(null);
+  const [commands, setCommands] = useState<CommandDetail[]>([]);
+  const [messages, setMessages] = useState<MessageItem[]>([]);
+  const [temperature, setTemperature] = useState('24.5');
+  const [relayOn, setRelayOn] = useState(false);
+
+  const selectedTemplate = templates.find(
+    (item) =>
+      item.hardware === project.hardware && item.firmware_version === project.firmwareVersion,
+  );
+  const hardwareCodes = useMemo(
+    () => [...new Set(templates.map((item) => item.hardware))],
+    [templates],
+  );
+  const activeSim = project.virtualDeviceId
+    ? simDevices.find((device) => device.id === project.virtualDeviceId) || null
+    : null;
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [templateResponse, deviceResponse] = await Promise.all([
+        getSimulatorTemplates(),
+        listSimulatorDevices(),
+      ]);
+      setTemplates(templateResponse.items);
+      setSimDevices(deviceResponse.items);
+      const stored = readStoredProject();
+      let next = stored || createDefaultProject();
+      if (next.virtualDeviceId && !deviceResponse.items.some((d) => d.id === next.virtualDeviceId)) {
+        next = { ...next, virtualDeviceId: null };
+      }
+      const match =
+        templateResponse.items.find(
+          (item) =>
+            item.hardware === next.hardware &&
+            item.firmware_version === next.firmwareVersion,
+        ) || templateResponse.items[0];
+      if (!next.code && match) {
+        next = {
+          ...next,
+          hardware: match.hardware,
+          firmwareVersion: match.firmware_version,
+          language: match.language,
+          code: match.code,
+          components: syncBoardComponent(next, match.hardware).components,
+        };
+      }
+      setProject(next);
+      setLoaded(true);
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Errore nel caricamento del simulatore.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    if (loaded) {
+      saveStoredProject(project);
+    }
+  }, [loaded, project]);
+
+  function updateProject(patch: Partial<SimulatorProject>) {
+    const affectsCompile =
+      patch.code !== undefined ||
+      patch.hardware !== undefined ||
+      patch.firmwareVersion !== undefined ||
+      patch.language !== undefined;
+    if (affectsCompile) {
+      setCompileResult(null);
+      setCompileError(null);
+    }
+    setProject((previous) => ({ ...previous, ...patch }));
+  }
+
+  function handleCircuitChange(circuit: {
+    components: SimulatorProject['components'];
+    wires: SimulatorProject['wires'];
+  }) {
+    setProject((previous) => ({
+      ...previous,
+      components: circuit.components,
+      wires: circuit.wires,
+    }));
+  }
+
+  function handleTemplateChange(templateId: string) {
+    const template = templates.find((item) => item.id === templateId);
+    if (!template) {
+      return;
+    }
+    setCompileResult(null);
+    setCompileError(null);
+    setProject((previous) => ({
+      ...previous,
+      hardware: template.hardware,
+      firmwareVersion: template.firmware_version,
+      language: template.language,
+      code: template.code,
+      components: syncBoardComponent(previous, template.hardware).components,
+    }));
+  }
+
+  const compileProject = useCallback(async (): Promise<SimulatorCompileResult> => {
+    setCompiling(true);
+    setCompileError(null);
+    try {
+      const result = await compileSimulatorFirmware({
+        hardware: project.hardware,
+        firmware_version: project.firmwareVersion,
+        language: project.language,
+        code: project.code,
+      });
+      setCompileResult(result);
+      return result;
+    } catch (err) {
+      setCompileResult(null);
+      throw err;
+    } finally {
+      setCompiling(false);
+    }
+  }, [
+    project.code,
+    project.firmwareVersion,
+    project.hardware,
+    project.language,
+  ]);
+
+  function handleCompileClick() {
+    void compileProject().catch((err: unknown) => {
+      setCompileError(apiErrorMessage(err, 'Compilazione firmware non riuscita.'));
+    });
+  }
+
+  const promoteProject = useCallback(
+    async (name: string): Promise<SimulatorDevice> => {
+      const created = await promoteSimulatorDevice({
+        name: name.trim() || project.name || 'Virtual device',
+        hardware: project.hardware,
+        firmware_version: project.firmwareVersion,
+        language: project.language,
+        code: project.code,
+        circuit: { components: project.components, wires: project.wires },
+      });
+      setSimDevices((previous) => [
+        created,
+        ...previous.filter((item) => item.id !== created.id),
+      ]);
+      setProject((previous) => ({
+        ...previous,
+        name: created.name,
+        virtualDeviceId: created.id,
+      }));
+      return created;
+    },
+    [project],
+  );
+
+  async function handlePromoteClick() {
+    setVirtualBusy(true);
+    setVirtualError(null);
+    setVirtualMessage(null);
+    try {
+      const created = await promoteProject(project.name);
+      setVirtualMessage(`Virtual device creato: ${created.name} (${created.hardware_uid}).`);
+    } catch (err) {
+      setVirtualError(apiErrorMessage(err, 'Promozione a virtual device non riuscita.'));
+    } finally {
+      setVirtualBusy(false);
+    }
+  }
+
+  const flashProject = useCallback(
+    async (simDeviceId: string): Promise<SimulatorFlashResponse> => {
+      const result = await flashSimulatorDevice(simDeviceId, {
+        language: project.language,
+        code: project.code,
+        circuit: { components: project.components, wires: project.wires },
+      });
+      setSimDevices((previous) =>
+        previous.map((item) => (item.id === result.device.id ? result.device : item)),
+      );
+      setCompileResult(result.compile);
+      setCompileError(null);
+      setProject((previous) => ({ ...previous, virtualDeviceId: result.device.id }));
+      return result;
+    },
+    [project.code, project.components, project.language, project.wires],
+  );
+
+  function handleSelectVirtualDevice(id: string) {
+    setVirtualError(null);
+    setVirtualMessage(null);
+    if (!id) {
+      setProject((previous) => ({ ...previous, virtualDeviceId: null }));
+      return;
+    }
+    const found = simDevices.find((device) => device.id === id);
+    if (!found) {
+      return;
+    }
+    setCompileResult(null);
+    setCompileError(null);
+    setProject({
+      name: found.name,
+      hardware: found.hardware,
+      firmwareVersion: found.firmware_version,
+      language: found.language,
+      code: found.code,
+      components: found.circuit?.components || [],
+      wires: found.circuit?.wires || [],
+      virtualDeviceId: found.id,
+    });
+  }
+
+  const loadVirtualState = useCallback(async () => {
+    if (!activeSim) {
+      return;
+    }
+    try {
+      const [device, commandResponse, messageResponse] = await Promise.all([
+        getDevice(activeSim.device_id),
+        listCommands(activeSim.device_id, { limit: 10 }),
+        listMessages(activeSim.device_id, { limit: 6 }),
+      ]);
+      setDeviceDetail(device);
+      setCommands(commandResponse.items);
+      setMessages(messageResponse.items);
+    } catch (err) {
+      setVirtualError(apiErrorMessage(err, 'Impossibile aggiornare lo stato del virtual device.'));
+    }
+  }, [activeSim]);
+
+  useEffect(() => {
+    if (!activeSim) {
+      setDeviceDetail(null);
+      setCommands([]);
+      setMessages([]);
+      return;
+    }
+    void loadVirtualState();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') {
+        void loadVirtualState();
+      }
+    }, 5000);
+    const heartbeatTimer = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden' && activeSim.online) {
+        void simulatorIngest(activeSim.id, {
+          kind: 'heartbeat',
+          payload: { uptime_s: 60 },
+        }).catch(() => undefined);
+      }
+    }, 20000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearInterval(heartbeatTimer);
+    };
+  }, [activeSim, loadVirtualState]);
+
+  async function runIngest(
+    payload: Parameters<typeof simulatorIngest>[1],
+    successMessage: string,
+  ) {
+    if (!activeSim) {
+      return;
+    }
+    setVirtualBusy(true);
+    setVirtualError(null);
+    setVirtualMessage(null);
+    try {
+      const response = await simulatorIngest(activeSim.id, payload);
+      if (response.outcome === 'ok') {
+        setVirtualMessage(successMessage);
+      } else {
+        const detail =
+          response.error && typeof response.error.message === 'string'
+            ? response.error.message
+            : 'Messaggio rifiutato dal server.';
+        setVirtualError(detail);
+      }
+      await loadVirtualState();
+    } catch (err) {
+      setVirtualError(apiErrorMessage(err, 'Invio messaggio dal virtual device non riuscito.'));
+    } finally {
+      setVirtualBusy(false);
+    }
+  }
+
+  function sendHeartbeat() {
+    void runIngest(
+      { kind: 'heartbeat', payload: { uptime_s: 120 } },
+      'Heartbeat inviato al backend.',
+    );
+  }
+
+  function sendTelemetry() {
+    const value = Number(temperature);
+    if (!Number.isFinite(value) || value < -40 || value > 85) {
+      setVirtualError('Temperatura non valida: usa un valore tra -40 e 85 °C.');
+      return;
+    }
+    void runIngest(
+      {
+        kind: 'channel_data',
+        channel: 'telemetry',
+        payload: { temperature: value, relay_on: relayOn },
+      },
+      'Telemetria inviata tramite il canale telemetry.',
+    );
+  }
+
+  function ackCommand(command: CommandDetail, accepted: boolean) {
+    void runIngest(
+      {
+        kind: 'command_ack',
+        command_id: command.id,
+        status: accepted ? 'accepted' : 'rejected',
+        ...(accepted ? {} : { reason: 'Comando rifiutato dal simulatore' }),
+      },
+      accepted ? `Comando ${command.name} confermato.` : `Comando ${command.name} rifiutato.`,
+    );
+  }
+
+  function completeCommand(command: CommandDetail, succeeded: boolean) {
+    if (succeeded && command.name === 'set_relay' && typeof command.params.on === 'boolean') {
+      setRelayOn(command.params.on);
+    }
+    void runIngest(
+      {
+        kind: 'command_result',
+        command_id: command.id,
+        status: succeeded ? 'succeeded' : 'failed',
+        ...(succeeded
+          ? { result: { ok: true, simulated: true } }
+          : { error: 'Esecuzione fallita nel simulatore' }),
+      },
+      succeeded
+        ? `Comando ${command.name} completato con successo.`
+        : `Comando ${command.name} segnalato come fallito.`,
+    );
+  }
+
+  const inboxCommands = commands.filter((command) =>
+    ['pending', 'sent', 'acked'].includes(command.status),
+  );
+
+  if (loading && templates.length === 0) {
+    return (
+      <p role="status" className="loading">
+        Caricamento simulatore...
+      </p>
+    );
+  }
+
+  return (
+    <section aria-labelledby="simulator-heading" className="stack sim-page">
+      <div className="page-header">
+        <div>
+          <p className="eyebrow">RAD / IDE</p>
+          <h1 id="simulator-heading">Simulatore di circuiti</h1>
+          <p className="muted">
+            Progetta il circuito, scrivi e compila il firmware, promuovilo a virtual device e
+            interagisci con i suoi messaggi. Ambiente test-lab: il Flash è virtuale, nessun
+            hardware fisico viene programmato.
+          </p>
+        </div>
+        <div className="button-row page-actions">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => handleCircuitChange(defaultStarterCircuit())}
+          >
+            Carica esempio
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={handleCompileClick}
+            disabled={compiling || !project.code.trim()}
+          >
+            {compiling ? 'Compilazione...' : 'Compila'}
+          </button>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => setFlashOpen(true)}
+            disabled={!project.code.trim() || templates.length === 0}
+          >
+            Flash
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="error-banner" role="alert">
+          <p>{error}</p>
+          <button type="button" className="secondary" onClick={() => void loadData()}>
+            Riprova
+          </button>
+        </div>
+      )}
+
+      {!loaded && !error ? (
+        <p role="status" className="loading">
+          Caricamento simulatore...
+        </p>
+      ) : loaded ? (
+        <>
+          <div className="panel sim-project-bar">
+            <div className="field">
+              <label htmlFor="sim-project-name">Nome progetto</label>
+              <input
+                id="sim-project-name"
+                value={project.name}
+                onChange={(event) => updateProject({ name: event.target.value })}
+                autoComplete="off"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="sim-template-select">Template firmware</label>
+              <select
+                id="sim-template-select"
+                value={selectedTemplate?.id || ''}
+                onChange={(event) => handleTemplateChange(event.target.value)}
+              >
+                {!selectedTemplate && <option value="">Seleziona template...</option>}
+                {templates.map((template) => (
+                  <option key={template.id} value={template.id}>
+                    {template.hardware} · {template.firmware_version} ·{' '}
+                    {template.language === 'python' ? 'MicroPython' : 'C++'}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sim-template-summary">
+              {selectedTemplate ? (
+                <>
+                  <strong>{selectedTemplate.hardware}</strong> · firmware{' '}
+                  {selectedTemplate.firmware_version}
+                  <div className="muted">
+                    {selectedTemplate.hardware_description || selectedTemplate.description}
+                  </div>
+                </>
+              ) : (
+                <span className="muted">
+                  Nessun template selezionato: scegli una versione dal catalogo per precaricare
+                  il codice.
+                </span>
+              )}
+            </div>
+          </div>
+
+          <CircuitCanvas
+            circuit={{ components: project.components, wires: project.wires }}
+            hardwareCodes={hardwareCodes}
+            onChange={handleCircuitChange}
+          />
+
+          <div className="sim-lower-grid">
+            <section className="panel sim-code-panel" aria-labelledby="sim-code-heading">
+              <div className="section-header sim-panel-header">
+                <div>
+                  <h2 id="sim-code-heading">Editor firmware</h2>
+                  <p className="muted">
+                    {project.language === 'python' ? 'MicroPython' : 'C++ / Arduino'} ·{' '}
+                    {project.hardware} {project.firmwareVersion} · Ctrl+Invio per compilare
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={handleCompileClick}
+                  disabled={compiling || !project.code.trim()}
+                >
+                  {compiling ? 'Compilazione...' : 'Compila'}
+                </button>
+              </div>
+              <SimulatorCodeEditor
+                code={project.code}
+                language={project.language}
+                onChange={(code) => updateProject({ code })}
+                onCompile={handleCompileClick}
+                diagnostics={compileResult?.diagnostics || []}
+              />
+              {compileError && (
+                <p className="error-banner" role="alert">
+                  {compileError}
+                </p>
+              )}
+              {compileResult && (
+                <div
+                  className={`sim-compile-result ${compileResult.success ? 'is-success' : 'is-error'}`}
+                  role="status"
+                >
+                  {compileResult.success ? (
+                    <>
+                      <strong>Compilazione riuscita.</strong> {compileResult.artifact_id} ·{' '}
+                      {compileResult.size_bytes} byte · checksum{' '}
+                      <code title={compileResult.checksum || undefined}>
+                        {compileResult.checksum?.slice(0, 16)}…
+                      </code>
+                    </>
+                  ) : (
+                    <>
+                      <strong>Compilazione non riuscita.</strong> Correggi gli errori e riprova.
+                    </>
+                  )}
+                  {compileResult.diagnostics.length > 0 && (
+                    <ul className="sim-diagnostics">
+                      {compileResult.diagnostics.map((item, index) => (
+                        <li
+                          key={`${item.line}-${item.column}-${index}`}
+                          className={item.severity === 'error' ? 'is-error' : ''}
+                        >
+                          riga {item.line}, colonna {item.column}: {item.message}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <span className="muted">
+                    Compilatore virtuale {compileResult.compiler} (test-lab): genera un
+                    artefatto simulato per il Flash virtuale.
+                  </span>
+                </div>
+              )}
+            </section>
+
+            <section className="panel sim-device-panel" aria-labelledby="sim-device-heading">
+              <div className="section-header sim-panel-header">
+                <div>
+                  <h2 id="sim-device-heading">Virtual device</h2>
+                  <p className="muted">
+                    Promuovi il circuito a dispositivo simulato e scambia messaggi con il backend.
+                  </p>
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="sim-device-select">Virtual device del progetto</label>
+                <select
+                  id="sim-device-select"
+                  value={project.virtualDeviceId || ''}
+                  onChange={(event) => handleSelectVirtualDevice(event.target.value)}
+                >
+                  <option value="">Nessuno (nuovo progetto)</option>
+                  {simDevices.map((device) => (
+                    <option key={device.id} value={device.id}>
+                      {device.name} · {device.hardware} {device.firmware_version}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {virtualError && (
+                <p className="error-banner" role="alert">
+                  {virtualError}
+                </p>
+              )}
+              {virtualMessage && (
+                <p className="success-banner" role="status">
+                  {virtualMessage}
+                </p>
+              )}
+
+              {!activeSim ? (
+                <>
+                  <p className="muted">
+                    Il progetto corrente non è ancora un virtual device. La promozione registra una
+                    board simulata con descriptor, token interno e stato online, visibile anche in
+                    Dispositivi.
+                  </p>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => void handlePromoteClick()}
+                    disabled={virtualBusy || !project.code.trim()}
+                  >
+                    {virtualBusy ? 'Promozione...' : 'Promuovi a virtual device'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <dl className="summary-grid sim-device-summary">
+                    <div>
+                      <dt>Stato</dt>
+                      <dd>
+                        <span
+                          className={`badge ${activeSim.online ? 'badge-online' : 'badge-offline'}`}
+                        >
+                          {deviceDetail?.status === 'disabled'
+                            ? 'Disabilitato'
+                            : activeSim.online
+                              ? 'Online'
+                              : 'Offline'}
+                        </span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Hardware UID</dt>
+                      <dd>
+                        <code>{activeSim.hardware_uid}</code>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Firmware flash</dt>
+                      <dd>
+                        {activeSim.flashed_at
+                          ? `${formatDate(activeSim.flashed_at)} · ${activeSim.flashed_checksum?.slice(0, 8)}…`
+                          : 'Mai flashato'}
+                      </dd>
+                    </div>
+                  </dl>
+                  <div className="button-row sim-device-actions">
+                    <Link
+                      className="button-link secondary"
+                      to={`/devices/${activeSim.device_id}`}
+                    >
+                      Apri nella console
+                    </Link>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={sendHeartbeat}
+                      disabled={virtualBusy}
+                    >
+                      Invia heartbeat
+                    </button>
+                  </div>
+
+                  <div className="sim-telemetry-box">
+                    <h3>Dati in uscita</h3>
+                    <div className="sim-telemetry-grid">
+                      <div className="field">
+                        <label htmlFor="sim-temperature">Temperatura (°C)</label>
+                        <input
+                          id="sim-temperature"
+                          type="number"
+                          min={-40}
+                          max={85}
+                          step="0.1"
+                          value={temperature}
+                          onChange={(event) => setTemperature(event.target.value)}
+                        />
+                      </div>
+                      <div className="field field-switch">
+                        <span className="field-label" id="sim-relay-label">
+                          Relè virtuale
+                        </span>
+                        <ToggleSwitch
+                          id="sim-relay"
+                          checked={relayOn}
+                          onChange={setRelayOn}
+                          activeLabel="ON"
+                          inactiveLabel="OFF"
+                          ariaLabel="Relè virtuale"
+                        />
+                      </div>
+                      <div className="field sim-telemetry-action">
+                        <button
+                          type="button"
+                          className="primary"
+                          onClick={sendTelemetry}
+                          disabled={virtualBusy}
+                        >
+                          Invia telemetria
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="sim-inbox">
+                    <h3>Comandi in arrivo</h3>
+                    {inboxCommands.length === 0 ? (
+                      <p className="muted">
+                        Nessun comando in attesa. Invia un comando dalla pagina Dispositivo e
+                        comparirà qui.
+                      </p>
+                    ) : (
+                      <ul className="sim-command-list">
+                        {inboxCommands.map((command) => (
+                          <li key={command.id} className="sim-command-item">
+                            <div className="sim-command-head">
+                              <strong>{command.name}</strong>
+                              <CommandStatusBadge status={command.status} />
+                            </div>
+                            <span className="muted">
+                              {formatDate(command.issued_at)}
+                              {Object.keys(command.params).length > 0
+                                ? ` · ${payloadPreview(command.params)}`
+                                : ''}
+                            </span>
+                            <div className="button-row">
+                              {(command.status === 'pending' || command.status === 'sent') && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="primary"
+                                    onClick={() => ackCommand(command, true)}
+                                    disabled={virtualBusy}
+                                  >
+                                    Conferma ricezione
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="secondary"
+                                    onClick={() => ackCommand(command, false)}
+                                    disabled={virtualBusy}
+                                  >
+                                    Rifiuta
+                                  </button>
+                                </>
+                              )}
+                              {command.status === 'acked' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="primary"
+                                    onClick={() => completeCommand(command, true)}
+                                    disabled={virtualBusy}
+                                  >
+                                    Invia esito positivo
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="secondary"
+                                    onClick={() => completeCommand(command, false)}
+                                    disabled={virtualBusy}
+                                  >
+                                    Invia esito negativo
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div className="sim-message-log">
+                    <h3>Messaggi recenti del virtual device</h3>
+                    {messages.length === 0 ? (
+                      <p className="muted">Nessun messaggio scambiato con il backend.</p>
+                    ) : (
+                      <ul className="sim-message-list">
+                        {messages.map((message) => (
+                          <li key={message.id}>
+                            <span className="muted">{formatDate(message.received_at)}</span>{' '}
+                            <strong>{messageKindLabel(message.kind)}</strong>{' '}
+                            <span
+                              className={`badge ${message.outcome === 'ok' ? 'badge-online' : 'badge-error'}`}
+                            >
+                              {messageOutcomeLabel(message.outcome)}
+                            </span>
+                            <div className="sim-message-payload mono">
+                              {message.channel ? `${message.channel} · ` : ''}
+                              {payloadPreview(message.payload)}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </>
+              )}
+            </section>
+          </div>
+
+          <FlashWizard
+            open={flashOpen}
+            project={project}
+            templates={templates}
+            simDevices={simDevices}
+            onClose={() => setFlashOpen(false)}
+            onCompile={compileProject}
+            onPromote={promoteProject}
+            onFlash={flashProject}
+          />
+        </>
+      ) : null}
+    </section>
+  );
+}

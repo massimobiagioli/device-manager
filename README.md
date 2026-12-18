@@ -71,6 +71,7 @@ app/
   main.py       API app factory (`uvicorn app.main:app`)
   celery_app.py Celery app: AMQPS broker, durable `dm.celery`, Beat schedule
   tasks.py      Celery tasks: ingest, command dispatch, heartbeat/sweeps/rollups/retention
+  simulator/    circuit simulator templates, virtual compiler, virtual device service
   ingest_gateway.py raw ingress relay (`python -m app.ingest_gateway`) -> Celery tasks
   worker.py     legacy single-process worker fallback (`python -m app.worker`)
 frontend/       React + TypeScript + Vite operator console
@@ -141,6 +142,16 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   `description`, `active`; `hardware_id` and `version` are immutable after
   creation, PATCH accepts `description` and `active`; list responses include
   `hardware_code` and natural version order; unique per hardware/version.
+- `GET /api/v1/simulator/templates`, `POST /api/v1/simulator/compile`,
+  `GET/POST /api/v1/simulator/devices`, `GET /api/v1/simulator/devices/{id}`,
+  `POST /api/v1/simulator/devices/{id}/ingest`, `POST /api/v1/simulator/devices/{id}/flash`
+  — circuit simulator templates preloaded from active catalog hardware/firmware
+  versions, deterministic virtual firmware compiler (C++/Arduino syntax checks
+  for ESP boards, Python AST checks for RPI_PICO), virtual device promotion
+  (real registry device with descriptor + trusted simulator ingress for
+  heartbeat/channel_data/command_ack/command_result), and the virtual Flash
+  wizard endpoint. No physical hardware is flashed; test-lab only. See
+  `.docs/analysis/circuit-simulator.md`.
 - `GET /api/v1/devices` — filters `status`, `online`, `hardware` (catalog code
   or hardware code observed on a device), `firmware_version`, `compatible`
   (`true`/`false`); sorting `sort` (`name`,

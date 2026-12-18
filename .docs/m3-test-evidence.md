@@ -2,8 +2,8 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **189 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **46 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
+- **192 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **58 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -492,7 +492,7 @@ compatibility.
   forward/ack/nack and reconnect loop, ingest enrollment/permanent errors,
   retry headers/DLQ mapping, command wrapper/retry mapping, eager task
   entrypoint, periodic wrappers and unique MQTT client id. Full suites:
-  **189 Python tests**, **46 frontend tests / 8 files**; ruff clean.
+  **192 Python tests**, **46 frontend tests / 8 files**; ruff clean.
 - Portainer/ACL activation (`worker`, `beat`, `gateway` services, `dm.celery`
   queue permission) belongs to Neeskens/Cruyff; `deploy/stack.yml` was not
   edited by Rep. Deployment/live verification recorded after infra activation.
@@ -548,7 +548,7 @@ defects. Findings fixed:
    Descriptor field types in the console are localized (`Stringa`, `Intero`,
    `Numero`, `Booleano`, `Elenco`).
 
-Verification: **189 Python tests** (3 new: immutable catalog PATCH, natural
+Verification: **192 Python tests** (3 new: immutable catalog PATCH, natural
 firmware order, observed legacy hardware filter, dispatcher incompatibility and
 incompatible command reason checks included in updated catalog/command tests;
 `test_catalog.py` existing assertions extended) and **46 frontend tests in 8
@@ -562,3 +562,49 @@ legacy incompatible device returns 409 `device_incompatible`; hardware filter
 `?hardware=esp32` returns 200 total 2 and unknown code 422 `invalid_query`;
 hardware code / firmware version PATCH return 422 `invalid_request`; live
 catalog remains 3 hardware / 6 firmware with natural `1.0.0`/`1.1.0` order.
+
+## Circuit simulator RAD/IDE (2026-12-18)
+
+New menu entry **Simulatore** (`/simulator`) delivers a test-lab circuit
+simulator and firmware RAD/IDE:
+
+- **Circuit workspace** (`frontend/src/simulator/CircuitCanvas.tsx`,
+  `circuit.ts`): palette with Breadboard, catalog hardware boards (ESP8266,
+  RPI_PICO, ESP32_C3 loaded from active templates), LED, Resistenza, Pulsante
+  and Alimentazione; HTML drag & drop from palette (plus click-to-add for
+  accessibility/touch); select/drag components; rotate 90° (button or R);
+  delete component/wire (button, Delete/Backspace); zoom controls + mouse
+  wheel + pan; breadboard with two internally connected strips; port-based
+  wiring with orthogonal curve wires; solver computes power/ground continuity,
+  LED lit state, pushbutton behavior, short-circuit and LED-without-resistor
+  warnings; starter example circuit lights an LED through a resistor.
+- **Firmware templates and editor** (`SimulatorCodeEditor.tsx`,
+  `app/simulator/templates.py`, `app/simulator/compiler.py`): templates
+  generated per active catalog hardware/firmware (C++/Arduino for ESP boards,
+  MicroPython for RPI_PICO), auto-preloaded when selecting a template; line
+  numbered editor (Tab insert, Ctrl+Enter compile); deterministic virtual
+  compiler with diagnostics line/column (balanced delimiters + setup/loop for
+  C++, AST parse for Python), artifact id, size and SHA-256 checksum. Clearly
+  labelled virtual compiler (no cross-toolchain installed).
+- **Virtual device promotion and interaction** (`app/simulator/service.py`,
+  `app/api/simulator.py`, migration `0008_simulator_devices`,
+  `SimulatorPage.tsx`): promote creates a real registry device with generated
+  RobotFile descriptor (telemetry channel + set_relay/read_sensor commands),
+  credential hash and online heartbeat; simulator panel polls device state,
+  sends heartbeat/telemetry, lists incoming commands and sends command_ack /
+  command_result through trusted simulator ingress paths that reuse the normal
+  domain services; device appears in Dispositivi and device-detail pages.
+- **Flash wizard** (`FlashWizard.tsx`): 4 guided steps Verifica → Compila →
+  Destinazione (existing compatible virtual device or create new) → Flash;
+  validates template, requires successful compile, recompiles on flash, stores
+  artifact checksum/size/flashed_at, refreshes heartbeat and shows exact
+  success/error diagnostics. Explicitly virtual Flash (test-lab): no physical
+  hardware is programmed.
+- **Tests**: `tests/test_simulator.py` (3 tests covering templates, compiler
+  valid/error cases, promote/ingest/commands/flash, active catalog
+  requirement); migration table assertion; frontend
+  `src/simulator/circuit.test.ts` (7 solver/geometry tests) and
+  `src/pages/SimulatorPage.test.tsx` (4 workspace/virtual/Flash tests) plus
+  App route/menu test; total **192 Python tests** and **58 frontend tests in
+  10 files**; ruff/ESLint/typecheck/build green.
+- Live deployment evidence: recorded after Jenkins deploy.

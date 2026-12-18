@@ -179,6 +179,29 @@ export function FirmwareIcon(props: IconProps) {
   );
 }
 
+export function SimulatorIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      <path d="M4 6h4M16 6h4M4 18h4M16 18h4M8 6v12M16 6v12" />
+      <circle cx="8" cy="12" r="2.5" />
+      <circle cx="16" cy="10" r="2" />
+      <path d="M10.5 12h3.5M14 10V7" />
+    </svg>
+  );
+}
+
 export function MenuIcon(props: IconProps) {
   return (
     <svg

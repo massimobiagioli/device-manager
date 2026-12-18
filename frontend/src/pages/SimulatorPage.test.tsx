@@ -1,0 +1,461 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SimulatorPage } from './SimulatorPage';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const TEMPLATES = {
+  items: [
+    {
+      id: 'ESP8266:1.0.0',
+      hardware: 'ESP8266',
+      firmware_version: '1.0.0',
+      language: 'cpp',
+      code: 'void setup() {}\nvoid loop() {}\n',
+      description: 'Template cpp per ESP8266 1.0.0',
+      robotfile_name: 'sim-esp8266',
+      hardware_description: 'ESP8266 test board',
+      firmware_description: 'firmware 1.0.0',
+    },
+    {
+      id: 'RPI_PICO:1.0.0',
+      hardware: 'RPI_PICO',
+      firmware_version: '1.0.0',
+      language: 'python',
+      code: 'from machine import Pin\nprint("ok")\n',
+      description: 'Template python per RPI_PICO 1.0.0',
+      robotfile_name: 'sim-rpi-pico',
+      hardware_description: 'Pico board',
+      firmware_description: 'firmware 1.0.0',
+    },
+  ],
+  total: 2,
+};
+
+const COMPILE_OK = {
+  success: true,
+  language: 'cpp',
+  diagnostics: [],
+  artifact_id: 'simfw-esp8266-1.0.0-abcdef123456',
+  checksum: 'a'.repeat(64),
+  size_bytes: 42,
+  compiler: 'device-manager-simc-1',
+  simulated: true,
+  compiled_at: '2026-12-18T11:00:00Z',
+};
+
+const COMPILE_ERROR = {
+  ...COMPILE_OK,
+  success: false,
+  artifact_id: null,
+  checksum: null,
+  diagnostics: [{ line: 1, column: 14, severity: 'error', message: 'Parentesi `{` non chiusa' }],
+};
+
+const SIM_DEVICE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const DEVICE_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+function simDevice(overrides: Record<string, unknown> = {}) {
+  return {
+    id: SIM_DEVICE_ID,
+    device_id: DEVICE_ID,
+    name: 'Banco prova',
+    hardware_uid: 'sim-abc123',
+    hardware: 'ESP8266',
+    firmware_version: '1.0.0',
+    language: 'cpp',
+    code: 'void setup() {}\nvoid loop() {}\n',
+    circuit: { components: [], wires: [] },
+    compiled_checksum: 'a'.repeat(64),
+    compiled_size_bytes: 42,
+    flashed_checksum: null,
+    flashed_at: null,
+    status: 'active',
+    online: true,
+    compatible: true,
+    last_seen_at: '2026-12-18T11:00:00Z',
+    created_at: '2026-12-18T11:00:00Z',
+    updated_at: '2026-12-18T11:00:00Z',
+    ...overrides,
+  };
+}
+
+const DEVICE_DETAIL = {
+  id: DEVICE_ID,
+  hardware_uid: 'sim-abc123',
+  name: 'Banco prova',
+  hardware: 'ESP8266',
+  firmware_version: '1.0.0',
+  status: 'active',
+  compatible: true,
+  online: true,
+  state: 'online',
+  last_seen_at: '2026-12-18T11:00:00Z',
+  last_heartbeat_at: '2026-12-18T11:00:00Z',
+  enrolled_at: '2026-12-18T11:00:00Z',
+  updated_at: '2026-12-18T11:00:00Z',
+  active_descriptor_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  descriptor_version: 1,
+  active_descriptor: null,
+  last_command: null,
+};
+
+interface MockOptions {
+  compile?: 'ok' | 'error' | 'fail-second';
+  commands?: Array<Record<string, unknown>>;
+  createDevice?: boolean;
+}
+
+function makeFetch(options: MockOptions = {}) {
+  let compileCalls = 0;
+  let simDevices = options.createDevice ? [simDevice()] : [];
+  let commands = options.commands || [];
+  const ingestCalls: Array<Record<string, unknown>> = [];
+  const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method || 'GET';
+    if (url.endsWith('/api/v1/simulator/templates')) {
+      return Promise.resolve(jsonResponse(TEMPLATES));
+    }
+    if (url.endsWith('/api/v1/simulator/devices') && method === 'GET') {
+      return Promise.resolve(jsonResponse({ items: simDevices, total: simDevices.length }));
+    }
+    if (url.endsWith('/api/v1/simulator/devices') && method === 'POST') {
+      const body = JSON.parse(String(init?.body)) as { name: string };
+      const created = simDevice({ name: body.name });
+      simDevices = [created, ...simDevices];
+      return Promise.resolve(jsonResponse(created, 201));
+    }
+    if (url.endsWith('/api/v1/simulator/compile') && method === 'POST') {
+      compileCalls += 1;
+      if (options.compile === 'error') {
+        return Promise.resolve(jsonResponse(COMPILE_ERROR));
+      }
+      if (options.compile === 'fail-second' && compileCalls === 2) {
+        return Promise.resolve(jsonResponse(COMPILE_ERROR));
+      }
+      const body = JSON.parse(String(init?.body)) as { language: string };
+      return Promise.resolve(
+        jsonResponse({
+          ...COMPILE_OK,
+          language: body.language,
+          artifact_id: `simfw-${body.language}-abcdef123456`,
+        }),
+      );
+    }
+    if (url.endsWith('/api/v1/simulator/devices') === false && url.includes('/api/v1/simulator/devices/') && url.endsWith('/ingest')) {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      ingestCalls.push(body);
+      if (body.kind === 'command_ack' && body.status === 'accepted') {
+        commands = commands.map((command) =>
+          command.id === body.command_id ? { ...command, status: 'acked' } : command,
+        );
+      }
+      if (body.kind === 'command_result') {
+        commands = commands.map((command) =>
+          command.id === body.command_id ? { ...command, status: 'succeeded' } : command,
+        );
+      }
+      return Promise.resolve(
+        jsonResponse({
+          kind: body.kind,
+          message_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+          status: 'accepted',
+          outcome: 'ok',
+          device_id: DEVICE_ID,
+          command_id: body.command_id || null,
+          command_status: body.kind === 'command_result' ? 'succeeded' : 'acked',
+        }),
+      );
+    }
+    if (url.includes('/api/v1/simulator/devices/') && url.endsWith('/flash') && method === 'POST') {
+      const body = JSON.parse(String(init?.body)) as { code: string };
+      const flashed = simDevice({
+        code: body.code,
+        flashed_checksum: 'f'.repeat(64),
+        flashed_at: '2026-12-18T12:00:00Z',
+      });
+      simDevices = simDevices.map((device) => (device.id === flashed.id ? flashed : device));
+      return Promise.resolve(
+        jsonResponse({
+          device: flashed,
+          compile: {
+            ...COMPILE_OK,
+            checksum: 'f'.repeat(64),
+            artifact_id: 'simfw-esp8266-1.0.0-ffffffffffff',
+          },
+        }),
+      );
+    }
+    if (url.endsWith(`/api/v1/devices/${DEVICE_ID}`)) {
+      return Promise.resolve(jsonResponse(DEVICE_DETAIL));
+    }
+    if (url.includes(`/api/v1/devices/${DEVICE_ID}/commands`)) {
+      return Promise.resolve(
+        jsonResponse({ items: commands, total: commands.length, limit: 10, offset: 0 }),
+      );
+    }
+    if (url.includes(`/api/v1/devices/${DEVICE_ID}/messages`)) {
+      return Promise.resolve(
+        jsonResponse({
+          items: [
+            {
+              id: 1,
+              message_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+              device_id: DEVICE_ID,
+              kind: 'heartbeat',
+              channel: null,
+              topic: null,
+              payload: { uptime_s: 120, firmware_version: '1.0.0' },
+              received_at: '2026-12-18T11:00:00Z',
+              outcome: 'ok',
+              error: null,
+            },
+          ],
+          total: 1,
+          limit: 6,
+          offset: 0,
+        }),
+      );
+    }
+    return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return { fetchMock, ingestCalls };
+}
+
+function renderSimulator() {
+  return render(
+    <MemoryRouter>
+      <SimulatorPage />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
+
+describe('SimulatorPage workspace', () => {
+  it('preloads the selected template, supports palette add, rotate, wiring and zoom', async () => {
+    makeFetch();
+    const user = userEvent.setup();
+    const { container } = renderSimulator();
+    expect(
+      await screen.findByRole('heading', { name: 'Simulatore di circuiti' }),
+    ).toBeInTheDocument();
+    const codeEditor = screen.getByLabelText('Codice firmware') as HTMLTextAreaElement;
+    expect(codeEditor.value).toBe(TEMPLATES.items[0].code);
+    expect(screen.getByRole('button', { name: 'Aggiungi Breadboard' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Aggiungi Board ESP8266' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Aggiungi Resistenza' })).toBeInTheDocument();
+
+    const initialLedCount = container.querySelectorAll('[data-component-kind="led"]').length;
+    await user.click(screen.getByRole('button', { name: 'Aggiungi LED' }));
+    expect(container.querySelectorAll('[data-component-kind="led"]').length).toBe(
+      initialLedCount + 1,
+    );
+
+    const firstLed = container.querySelector('[data-component-id="led-1"]') as SVGGElement;
+    fireEvent.click(firstLed);
+    await user.click(screen.getByRole('button', { name: 'Ruota' }));
+    expect(firstLed.getAttribute('transform')).toContain('rotate(90');
+
+    await user.click(screen.getByRole('button', { name: 'Collega fili' }));
+    const wireCountBefore = container.querySelectorAll('.sim-wire').length;
+    const portA = container.querySelector(
+      '[data-port-component="led-1"][data-port-id="a"]',
+    ) as SVGGElement;
+    const portB = container.querySelector(
+      '[data-port-component="button-1"][data-port-id="p1"]',
+    ) as SVGGElement;
+    fireEvent.click(portA);
+    fireEvent.click(portB);
+    expect(container.querySelectorAll('.sim-wire').length).toBe(wireCountBefore + 1);
+
+    const surface = container.querySelector('.sim-canvas-surface') as HTMLElement;
+    const countBeforeDrop = container.querySelectorAll('[data-component-kind="resistor"]').length;
+    const transfer = {
+      getData: (type: string) =>
+        type === 'application/x-device-manager-sim-component' ? 'resistor' : '',
+      setData: vi.fn(),
+      effectAllowed: 'copy',
+      dropEffect: 'copy',
+    };
+    fireEvent.dragOver(surface, { dataTransfer: transfer });
+    fireEvent.drop(surface, { dataTransfer: transfer, clientX: 400, clientY: 300 });
+    expect(container.querySelectorAll('[data-component-kind="resistor"]').length).toBe(
+      countBeforeDrop + 1,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Aumenta zoom' }));
+    expect(screen.getByRole('status', { name: 'Livello zoom' })).toHaveTextContent('110%');
+    await user.click(screen.getByRole('button', { name: 'Reimposta zoom' }));
+    expect(screen.getByRole('status', { name: 'Livello zoom' })).toHaveTextContent('100%');
+  });
+
+  it('compiles firmware, shows diagnostics and loads the other template', async () => {
+    const { fetchMock } = makeFetch({ compile: 'fail-second' });
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const compileButtons = screen.getAllByRole('button', { name: 'Compila' });
+    await user.click(compileButtons[compileButtons.length - 1]);
+    expect(await screen.findByText(/Compilazione riuscita/)).toBeInTheDocument();
+    expect(screen.getByText(/simfw-cpp-abcdef123456/)).toBeInTheDocument();
+
+    const editor = screen.getByLabelText('Codice firmware');
+    await user.clear(editor);
+    await user.type(editor, 'void setup() {{');
+    const compileAgain = screen.getAllByRole('button', { name: 'Compila' });
+    await user.click(compileAgain[compileAgain.length - 1]);
+    expect(await screen.findByText(/Compilazione non riuscita/)).toBeInTheDocument();
+    expect(screen.getByText(/Parentesi `\{` non chiusa/)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Template firmware'), 'RPI_PICO:1.0.0');
+    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+      'machine',
+    );
+    expect(screen.getAllByText(/MicroPython/).length).toBeGreaterThan(0);
+    const compilePython = screen.getAllByRole('button', { name: 'Compila' });
+    await user.click(compilePython[compilePython.length - 1]);
+    expect(await screen.findByText(/simfw-python-abcdef123456/)).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        (call) =>
+          String(call[0]).endsWith('/api/v1/simulator/compile') &&
+          String(call[1]?.body).includes('"language":"python"'),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('SimulatorPage virtual device', () => {
+  it('promotes the circuit, sends heartbeat and telemetry and answers incoming commands', async () => {
+    const pendingCommand = {
+      id: '12345678-1234-4234-8234-123456789012',
+      device_id: DEVICE_ID,
+      descriptor_id: null,
+      name: 'set_relay',
+      params: { on: true },
+      status: 'pending',
+      issued_by: 'operator',
+      issued_at: '2026-12-18T11:00:00Z',
+      sent_at: null,
+      acked_at: null,
+      completed_at: null,
+      expires_at: '2026-12-18T11:00:10Z',
+      result: null,
+      error: null,
+      attempts: 0,
+      late_result: null,
+      late_result_at: null,
+    };
+    const { fetchMock, ingestCalls } = makeFetch({ commands: [pendingCommand] });
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const devicePanel = screen.getByRole('heading', { name: 'Virtual device' }).closest('section') as HTMLElement;
+    await user.click(
+      within(devicePanel).getByRole('button', { name: 'Promuovi a virtual device' }),
+    );
+    expect(await within(devicePanel).findByText('sim-abc123')).toBeInTheDocument();
+    const promoteCall = fetchMock.mock.calls.find(
+      (call) =>
+        String(call[0]).endsWith('/api/v1/simulator/devices') && call[1]?.method === 'POST',
+    );
+    expect(promoteCall).toBeDefined();
+    expect(JSON.parse(String(promoteCall?.[1]?.body))).toMatchObject({
+      name: 'Progetto simulatore',
+      hardware: 'ESP8266',
+      firmware_version: '1.0.0',
+      language: 'cpp',
+    });
+
+    await user.click(within(devicePanel).getByRole('button', { name: 'Invia heartbeat' }));
+    await user.click(within(devicePanel).getByRole('button', { name: 'Invia telemetria' }));
+    await waitFor(() =>
+      expect(
+        ingestCalls.some(
+          (call) =>
+            call.kind === 'channel_data' &&
+            call.channel === 'telemetry' &&
+            (call.payload as Record<string, unknown>).temperature === 24.5,
+        ),
+      ).toBe(true),
+    );
+    expect(ingestCalls.some((call) => call.kind === 'heartbeat')).toBe(true);
+
+    expect(await within(devicePanel).findByText('set_relay')).toBeInTheDocument();
+    await user.click(
+      within(devicePanel).getByRole('button', { name: 'Conferma ricezione' }),
+    );
+    await waitFor(() =>
+      expect(
+        ingestCalls.some(
+          (call) => call.kind === 'command_ack' && call.status === 'accepted',
+        ),
+      ).toBe(true),
+    );
+    const resultButton = await within(devicePanel).findByRole('button', {
+      name: 'Invia esito positivo',
+    });
+    await user.click(resultButton);
+    await waitFor(() =>
+      expect(
+        ingestCalls.some(
+          (call) => call.kind === 'command_result' && call.status === 'succeeded',
+        ),
+      ).toBe(true),
+    );
+    expect(within(devicePanel).getByText(/Heartbeat/)).toBeInTheDocument();
+  });
+});
+
+describe('FlashWizard', () => {
+  it('guides verification, compile, destination creation and virtual flash', async () => {
+    const { fetchMock } = makeFetch();
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    await user.click(screen.getByRole('button', { name: 'Flash' }));
+    const dialog = screen.getByRole('dialog', { name: 'Flash firmware' });
+    expect(within(dialog).getByText('Verifica configurazione')).toBeInTheDocument();
+    expect(within(dialog).getByRole('note')).toHaveTextContent(/nessun hardware fisico/i);
+    await user.click(within(dialog).getByRole('button', { name: 'Avanti' }));
+    expect(within(dialog).getByRole('heading', { name: 'Compila il firmware' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Compila firmware' }));
+    expect(await within(dialog).findByText('Compilazione riuscita.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Avanti' }));
+    expect(
+      within(dialog).getByRole('heading', { name: 'Destinazione del Flash' }),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Crea e continua' }));
+    expect(
+      await within(dialog).findByRole('heading', { name: 'Flash sul virtual device' }),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Avvia Flash' }));
+    expect(await within(dialog).findByText(/Flash completato/)).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        (call) =>
+          String(call[0]).includes(`/api/v1/simulator/devices/${SIM_DEVICE_ID}/flash`),
+      ),
+    ).toBe(true);
+    await user.click(within(dialog).getByRole('button', { name: 'Fine' }));
+    expect(screen.queryByRole('dialog', { name: 'Flash firmware' })).not.toBeInTheDocument();
+  });
+});

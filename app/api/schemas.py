@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DescriptorMetadata(BaseModel):
@@ -210,3 +210,124 @@ class TokenRotateResponse(BaseModel):
     device_id: uuid.UUID
     device_token: str
     rotated_at: datetime
+
+
+class SimulatorTemplateItem(BaseModel):
+    id: str
+    hardware: str
+    firmware_version: str
+    language: str
+    code: str
+    description: str
+    robotfile_name: str
+    hardware_description: str = ""
+    firmware_description: str = ""
+
+
+class SimulatorTemplateListResponse(BaseModel):
+    items: list[SimulatorTemplateItem]
+    total: int
+
+
+class SimulatorCompileRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    hardware: str
+    firmware_version: str
+    language: str | None = None
+    code: str
+
+
+class SimulatorDiagnostic(BaseModel):
+    line: int
+    column: int
+    severity: str
+    message: str
+
+
+class SimulatorCompileResponse(BaseModel):
+    success: bool
+    language: str
+    diagnostics: list[SimulatorDiagnostic]
+    artifact_id: str | None
+    checksum: str | None
+    size_bytes: int
+    compiler: str
+    simulated: bool
+    compiled_at: datetime | None
+
+
+class SimulatorPromoteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    hardware: str
+    firmware_version: str
+    language: str | None = None
+    code: str
+    circuit: dict[str, Any] = Field(default_factory=dict)
+
+
+class SimulatorFlashRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    language: str | None = None
+    code: str
+    circuit: dict[str, Any] | None = None
+
+
+class SimulatorIngestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["heartbeat", "channel_data", "command_ack", "command_result"]
+    channel: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+    command_id: uuid.UUID | None = None
+    status: str | None = None
+    reason: str | None = None
+    result: dict[str, Any] | None = None
+    error: str | None = None
+
+
+class SimulatorIngestResponse(BaseModel):
+    kind: str
+    message_id: str
+    status: str
+    outcome: str
+    device_id: str
+    command_id: str | None = None
+    command_status: str | None = None
+    late: bool = False
+    error: dict[str, Any] | None = None
+
+
+class SimulatorDeviceItem(BaseModel):
+    id: uuid.UUID
+    device_id: uuid.UUID
+    name: str
+    hardware_uid: str
+    hardware: str
+    firmware_version: str
+    language: str
+    code: str
+    circuit: dict[str, Any]
+    compiled_checksum: str | None
+    compiled_size_bytes: int | None
+    flashed_checksum: str | None
+    flashed_at: datetime | None
+    status: str
+    online: bool
+    compatible: bool
+    last_seen_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class SimulatorDeviceListResponse(BaseModel):
+    items: list[SimulatorDeviceItem]
+    total: int
+
+
+class SimulatorFlashResponse(BaseModel):
+    device: SimulatorDeviceItem
+    compile: SimulatorCompileResponse

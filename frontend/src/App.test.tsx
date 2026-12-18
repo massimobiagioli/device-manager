@@ -115,6 +115,10 @@ describe('App responsive side menu', () => {
       'href',
       '/firmware',
     );
+    expect(within(sidebar).getByRole('link', { name: 'Simulatore' })).toHaveAttribute(
+      'href',
+      '/simulator',
+    );
     expect(within(sidebar).getByText('Operatività')).toBeInTheDocument();
     expect(within(sidebar).getByText('Catalogo')).toBeInTheDocument();
 
@@ -138,5 +142,49 @@ describe('App responsive side menu', () => {
     fireEvent.click(within(sidebar).getByRole('link', { name: 'Hardware' }));
     await waitFor(() => expect(window.location.pathname).toBe('/hardware'));
     expect(sidebar).not.toHaveClass('is-open');
+  });
+});
+
+
+describe('App simulator route', () => {
+  beforeEach(() => {
+    window.history.pushState({}, '', '/simulator');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the circuit simulator from the new menu entry', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/health')) {
+        return Promise.resolve(
+          jsonResponse({
+            status: 'ok',
+            checks: { database: { status: 'ok' }, queue: { status: 'ok' } },
+            worker: { alive: true, status: 'ok' },
+          }),
+        );
+      }
+      if (url.endsWith('/api/v1/simulator/templates')) {
+        return Promise.resolve(jsonResponse({ items: [], total: 0 }));
+      }
+      if (url.endsWith('/api/v1/simulator/devices')) {
+        return Promise.resolve(jsonResponse({ items: [], total: 0 }));
+      }
+      return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    expect(
+      await screen.findByRole('heading', { name: 'Simulatore di circuiti' }),
+    ).toBeInTheDocument();
+    const sidebar = screen.getByRole('complementary', { name: 'Navigazione laterale' });
+    expect(within(sidebar).getByRole('link', { name: 'Simulatore' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
   });
 });

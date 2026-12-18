@@ -12,6 +12,7 @@ from app.api.commands import router as commands_router
 from app.api.devices import router as devices_router
 from app.api.errors import install_error_handlers
 from app.api.ops import router as ops_router
+from app.api.simulator import router as simulator_router
 from app.catalog.service import reconcile_device_compatibility
 from app.clock import Clock, utcnow
 from app.config import Settings, get_settings
@@ -98,6 +99,7 @@ def create_app(
     application.include_router(devices_router)
     application.include_router(commands_router)
     application.include_router(ops_router)
+    application.include_router(simulator_router)
 
     @application.get("/health", tags=["health"])
     def health(request: Request) -> JSONResponse:

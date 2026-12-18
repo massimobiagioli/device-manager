@@ -306,6 +306,7 @@ def _precheck_command_event(
     settings: Settings,
     *,
     now: datetime,
+    trusted: bool = False,
 ) -> tuple[
     CommandEventResult | None,
     Device | None,
@@ -345,7 +346,7 @@ def _precheck_command_event(
             None,
             dedupe_key,
         )
-    auth_error = authenticate_device(session, envelope, settings)
+    auth_error = authenticate_device(session, envelope, settings, trusted=trusted)
     if auth_error is not None:
         _record_event_message(
             session,
@@ -411,10 +412,13 @@ def apply_command_ack(
     settings: Settings,
     *,
     now: datetime | None = None,
+    trusted: bool = False,
 ) -> CommandEventResult:
     current = ensure_utc(now or utcnow())
     assert current is not None
-    early, device, _, dedupe_key = _precheck_command_event(session, envelope, settings, now=current)
+    early, device, _, dedupe_key = _precheck_command_event(
+        session, envelope, settings, now=current, trusted=trusted
+    )
     if early is not None:
         return early
     assert device is not None
@@ -559,10 +563,13 @@ def apply_command_result(
     settings: Settings,
     *,
     now: datetime | None = None,
+    trusted: bool = False,
 ) -> CommandEventResult:
     current = ensure_utc(now or utcnow())
     assert current is not None
-    early, device, _, dedupe_key = _precheck_command_event(session, envelope, settings, now=current)
+    early, device, _, dedupe_key = _precheck_command_event(
+        session, envelope, settings, now=current, trusted=trusted
+    )
     if early is not None:
         return early
     assert device is not None

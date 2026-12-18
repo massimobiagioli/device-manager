@@ -94,6 +94,7 @@ def ingest_channel_data(
     settings: Settings,
     *,
     now: datetime | None = None,
+    trusted: bool = False,
 ) -> ChannelIngestResult:
     """Validate and persist one channel_data uplink.
 
@@ -143,7 +144,7 @@ def ingest_channel_data(
             error=_error_detail("unauthorized", "Unknown device", "device_id"),
         )
 
-    auth_error = authenticate_device(session, envelope, settings)
+    auth_error = authenticate_device(session, envelope, settings, trusted=trusted)
     if auth_error is not None:
         _record_message(
             session,
