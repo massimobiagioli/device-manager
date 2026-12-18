@@ -4,11 +4,11 @@
 |------|-------|
 | Project | `device-manager` |
 | Document | M3 security review (dashboards, auth, device identity, operations) |
-| Version | 1.0 |
+| Version | 1.1 |
 | Date | 2026-12-17 |
 | Author | Suurbier (Security Expert) |
 | Recipients | Krol, Rep, Neeskens, Cruyff, Jongbloed |
-| Code reviewed | `0c45516` (M3 implementation), `eae9736` (deploy wiring), `c807127` (CI image includes dashboards), plus live deployed service behind Kong |
+| Code reviewed | `0c45516` (M3 implementation), `eae9736` (deploy wiring), `c807127` (CI image includes dashboards), `a77b27a` (local post-review hardening; not yet deployed), plus live deployed service behind Kong (`fb5e02d`) |
 | Status | **Application controls verified for test-broker/test-lab; NOT signed off for real devices or v1 production until Gate P broker isolation is closed** |
 
 ## 1. Verdict
@@ -34,9 +34,11 @@ shows authentication enforced:
   command dispatch retries with failed transition (M2-SEC-04 mitigated),
   authenticated DLQ inspect/requeue with capped batch and no message bodies,
   explicit command retry with `retry_of_id` audit link.
-- **Tests/evidence:** `155` Python tests passed, `ruff check`/`format` clean;
-  frontend `9` tests passed, lint/typecheck green; live unauth 401/headers/
-  health verified in this review.
+- **Tests/evidence:** `155` Python tests passed and live unauth 401/headers/
+  health verified for `fb5e02d`; post-review local hardening `a77b27a` has
+  `161` Python tests and `10` frontend tests green with lint/typecheck/ruff
+  clean (section 3b). Authenticated live checks for `a77b27a` remain pending
+  its push/deploy.
 
 **Remaining security position:**
 
@@ -49,11 +51,14 @@ shows authentication enforced:
   [gate-p-closure-plan.md](gate-p-closure-plan.md). Real devices, actuators,
   real telemetry and production remain **NO-GO** until it is applied and
   verified.
-- **M3 application hardening items (Medium/Low)** remain for CSRF/cross-app
-  origin isolation, chunked body-cap enforcement, rate-limit ordering and
-  operator audit. For a single-operator, LAN-only fake-device test lab they can
-  be accepted with the M2-style explicit time-bound acceptance, but they should
-  be fixed or explicitly accepted before any real device/production use.
+- **M3 application hardening items:** CSRF (M3-SEC-01), streamed body cap
+  (M3-SEC-04), operator audit (M3-SEC-06) and non-ASCII Basic handling are fixed
+  in local commit `a77b27a` (pending push/deploy/live verification); rate-limit
+  ordering/enrollment is partially fixed (M3-SEC-05) but **M3-SEC-08 invalid-
+  token flood bypass remains open** (Medium). Origin isolation (M3-SEC-02) and
+  PostgreSQL TLS (M3-SEC-07) remain infra/production items. Test-lab acceptance
+  is possible with explicit time-bound conditions; production is NO-GO until
+  Gate P and these production items close.
 
 ## 2. Findings
 
@@ -73,15 +78,16 @@ Non-blocking notes:
   intentionally omit CSP (`_apply_headers` excludes docs; `test_security.py`
   asserts it). They are authenticated now; keep protected and consider local
   assets or disabling docs in production (low supply-chain hardening).
-- `hmac.compare_digest` on non-ASCII Basic credentials can raise `TypeError`
-  instead of returning `401`; malformed input robustness only, fix in a later
-  app change.
+- `hmac.compare_digest` on non-ASCII Basic credentials could raise `TypeError`
+  instead of returning `401`; fixed in `a77b27a` by UTF-8 byte comparison and
+  tested.
 - `/health/ready` is public and exposes worker ID/heartbeat and `auth.enabled`
   metadata (no secrets). Acceptable for probes; document if stricter exposure is
   required.
-- Enrollment rate limiting and per-device broker revocation are related to
-  Gate P; ensure the runbook covers both app token and MQTT credential rotation
-  on compromise.
+- Enrollment rate limiting is implemented in `a77b27a`; invalid-token flood
+  limiting (M3-SEC-08) and per-device broker revocation remain related to Gate
+  P; ensure the runbook covers both app token and MQTT credential rotation on
+  compromise.
 
 ## 3. What is verified good (evidence)
 
@@ -116,6 +122,32 @@ Non-blocking notes:
 - `155` Python tests + ruff clean; `9` frontend tests + lint/typecheck green.
   No application code or infra was changed by this security review.
 
+## 3b. Post-review hardening verification (commit `a77b27a`, local — not yet deployed)
+
+Rep/Cruyff added a local hardening commit above `origin/main` (`fb5e02d`) after
+this review. I reviewed the diff and ran the suite on 2026-12-17:
+**161 Python tests green, ruff check/format clean; 10 frontend tests green,
+lint/typecheck green.** The live service still runs the `fb5e02d` image until
+this commit is pushed, built and deployed; live verification of these controls
+is pending Neeskens/Cruyff.
+
+| Finding | Status after `a77b27a` |
+|---------|------------------------|
+| M3-SEC-01 CSRF | **Fixed at app level** (`app/security.py`): same-origin `Origin`/`Sec-Fetch-Site` checks plus `X-Device-Manager-CSRF: 1` on POST/PUT/PATCH/DELETE when Basic auth or a trusted gateway identity header is active; console sends it (`frontend/src/api.ts`); 403 RFC 7807 codes `csrf_validation_failed`/`cross_origin_rejected`; tests cover cross-site, missing/wrong header, bodyless mutations and gateway mode. Pending push/deploy and live behind-Kong verification (`Origin`/`X-Forwarded-Host` path). |
+| M3-SEC-02 origin isolation | **Open (infra / production).** Still all MagicBox apps share `https://magicbox.local`; accepted only for trusted test lab in Krol's M3 acceptance note; dedicated origin/isolation remains required before production. |
+| M3-SEC-03 Gate P | **Open (High, production).** F-03 rotated the six test broker/management users and M3 evidence records live reconnect/smoke success; shared `dm-enroll`/`dm-test-device`/`dm-smoke` users and broad topic ACLs still exist for the test broker. App-layer tokens do not close enrollment-token theft/downlink confidentiality. Real devices/production remain **NO-GO**; implement [gate-p-closure-plan.md](gate-p-closure-plan.md). |
+| M3-SEC-04 body cap | **Fixed at app level** (`RequestBodyLimitMiddleware`): buffers at most `MAX_REQUEST_BODY_BYTES` for chunked/undeclared and declared bodies before replaying; 413 RFC 7807; tests cover oversized chunked (413) and small chunked replay. Pending deploy/live verification. |
+| M3-SEC-05 rate-limit ordering/enrollment | **Partially fixed:** token verification now happens before charging the device bucket (invalid tokens do not drain a victim's quota); enrollment has per-hardware-UID and global buckets; bucket memory uses bounded O(1) LRU eviction. **Residual M3-SEC-08 below.** |
+| M3-SEC-08 (new, Medium) | **Invalid/missing-token flood bypasses rate limiting.** `IngestWorker.handle_message` charges the device bucket only when `_token_authentic()` is true; otherwise it proceeds to the handler. For a known device, handlers still write a `rejected`/`unauthorized` `messages` row for every missing/wrong-token uplink, with no rate limit. A holder of broker write access (currently shared `dm-test-device`; after Gate P any malicious device on its own topic) can flood invalid-token messages and grow DB/logs/queue unbounded. Fix: add a separate bounded per-device/per-source (or global) limiter charged only for unauthenticated/invalid-token messages before DB persistence, while preserving token enforcement; add a flood regression test. Until fixed, accept only in trusted test lab and track for production. |
+| M3-SEC-06 operator audit | **Fixed at app level:** authenticated/gateway actor logged on `command_created`, `command_retry_created`, `device_disabled`/`device_enabled`, `device_token_rotated`, `dlq_requeued`/`dlq_requeue_failed`; tests assert actors in Basic and gateway modes. Single shared operator remains a documented v1/RBAC limitation. |
+| M3-SEC-07 Grafana/PostgreSQL TLS | **Open (low, production).** Live Grafana read-only role `dm_grafana_ro`, datasource health and 23/23 panel queries are recorded by Neeskens/Cruyff/Krol; `sslmode: disable` remains accepted on host-local Docker network until separated; keep read-only role verified. |
+| Non-ASCII Basic robustness | **Fixed:** invalid/non-ASCII Basic credentials now return 401 instead of raising; focused test added. |
+
+Live verification note: in this review I re-checked deployed `fb5e02d`
+health/auth/401/headers (`/health` 200 `auth.enabled:true`; protected paths 401;
+`/health*` 200). Authenticated CSRF/chunked/rate-limit/audit checks must be
+repeated after `a77b27a` is deployed, together with the existing smoke flow.
+
 ## 4. Gate conditions and sign-off
 
 ### Test-broker/test-lab scope (can close M3 *only* with explicit acceptance)
@@ -128,10 +160,11 @@ acceptance note must explicitly record all of:
    server-auth TLS only; **no real devices, real actuators, real telemetry or
    production**; NO-GO until [gate-p-closure-plan.md](gate-p-closure-plan.md)
    closure criteria PASS.
-3. M3-SEC-01 (CSRF) and M3-SEC-02 (shared origin) accepted only for trusted
-   single-operator LAN lab; fix or isolate origin before production.
-4. M3-SEC-04/05/06/07 accepted as time-bound lab risks; fixes tracked for
-   M4/production.
+3. M3-SEC-02 (shared origin) accepted only for trusted single-operator LAN
+   lab; M3-SEC-01/04/06 fixes are in `a77b27a` and must be deployed and verified
+   live; isolate origin before production.
+4. M3-SEC-05 residual and M3-SEC-08 (invalid-token flood) plus M3-SEC-07
+   accepted as time-bound lab risks; fixes tracked for production.
 5. Grafana live provisioning/read-only role and 50-device soak/Grafana
    verification completed by owners/QA as required by M3-US-02/US-07; this
    security review covers security controls, not functional dashboard/soak
@@ -150,12 +183,12 @@ Required before Security signs M3 complete for production:
   PASS evidence (`gate-p-closure-plan.md`).
 - [ ] Decide TLS mode (server-auth with unique per-device creds minimum; mTLS
   only if tested) and record it.
-- [ ] Fix or explicitly accept M3-SEC-01/02 cross-site/cross-origin risks;
-  enforce origin/CSRF protection and isolate app origin before production.
-- [ ] Enforce body cap for chunked requests (gateway or ASGI stream) and
-  include operator principal in mutation audit logs.
-- [ ] Verify Grafana read-only DB role/live dashboards; no secrets; consider
-  PostgreSQL TLS.
+- [ ] Deploy and live-verify `a77b27a` (CSRF header/same-origin, streamed 413,
+  audit actors); isolate app origin (M3-SEC-02) or obtain production acceptance.
+- [ ] Fix M3-SEC-08: add bounded invalid/missing-token limiter before DB
+  persistence and a flood regression test.
+- [ ] Verify Grafana read-only DB role/live dashboards (recorded done) and
+  decide PostgreSQL TLS before splitting services.
 - [ ] Final M3 evidence with deployed commit, live 401/200 verification, token
   negative/rotation, Gate P ACL matrix, Grafana/soak results and owner sign-off.
 

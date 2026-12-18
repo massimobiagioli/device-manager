@@ -59,6 +59,8 @@ Never use a fixed IP; address MagicBox as `magicbox.local`.
 - Pin versions; keep the deploy idempotent.
 - Record every significant decision as an ADR in `.docs/adr/` and add it to
   `registry.md`.
+- Always commit and push every reviewed change to `origin/main` immediately
+  after validation; never leave changes only local or uncommitted.
 
 ## Who owns what
 

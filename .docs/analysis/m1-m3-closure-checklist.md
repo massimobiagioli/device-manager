@@ -51,8 +51,9 @@ in M3 test-lab closure and production/v1 blockers.
 - [ ] **Final evidence and plan alignment (owner: Krol/Michels/Neeskens).**
   Progress: Neeskens updated `.docs/m3-test-evidence.md` with deployed commit,
   build, Grafana 23/23, Loki visibility, F-03 outcome and cleanup; pending
-  Jongbloed QA verdict, Cruyff co-acceptance, final M3-US plan ticks and v1
-  release note.
+  push/Jenkins/deploy and live verification of local hardening `a77b27a`
+  (CSRF/chunked/rate-limit/audit), Jongbloed QA verdict, Cruyff co-acceptance,
+  final M3-US plan ticks and v1 release note.
 - [x] **Live state/cleanup check (owner: Neeskens/QA).** Verified: deployed
   image `magicbox.local:5000/device-manager:fb5e02d7b5a3` matches code commit
   `fb5e02d` on `origin/main`, Jenkins #22 SUCCESS, migration `0003_m3_ops`
@@ -70,24 +71,42 @@ in M3 test-lab closure and production/v1 blockers.
   matrix with two distinct test identities and record PASS evidence; record
   TLS/mTLS decision and test if mTLS is claimed. Real devices/actuators/real
   telemetry remain NO-GO until this passes.
-- [ ] **M3-SEC-01 CSRF hardening (owner: Rep).** Enforce same-origin
-  `Origin`/`Sec-Fetch-Site` validation and/or CSRF token/custom header on unsafe
-  methods (DLQ requeue, retry, rotate-token, commands/PATCH); add cross-site
-  rejection tests.
+- [ ] **M3-SEC-01 CSRF hardening (owner: Rep).** Implemented at app level in
+  local commit `a77b27a` (same-origin `Origin`/`Sec-Fetch-Site` + required
+  `X-Device-Manager-CSRF` header on unsafe methods; console updated; tests for
+  cross-site/missing/wrong header/bodyless mutations; 161 Python + 10 frontend
+  tests green, ruff clean). Pending push/Jenkins/deploy and live behind-Kong
+  verification (authenticated browser/CLI write + cross-origin rejection).
 - [ ] **M3-SEC-02 origin isolation (owners: Neeskens/Cruyff).** Dedicated
   origin/subdomain or gateway isolation for Device Manager before production, or
   explicitly accepted trusted-origin separation; test Basic credential scope.
-- [ ] **M3-SEC-04 chunked body cap (owner: Rep, optionally Kong).** Enforce body
-  limit for streamed/chunked requests, not only `Content-Length`; add test.
+- [ ] **M3-SEC-04 chunked body cap (owner: Rep, optionally Kong).** Implemented
+  at app level in `a77b27a` (ASGI `RequestBodyLimitMiddleware` buffers at most
+  64 KiB for declared and chunked requests; oversized chunked returns 413;
+  small chunked replay tested). Pending push/deploy and live verification.
 - [ ] **M3-SEC-05 rate-limit ordering/enrollment (owner: Rep, after Gate P).**
-  Per-device broker ACL prevents cross-device bucket consumption; add
-  enrollment/credential-level limits and keep memory prune bounded.
-- [ ] **M3-SEC-06 operator audit (owner: Rep).** Include authenticated principal
-  in audit logs for rotate-token, disable/enable, DLQ requeue and command
-  mutations; per-user RBAC remains a documented v1 limitation if not added.
+  Partially implemented in `a77b27a`: valid-token verification before charging
+  the device bucket, enrollment per-UID/global limits, bounded O(1) bucket
+  eviction. **Residual M3-SEC-08:** invalid/missing-token uplinks bypass the
+  limiter and still write rejected rows for known devices, allowing unbounded
+  DB/log growth via broker write access; add a separate bad-token/per-source or
+  global limiter before DB persistence with a flood test. Per-device broker ACL
+  remains Gate P.
+- [ ] **M3-SEC-06 operator audit (owner: Rep).** Implemented at app level in
+  `a77b27a`: actor logged for command create/retry, disable/enable, token
+  rotation and DLQ requeue (Basic and gateway-header modes tested). Pending
+  push/deploy/live log verification; single shared operator + per-user RBAC
+  remains a documented v1 limitation.
 - [ ] **M3-SEC-07 Grafana/PostgreSQL TLS (owner: Cruyff/Neeskens).** Keep
-  read-only role verified; use PostgreSQL TLS (`require`/`verify-full`) if
-  Grafana/PostgreSQL leave the host-local network; no secrets in dashboards.
+  read-only role verified (live `dm_grafana_ro` and 23/23 panels recorded); use
+  PostgreSQL TLS (`require`/`verify-full`) if Grafana/PostgreSQL leave the
+  host-local network; no secrets in dashboards.
+- [ ] **M3-SEC-08 invalid-token flood limit (owner: Rep, production).** New
+  finding from post-review verification of `a77b27a`: missing/wrong device
+  tokens skip the rate limiter and can still create unbounded rejected message
+  rows for a known device; add a bounded bad-token/global limiter charged before
+  DB persistence with a regression test. Accepted only in trusted test lab for
+  now; fix before real devices/production (see `m3-security-review.md`).
 - [ ] **Hardware/real-device validation (owner: Cruyff/QA).** Resolve Q2
   (Pico W/module/real hardware presence); validate real TLS/MQTT client with
   per-device credentials and token verification; confirm Q4/Q9 closure.
@@ -104,7 +123,7 @@ in M3 test-lab closure and production/v1 blockers.
 | M3-US-02 Grafana dashboards | Done | Provisioning reconciled; host refreshed; 23/23 live SQL queries pass; datasource health 200; no duplicates |
 | M3-US-03 logs/health/visibility | Done (evidence) | Health/readiness, runbook/tests and Loki/Alloy live logs for API and worker verified |
 | M3-US-04 broker security/token identity | Partial — Gate P open | App-layer auth/token/rotation done; per-device broker ACL/mTLS remains Gate P; real/prod NO-GO |
-| M3-US-05 guardrails/rate limits | Partial | App limits/rate/body cap verified; chunked body limit M3-SEC-04 accepted test-lab; production fix tracked |
+| M3-US-05 guardrails/rate limits | Partial | App limits/rate/body cap verified; streaming body cap and enrollment/bucket ordering fixed locally in `a77b27a` (pending deploy); **M3-SEC-08 invalid-token flood bypass residual** tracked for production |
 | M3-US-06 DLQ/retry | Done | Automated + live DLQ/requeue and explicit retry verified |
 | M3-US-07 performance/soak | Done (test-lab) | Live 50-device soak 450 messages/0 errors; local benchmark; deployed LAN latency/dashboard timing gaps documented |
 | M3-US-08 metrics/alerts | Deferred by decision | Could requirement; ADR-0004 records no Prometheus/alerts for v1 |
