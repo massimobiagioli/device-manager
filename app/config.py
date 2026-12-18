@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -68,10 +69,22 @@ class Settings(BaseSettings):
     assistant_max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
     assistant_max_extracted_chars: int = Field(default=20_000, ge=500, le=200_000)
 
-    # Circuit Playbook snapshots (HTML + PDF + manifest). In production the
-    # infra-owned stack can point PLAYBOOK_STORAGE_DIR at the MagicBox storage
-    # volume; the database also keeps the generated artifacts as a durable copy.
+    # Circuit Playbook snapshots (HTML + PDF + manifest). MagicBox storage is
+    # RustFS (S3-compatible, ADR-0018): production sets
+    # PLAYBOOK_STORAGE_BACKEND=s3 with credentials injected by the stack.
+    # The local backend is for development/tests only. The database also keeps
+    # a durable mirror of each generated snapshot.
+    playbook_storage_backend: Literal["local", "s3"] = "local"
     playbook_storage_dir: str = "storage/playbooks"
+    playbook_s3_endpoint: str = "https://magicbox.local:9100"
+    playbook_s3_region: str = "us-east-1"
+    playbook_s3_bucket: str = "device-manager-playbooks"
+    playbook_s3_prefix: str = "device-manager/playbooks"
+    playbook_s3_access_key: str = ""
+    playbook_s3_secret_key: SecretStr = SecretStr("")
+    playbook_s3_ca_path: str = "/run/magicbox-ca.crt"
+    playbook_s3_path_style: bool = True
+    playbook_s3_auto_create_bucket: bool = True
     playbook_retention_revisions: int = Field(default=5, ge=1, le=50)
     playbook_max_body_bytes: int = Field(default=450_000, ge=100_000, le=2_000_000)
 

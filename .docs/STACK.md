@@ -25,6 +25,7 @@ Change them deliberately and re-run the pipeline.
 | openai | `3.73.0` | `pyproject.toml` | DeepSeek OpenAI-compatible provider client used by PydanticAI |
 | pypdf | `7.4.1` | `pyproject.toml` | Server-side text extraction from optional PDF attachments |
 | python-multipart | `0.0.36` | `pyproject.toml` | Multipart form/file parsing for assistant prompt + attachment endpoint |
+| boto3 / botocore | `1.45.3` / `1.45.3` | `pyproject.toml` | S3 client for Circuit Playbook snapshots in MagicBox RustFS object storage (`PLAYBOOK_STORAGE_BACKEND=s3`) |
 | ruff | `0.17.3` | `pyproject.toml` (dev) | Lint + format (`E F I UP B`, line-length 100) |
 | pytest | `9.2.0` | `pyproject.toml` (dev) | Unit and integration tests |
 | httpx | `0.28.1` | `pyproject.toml` (dev) | Test client / HTTP calls |
@@ -49,6 +50,7 @@ Change them deliberately and re-run the pipeline.
 | Jenkins | `jenkins/jenkins:2.580.2-lts-jdk21` | CI/CD: lint, test, build, push, deploy |
 | Portainer CE | `portainer/portainer-ce:2.45.3` | Stack management (deployed by Jenkins) |
 | Docker registry | `registry:3.1.2` | `magicbox.local:5000/<app>:<commit>` images |
+| RustFS | `rustfs/rustfs:1.0.4` | S3-compatible object storage (`https://magicbox.local:9100`, path-style, `us-east-1`) for Playbook snapshots (`PLAYBOOK_S3_*`); bucket `device-manager-playbooks` / prefix `device-manager/playbooks` |
 | Docker Engine | `29.x` | Host runtime |
 
 ## MQTT broker
@@ -77,4 +79,4 @@ Mosquitto + bridge remains the documented fallback.
 |-----------|-----|
 | Prometheus | Dashboards read PostgreSQL rollups; `/metrics` deferred (Could) |
 | Dkron | Celery Beat schedules sweeps, rollups, fleet samples and retention pruning |
-| RustFS | No object storage requirement in v1 |
+| RustFS | Used only for Circuit Playbook snapshots via the `s3` backend; no other v1 object storage requirement |

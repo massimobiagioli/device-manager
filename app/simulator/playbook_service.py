@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import shutil
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -26,6 +23,10 @@ from app.simulator.playbook import (
     slugify,
 )
 from app.simulator.playbook_pdf import pdf_checksum, render_playbook_pdf
+from app.simulator.playbook_store import (
+    PlaybookStoreError,
+    build_playbook_store,
+)
 from app.simulator.templates import template_for_hardware
 
 MAX_MANIFEST_BYTES = 200_000
@@ -67,53 +68,18 @@ def _project_key(name: str, simulator_device_id: uuid.UUID | None) -> str:
     return f"project-{slugify(name)}"
 
 
-def _storage_snapshot_dir(
-    settings: Settings, project_key: str, revision: int, content_hash: str
-) -> Path:
-    return Path(settings.playbook_storage_dir) / project_key / f"{revision:04d}-{content_hash[:12]}"
-
-
-def _write_snapshot_files(
-    settings: Settings,
-    *,
-    project_key: str,
-    revision: int,
-    content_hash: str,
-    manifest: dict[str, Any],
-    html_text: str,
-    pdf_bytes: bytes,
-) -> Path:
-    root = Path(settings.playbook_storage_dir)
-    snapshot_dir = _storage_snapshot_dir(settings, project_key, revision, content_hash)
-    temp_dir = root / project_key / f".tmp-{uuid.uuid4().hex}"
-    try:
-        root.mkdir(parents=True, exist_ok=True)
-        temp_dir.mkdir(parents=True, exist_ok=False)
-        manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True)
-        (temp_dir / "manifest.json").write_text(manifest_text, encoding="utf-8")
-        (temp_dir / "kit.json").write_text(
-            json.dumps(manifest["kit"], ensure_ascii=False, indent=2, sort_keys=True),
-            encoding="utf-8",
-        )
-        (temp_dir / "playbook.html").write_text(html_text, encoding="utf-8")
-        (temp_dir / "playbook.pdf").write_bytes(pdf_bytes)
-        if snapshot_dir.exists():
-            shutil.rmtree(snapshot_dir)
-        os.replace(temp_dir, snapshot_dir)
-        return snapshot_dir
-    except OSError as exc:
-        shutil.rmtree(temp_dir, ignore_errors=True)
-        raise PlaybookError(
-            503,
-            "Storage Playbook non disponibile",
-            "Impossibile salvare il Playbook nello storage MagicBox. Riprova tra poco.",
-            "playbook_storage_unavailable",
-        ) from exc
+def _storage_unavailable() -> PlaybookError:
+    return PlaybookError(
+        503,
+        "Storage Playbook non disponibile",
+        "Impossibile salvare il Playbook nello storage MagicBox. Riprova tra poco.",
+        "playbook_storage_unavailable",
+    )
 
 
 def _cleanup_old_revisions(
     session: Session,
-    settings: Settings,
+    store: Any,
     *,
     project_key: str,
     keep: int,
@@ -126,13 +92,7 @@ def _cleanup_old_revisions(
         ).all()
     )
     for old in rows[keep:]:
-        if old.storage_path:
-            try:
-                path = Path(old.storage_path)
-                if path.is_dir():
-                    shutil.rmtree(path, ignore_errors=True)
-            except OSError:
-                pass
+        store.delete_snapshot(old.storage_path)
         session.delete(old)
 
 
@@ -218,6 +178,11 @@ def create_playbook(
     revision = (latest.revision + 1) if latest is not None else 1
     playbook_id = uuid.uuid4()
     generated_at = iso_utc(current)
+    try:
+        store = build_playbook_store(settings)
+    except PlaybookStoreError as exc:
+        raise _storage_unavailable() from exc
+    storage_path = store.location(project_key, revision, content_hash)
     content = build_playbook_content(project)
     manifest: dict[str, Any] = {
         "playbook_id": str(playbook_id),
@@ -254,6 +219,7 @@ def create_playbook(
         "pdf_url": f"/api/v1/simulator/playbook/{playbook_id}/pdf",
         "pdf_filename": f"playbook-{slugify(project['name'])}-r{revision}.pdf",
         "pdf_available": True,
+        "storage": {"backend": store.backend, "path": storage_path},
     }
     html_text = render_playbook_html(manifest, project, playbook_id=str(playbook_id))
     html_bytes = html_text.encode("utf-8")
@@ -276,15 +242,17 @@ def create_playbook(
             "Il Playbook generato supera il limite di dimensione consentito.",
             "playbook_invalid_project",
         )
-    snapshot_dir = _write_snapshot_files(
-        settings,
-        project_key=project_key,
-        revision=revision,
-        content_hash=content_hash,
-        manifest=manifest,
-        html_text=html_text,
-        pdf_bytes=pdf_bytes,
-    )
+    try:
+        snapshot_path = store.write_snapshot(
+            project_key=project_key,
+            revision=revision,
+            content_hash=content_hash,
+            manifest=manifest,
+            html_text=html_text,
+            pdf_bytes=pdf_bytes,
+        )
+    except PlaybookStoreError as exc:
+        raise _storage_unavailable() from exc
     row = SimulatorPlaybook(
         id=playbook_id,
         project_key=project_key,
@@ -302,7 +270,7 @@ def create_playbook(
         pdf_bytes=pdf_bytes,
         pdf_checksum=pdf_hash,
         size_bytes=total_size,
-        storage_path=str(snapshot_dir),
+        storage_path=snapshot_path,
         created_at=current,
     )
     try:
@@ -310,14 +278,14 @@ def create_playbook(
         session.flush()
         _cleanup_old_revisions(
             session,
-            settings,
+            store,
             project_key=project_key,
             keep=settings.playbook_retention_revisions,
         )
         session.commit()
     except Exception:
         session.rollback()
-        shutil.rmtree(snapshot_dir, ignore_errors=True)
+        store.delete_snapshot(snapshot_path)
         raise
     session.refresh(row)
     return PlaybookOutcome(row=row, created=True)

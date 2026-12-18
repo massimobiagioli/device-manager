@@ -94,12 +94,25 @@ on the virtual workbench.
 
 ## Storage and API
 
-- Storage snapshot layout under `PLAYBOOK_STORAGE_DIR` (default
-  `storage/playbooks`; runtime image uses `/app/storage/playbooks` and the
-  stack can point it at the MagicBox storage mount):
-  `playbooks/<project_key>/<revision:04d>-<hash[:12]>/` containing
-  `manifest.json`, `kit.json`, `playbook.html`, `playbook.pdf`. Writes are
-  atomic via a temporary directory rename.
+- **MagicBox storage (RustFS, ADR-0018)**: production uses
+  `PLAYBOOK_STORAGE_BACKEND=s3` with endpoint `https://magicbox.local:9100`
+  (HTTPS, path-style, region `us-east-1`, MagicBox CA at
+  `/run/magicbox-ca.crt`), bucket `device-manager-playbooks` (default) and
+  prefix `device-manager/playbooks`. Scoped credentials
+  `PLAYBOOK_S3_ACCESS_KEY` / `PLAYBOOK_S3_SECRET_KEY` come only from the
+  Portainer stack environment (never repo/config/logs). Each snapshot writes
+  four objects `s3://<bucket>/<prefix>/<project_key>/<revision:04d>-<hash[:12]>/`:
+  `manifest.json`, `kit.json`, `playbook.html`, `playbook.pdf`; manifest is
+  uploaded last. If the bucket is missing and
+  `PLAYBOOK_S3_AUTO_CREATE_BUCKET=true`, the app calls `CreateBucket`
+  (idempotent; pre-creating the bucket and using scoped credentials without
+  CreateBucket also works). Partial upload failures delete already-written
+  objects and return 503 `playbook_storage_unavailable`. The manifest and API
+  response carry `storage: {backend: "s3", path: "s3://..."}` and the DB
+  `storage_path` column stores the same location.
+- Local filesystem backend (`PLAYBOOK_STORAGE_BACKEND=local`, default for
+  development/tests) writes atomic snapshot directories under
+  `PLAYBOOK_STORAGE_DIR` (default `storage/playbooks`), same four files.
 - Durable database mirror: migration `0009_simulator_playbooks` adds
   `simulator_playbooks` (project key, optional simulator device, revision,
   content hash, manifest JSON, HTML text/checksum, PDF bytes/checksum, size,
@@ -107,7 +120,8 @@ on the virtual workbench.
   they remain available across container redeploys even if host storage is
   remounted; snapshots are retained per project for the latest
   `PLAYBOOK_RETENTION_REVISIONS` (default 5) and older DB rows/files are
-  cleaned automatically.
+  cleaned automatically; retention deletion also removes the S3 objects
+  (`DeleteObject` for the four keys) or local snapshot directory.
 - Idempotency: `content_hash` covers project name/hardware/firmware/language,
   firmware code, extracted static RobotFile hash, components and wires. If it
   equals the latest snapshot for the same project/device key, POST returns
@@ -123,7 +137,8 @@ on the virtual workbench.
     `kit`, `steps`, counts, warnings and HTML/PDF URLs; 422
     `playbook_invalid_project` with Italian detail/errors, 404
     `playbook_device_not_found`, 503 `playbook_storage_unavailable` if storage
-    write fails.
+    configuration/write fails (missing S3 credentials, non-HTTPS endpoint,
+    network/S3 error).
   - `GET /api/v1/simulator/playbook/{id}` — stored manifest JSON.
   - `GET /api/v1/simulator/playbook/{id}/view` — inline HTML with
     `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline';
@@ -142,7 +157,7 @@ on the virtual workbench.
   invalid board/RobotFile/language/shape/hardware rejections create nothing;
   storage failure 503; retention keeps latest 2 revisions/removes old files;
   missing Playbook 404. `tests/test_migrations.py` verifies the new table and
-  columns. Total **205 Python tests**; ruff check/format green.
+  columns. Total **208 Python tests**; ruff check/format green.
 - Frontend `SimulatorPage.test.tsx` adds Playbook panel generation/kit/
   warnings/links/download/close and Italian error/Riprova tests; total
   **74 frontend tests in 10 files**; ESLint, typecheck, build and
@@ -156,7 +171,9 @@ on the virtual workbench.
   pypdf with kit, step and final text); bundle/CSS contain Playbook panel,
   "Apri in nuova scheda", "Scarica PDF", "Preparo il Playbook" and Italian error
   mappings; sim devices still 0; `/health` ok.
-- Infra note: the live container writes snapshots under
-  `/app/storage/playbooks` (set by Dockerfile default `PLAYBOOK_STORAGE_DIR`)
-  and mirrors HTML/PDF/manifest in PostgreSQL; Neeskens/Cruyff can point
-  `PLAYBOOK_STORAGE_DIR` at the MagicBox storage mount without code changes.
+- Infra note: the Dockerfile default remains the local fallback path; to use
+  MagicBox RustFS the Portainer stack environment must set
+  `PLAYBOOK_STORAGE_BACKEND=s3`, `PLAYBOOK_S3_ACCESS_KEY`,
+  `PLAYBOOK_S3_SECRET_KEY` (endpoint/region/bucket/prefix/CA already have
+  MagicBox defaults); Neeskens/Cruyff own the bucket and stack environment.
+  Latest S3 live verification is recorded in `.docs/m3-test-evidence.md`.

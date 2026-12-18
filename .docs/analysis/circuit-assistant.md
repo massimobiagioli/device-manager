@@ -100,7 +100,7 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
   503, injected-model proposal endpoint (alias serialization, no device
   persisted, invalid project 422), untrusted attachment context + 80 KB upload
   allowed/truncated + bad file rejected, output validator retry then success
-  and persistent-invalid 422. Total **205 Python tests**.
+  and persistent-invalid 422. Total **208 Python tests**.
 - Frontend tests: `SimulatorPage.test.tsx` assistant status/model/file upload/
   prompt submission/apply proposal/missing-key disabled/error handling;
   `api.test.ts` multipart CSRF/no-JSON-content-type/status. Total **72 frontend

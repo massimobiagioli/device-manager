@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 
+from pydantic import SecretStr
 from pypdf import PdfReader
 from sqlalchemy import select
 
@@ -356,3 +357,152 @@ def test_playbook_retention_keeps_latest_revisions_and_removes_old_files(
     snapshot_dirs = sorted((tmp_path / "playbooks" / "project-serra-intelligente").iterdir())
     assert len(snapshot_dirs) == 2
     assert client.get(f"/api/v1/simulator/playbook/{ids[0]}/view").status_code == 404
+
+
+class _FakeS3Client:
+    def __init__(self, *, missing_bucket_first: bool = False, fail_put: bool = False) -> None:
+        self.objects: dict[str, dict] = {}
+        self.buckets_created: list[str] = []
+        self.deleted: list[str] = []
+        self.missing_bucket_first = missing_bucket_first
+        self.fail_put = fail_put
+
+    def put_object(self, *, Bucket, Key, Body, ContentType):
+        from botocore.exceptions import ClientError
+
+        if self.fail_put:
+            raise RuntimeError("s3 down")
+        if self.missing_bucket_first:
+            self.missing_bucket_first = False
+            raise ClientError(
+                {"Error": {"Code": "NoSuchBucket", "Message": "missing"}},
+                "PutObject",
+            )
+        self.objects[Key] = {
+            "bucket": Bucket,
+            "body": bytes(Body),
+            "content_type": ContentType,
+        }
+
+    def create_bucket(self, **kwargs):
+        self.buckets_created.append(kwargs["Bucket"])
+
+    def delete_object(self, *, Bucket, Key):
+        self.deleted.append(f"{Bucket}/{Key}")
+        self.objects.pop(Key, None)
+
+
+def test_playbook_saves_snapshot_to_magicbox_s3_storage_and_serves_it(
+    client, settings, session_factory, monkeypatch
+) -> None:
+    from app.simulator import playbook_store as store_module
+
+    fake = _FakeS3Client()
+    monkeypatch.setattr(
+        store_module.S3PlaybookStore, "_build_client", lambda self: fake, raising=True
+    )
+    settings.playbook_storage_backend = "s3"
+    settings.playbook_s3_endpoint = "https://magicbox.local:9100"
+    settings.playbook_s3_bucket = "device-manager-playbooks"
+    settings.playbook_s3_prefix = "device-manager/playbooks"
+    settings.playbook_s3_access_key = "test-access"
+    settings.playbook_s3_secret_key = SecretStr("test-secret")
+    settings.playbook_s3_ca_path = ""
+
+    payload = _payload_by_client(client)
+    response = client.post("/api/v1/simulator/playbook", json=payload)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    content_hash = body["content_hash"]
+    expected_path = (
+        "s3://device-manager-playbooks/device-manager/playbooks/"
+        f"project-serra-intelligente/0001-{content_hash[:12]}"
+    )
+    assert body["storage"] == {"backend": "s3", "path": expected_path}
+    assert fake.buckets_created == []
+    expected_keys = {
+        f"device-manager/playbooks/project-serra-intelligente/0001-{content_hash[:12]}/{name}"
+        for name in ("manifest.json", "kit.json", "playbook.html", "playbook.pdf")
+    }
+    assert set(fake.objects) == expected_keys
+    manifest_key = next(key for key in fake.objects if key.endswith("manifest.json"))
+    manifest_object = json.loads(fake.objects[manifest_key]["body"])
+    assert manifest_object["storage"] == {"backend": "s3", "path": expected_path}
+    assert manifest_object["kit_count"] == body["kit_count"]
+    pdf_key = next(key for key in fake.objects if key.endswith("playbook.pdf"))
+    assert fake.objects[pdf_key]["body"].startswith(b"%PDF-")
+    assert fake.objects[pdf_key]["content_type"] == "application/pdf"
+    html_key = next(key for key in fake.objects if key.endswith("playbook.html"))
+    assert b"Playbook del circuito" in fake.objects[html_key]["body"]
+
+    with session_factory() as session:
+        row = session.scalars(select(SimulatorPlaybook)).one()
+        assert row.storage_path == expected_path
+
+    view = client.get(body["html_url"])
+    assert view.status_code == 200
+    assert "Kit del circuito" in view.text
+    pdf = client.get(body["pdf_url"])
+    assert pdf.status_code == 200
+    assert pdf.content.startswith(b"%PDF-")
+
+    reused = client.post("/api/v1/simulator/playbook", json=payload)
+    assert reused.status_code == 200
+    assert reused.json()["playbook_id"] == body["playbook_id"]
+    assert set(fake.objects) == expected_keys
+
+
+def test_playbook_s3_creates_bucket_when_missing_and_cleans_failed_uploads(
+    client, settings, session_factory, monkeypatch
+) -> None:
+    from app.simulator import playbook_store as store_module
+
+    fake = _FakeS3Client(missing_bucket_first=True)
+    monkeypatch.setattr(
+        store_module.S3PlaybookStore, "_build_client", lambda self: fake, raising=True
+    )
+    settings.playbook_storage_backend = "s3"
+    settings.playbook_s3_bucket = "device-manager-playbooks"
+    settings.playbook_s3_prefix = "device-manager/playbooks"
+    settings.playbook_s3_access_key = "test-access"
+    settings.playbook_s3_secret_key = SecretStr("test-secret")
+    settings.playbook_s3_ca_path = ""
+
+    created = client.post("/api/v1/simulator/playbook", json=_payload_by_client(client))
+    assert created.status_code == 201, created.text
+    assert fake.buckets_created == ["device-manager-playbooks"]
+    assert len(fake.objects) == 4
+
+    failing = _FakeS3Client(fail_put=True)
+    monkeypatch.setattr(
+        store_module.S3PlaybookStore, "_build_client", lambda self: failing, raising=True
+    )
+    project = _circuit()
+    project["components"][3]["properties"]["color"] = "green"
+    failed = client.post(
+        "/api/v1/simulator/playbook",
+        json=_payload_by_client(client, components=project["components"], wires=project["wires"]),
+    )
+    assert failed.status_code == 503
+    assert failed.json()["code"] == "playbook_storage_unavailable"
+    with session_factory() as session:
+        rows = session.scalars(select(SimulatorPlaybook)).all()
+        assert len(rows) == 1
+        assert rows[0].revision == 1
+
+
+def test_playbook_s3_requires_credentials_and_https(client, settings, session_factory) -> None:
+    settings.playbook_storage_backend = "s3"
+    settings.playbook_s3_access_key = ""
+    settings.playbook_s3_secret_key = SecretStr("")
+    response = client.post("/api/v1/simulator/playbook", json=_payload_by_client(client))
+    assert response.status_code == 503
+    assert response.json()["code"] == "playbook_storage_unavailable"
+
+    settings.playbook_s3_access_key = "test-access"
+    settings.playbook_s3_secret_key = SecretStr("test-secret")
+    settings.playbook_s3_endpoint = "http://magicbox.local:9100"
+    response = client.post("/api/v1/simulator/playbook", json=_payload_by_client(client))
+    assert response.status_code == 503
+    with session_factory() as session:
+        assert session.scalars(select(SimulatorPlaybook)).all() == []

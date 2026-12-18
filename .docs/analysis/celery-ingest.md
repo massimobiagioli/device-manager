@@ -104,7 +104,7 @@ duplicate task execution.
   retry headers/DLQ mapping; command task wrapper and retry mapping; Celery
   task entrypoint with configured runtime; periodic wrappers heartbeat/offline/
   timeout/rollup/fleet sample/retention; process-unique MQTT client id.
-- Full suites: **205 Python tests** and **74 frontend tests / 10 files** passing;
+- Full suites: **208 Python tests** and **74 frontend tests / 10 files** passing;
   ruff check/format clean.
 - Note: broker ACL/Portainer service activation is infra owned by Neeskens;
   live verification of the Celery services is recorded after that deploy.

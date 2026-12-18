@@ -2,7 +2,7 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **205 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **208 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
 - **74 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
@@ -492,7 +492,7 @@ compatibility.
   forward/ack/nack and reconnect loop, ingest enrollment/permanent errors,
   retry headers/DLQ mapping, command wrapper/retry mapping, eager task
   entrypoint, periodic wrappers and unique MQTT client id. Full suites:
-  **205 Python tests**, **46 frontend tests / 8 files**; ruff clean.
+  **208 Python tests**, **46 frontend tests / 8 files**; ruff clean.
 - Portainer/ACL activation (`worker`, `beat`, `gateway` services, `dm.celery`
   queue permission) belongs to Neeskens/Cruyff; `deploy/stack.yml` was not
   edited by Rep. Deployment/live verification recorded after infra activation.
@@ -548,7 +548,7 @@ defects. Findings fixed:
    Descriptor field types in the console are localized (`Stringa`, `Intero`,
    `Numero`, `Booleano`, `Elenco`).
 
-Verification: **205 Python tests** (3 new: immutable catalog PATCH, natural
+Verification: **208 Python tests** (3 new: immutable catalog PATCH, natural
 firmware order, observed legacy hardware filter, dispatcher incompatibility and
 incompatible command reason checks included in updated catalog/command tests;
 `test_catalog.py` existing assertions extended) and **46 frontend tests in 8
@@ -583,15 +583,18 @@ catalog remains 3 hardware / 6 firmware with natural `1.0.0`/`1.1.0` order.
   A4 print CSS, mobile layout, checkboxes, breadboard guide, cover, final
   "Accendi e gioca" with troubleshooting) rendered from the same manifest as
   the dependency-free A4 PDF generator (pypdf parses pages and Italian text).
-- Storage: `PLAYBOOK_STORAGE_DIR` atomic snapshot directories with
-  `manifest.json`, `kit.json`, `playbook.html`, `playbook.pdf`; DB migration
-  `0009_simulator_playbooks` mirrors snapshot blobs/metadata with idempotent
-  reuse by content hash and retention (latest 5 revisions).
+- Storage: MagicBox RustFS S3-compatible backend (`PLAYBOOK_STORAGE_BACKEND=s3`,
+  `https://magicbox.local:9100`, path-style, `us-east-1`, MagicBox CA, bucket
+  `device-manager-playbooks`, prefix `device-manager/playbooks`) uploading
+  `manifest.json`, `kit.json`, `playbook.html`, `playbook.pdf` per snapshot,
+  plus local filesystem fallback (`PLAYBOOK_STORAGE_DIR`) for dev/tests; DB
+  migration `0009_simulator_playbooks` mirrors snapshot blobs/metadata with
+  idempotent reuse by content hash and retention (latest 5 revisions).
 - API: `POST /api/v1/simulator/playbook` (201 new / 200 reuse, 422 invalid
   project with Italian errors, 503 storage unavailable), `GET .../{id}`,
   `GET .../{id}/view` (HTML + strict CSP inline style only), `GET .../{id}/pdf`
   (attachment PDF).
-- Tests: **205 Python tests**, **74 frontend tests in 10 files**; ruff,
+- Tests: **208 Python tests**, **74 frontend tests in 10 files**; ruff,
   ESLint, typecheck, build/base-path build green.
 - Live verification (commit `edc349f`, bundle `index-Cj8LIDWo.js` /
   `index-BN7aoizh.css`): generated stored Playbook revision 1 (ESP8266 1.0.0,
@@ -601,6 +604,28 @@ catalog remains 3 hardware / 6 firmware with natural `1.0.0`/`1.1.0` order.
   strings live; sim devices 0; `/health` ok. Snapshots stored under
   `PLAYBOOK_STORAGE_DIR=/app/storage/playbooks` + PostgreSQL mirror; infra can
   mount MagicBox storage at that setting.
+
+### Playbook S3 (MagicBox RustFS) backend verification
+
+- Added `app/simulator/playbook_store.py`: `S3PlaybookStore` (boto3 SigV4,
+  path-style, HTTPS with `/run/magicbox-ca.crt`, lazy client, auto-create
+  bucket when missing, upload manifest last, best-effort cleanup of partial
+  uploads and deleted revisions) and `LocalPlaybookStore` fallback.
+- Config/env: `PLAYBOOK_STORAGE_BACKEND` (`s3`/`local`), `PLAYBOOK_S3_ENDPOINT`,
+  `PLAYBOOK_S3_REGION`, `PLAYBOOK_S3_BUCKET`, `PLAYBOOK_S3_PREFIX`,
+  `PLAYBOOK_S3_ACCESS_KEY`, `PLAYBOOK_S3_SECRET_KEY`, `PLAYBOOK_S3_CA_PATH`,
+  `PLAYBOOK_S3_PATH_STYLE`, `PLAYBOOK_S3_AUTO_CREATE_BUCKET`; secret never
+  included in manifest/logs (SecretStr).
+- Tests `tests/test_playbook.py` (7 tests total): fake S3 client verifies four
+  objects under `s3://device-manager-playbooks/device-manager/playbooks/
+  project-serra-intelligente/0001-<hash>/`, PDF/HTML bytes and content types,
+  manifest storage metadata, DB `storage_path`, API view/PDF still served,
+  idempotent reuse without extra writes; missing bucket triggers `CreateBucket`
+  and succeeds; partial/upload failure cleanup returns 503 and leaves one
+  prior row; missing credentials and non-HTTPS non-local endpoint return 503.
+  Existing local backend, retention, validation tests remain green.
+- Full checks: **208 Python tests**, **74 frontend tests**; ruff/ESLint/
+  typecheck/build green.
 
 ## Simulator MicroPython + static RobotFile compatibility (2026-12-18)
 
@@ -626,7 +651,7 @@ templates, compile, promotion, Flash and AI assistant.
 - UI: MicroPython labels, static RobotFile note in editor and Flash wizard,
   compile sends circuit; legacy C++ stored projects/devices blocked with
   Italian banner and **Rigenera dal template MicroPython** button.
-- Tests: **205 Python tests**, **74 frontend tests in 10 files**; ruff,
+- Tests: **208 Python tests**, **74 frontend tests in 10 files**; ruff,
   ESLint, typecheck, build and base-path build green.
 - Live verification (commit `dd833d0`, bundle `index-BGWBq2PK.js` /
   `index-CNd7xoWc.css`): 6/6 live templates MicroPython with static
@@ -703,7 +728,7 @@ simulator and firmware RAD/IDE:
   `src/pages/SimulatorPage.test.tsx` (4 workspace/virtual/Flash tests) plus
   App route/menu test; widget inspector editing and persisted properties across
   all palette widgets; elastic wire paths/bends/UI and persistence; total
-  **205 Python tests** and **74 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
+  **208 Python tests** and **74 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
 - Embedded assistant live evidence (commit `f4369ae`, bundle
   `index-CpLoxQdQ.js` / `index-CNd7xoWc.css`): assistant panel/upload/apply/
   error strings live; status endpoint returns deepseek/deepseek-chat with

@@ -266,5 +266,6 @@ export interface SimulatorPlaybookResponse {
   html_checksum: string;
   pdf_checksum: string;
   size_bytes: number;
+  storage?: { backend: string; path: string };
   created?: boolean | null;
 }

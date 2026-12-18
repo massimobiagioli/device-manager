@@ -162,7 +162,14 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   under `PLAYBOOK_STORAGE_DIR` (`storage/playbooks`, configurable to the
   MagicBox storage mount) with manifest/kit/HTML/PDF files and mirrored in the
   `simulator_playbooks` table with retention; validation reuses the exclusive
-  simulator compatibility rules. See `.docs/analysis/circuit-playbook.md`.
+  simulator compatibility rules. In production the snapshots are saved in
+  MagicBox RustFS object storage (`PLAYBOOK_STORAGE_BACKEND=s3`,
+  `https://magicbox.local:9100`, path-style, bucket
+  `device-manager-playbooks`, prefix `device-manager/playbooks`) with scoped
+  credentials injected through the stack environment (`PLAYBOOK_S3_ACCESS_KEY`,
+  `PLAYBOOK_S3_SECRET_KEY`, MagicBox CA `/run/magicbox-ca.crt`); the local
+  filesystem backend is only a dev/test fallback. See
+  `.docs/analysis/circuit-playbook.md`.
 - `GET /api/v1/simulator/templates`, `POST /api/v1/simulator/compile` (requires `circuit`),
   `GET/POST /api/v1/simulator/devices`, `GET /api/v1/simulator/devices/{id}`,
   `POST /api/v1/simulator/devices/{id}/ingest`, `POST /api/v1/simulator/devices/{id}/flash`

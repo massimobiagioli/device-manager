@@ -383,4 +383,5 @@ class SimulatorPlaybookResponse(BaseModel):
     html_checksum: str
     pdf_checksum: str
     size_bytes: int
+    storage: dict[str, str] = Field(default_factory=dict)
     created: bool | None = None
