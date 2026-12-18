@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.assistant.attachments import ExtractedAttachment
 from app.assistant.config import AssistantConfig, AssistantConfigError, load_assistant_config
+from app.assistant.knowledge import EXPERT_KNOWLEDGE, EXPERT_KNOWLEDGE_VERSION
 from app.assistant.schemas import (
     AssistantCircuit,
     AssistantCompileSummary,
@@ -146,6 +147,8 @@ REGOLE VINCOLANTI (la proposta viene rifiutata se non le rispetta):
     includere segreti, token o chiavi API nel testo o nel codice.
 """.strip()
 
+AGENT_SYSTEM_INSTRUCTIONS = f"{SYSTEM_INSTRUCTIONS}\n\n{EXPERT_KNOWLEDGE}"
+
 
 class AssistantError(Exception):
     def __init__(
@@ -184,7 +187,7 @@ def build_agent(
         model,
         output_type=AssistantProposal,
         deps_type=AssistantDeps,
-        instructions=SYSTEM_INSTRUCTIONS,
+        instructions=AGENT_SYSTEM_INSTRUCTIONS,
         retries=config.max_retries,
         model_settings=settings,
     )
@@ -255,6 +258,7 @@ def assistant_status(
         base_url=config.base_url,
         ready=ready,
         api_key_configured=key_configured or injected_model is not None,
+        knowledge_version=EXPERT_KNOWLEDGE_VERSION,
         error=error,
     )
 

@@ -152,4 +152,5 @@ class AssistantStatusResponse(BaseModel):
     base_url: str | None = None
     ready: bool
     api_key_configured: bool
+    knowledge_version: str = "2026-12-18.1"
     error: str | None = None

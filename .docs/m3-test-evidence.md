@@ -2,7 +2,7 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **213 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **214 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
 - **84 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
@@ -942,3 +942,13 @@ validation.
   `200 success:true` with zero diagnostics; live invalid breadboard hole `A99`
   → `success:false` «foro A99 inesistente sulla breadboard»; 5 bends →
   «massimo 4 pieghe»; `/health` ok, 6/6 templates `c`.
+
+- **Assistant expert knowledge (2026-12-18, version `2026-12-18.1`)**:
+  `app/assistant/knowledge.py` injects curated electronics, IoT/Device Manager
+  and C11 bare-metal expertise after the binding system rules
+  (`AGENT_SYSTEM_INSTRUCTIONS`), with `knowledge_version` exposed by
+  `GET /api/v1/simulator/assistant/status`. Tests verify all three domains and
+  core topics (LED series resistor, common ground, pull-up/down, debounce,
+  logic levels, RobotFile, heartbeat, watchdog, volatile, uint32_t, no malloc,
+  snprintf, bsp_timer_ticks, rejection of Arduino/MicroPython, no invented
+  parts). Suites: 214 Python / 84 frontend green.

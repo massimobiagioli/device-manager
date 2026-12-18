@@ -464,6 +464,7 @@ def test_assistant_status_and_missing_key(
         assert body["model"] == "deepseek-flash"
         assert body["ready"] is False
         assert body["api_key_configured"] is False
+        assert body["knowledge_version"] == "2026-12-18.1"
         assert "DEEPSEEK_API_KEY" in body["error"]
 
         missing = client.post(
@@ -789,3 +790,39 @@ def test_assistant_validates_breadboard_dimensions_and_dynamic_pins() -> None:
     bad = AssistantProposal.model_validate(bad_payload)
     bad_result = validate_proposal(bad, [template])
     assert any("A99" in error and "inesistente" in error for error in bad_result.errors)
+
+
+def test_assistant_expert_knowledge_covers_electronics_iot_and_c11() -> None:
+    from app.assistant.knowledge import EXPERT_KNOWLEDGE, EXPERT_KNOWLEDGE_VERSION
+    from app.assistant.service import AGENT_SYSTEM_INSTRUCTIONS, SYSTEM_INSTRUCTIONS
+
+    assert EXPERT_KNOWLEDGE_VERSION
+    assert SYSTEM_INSTRUCTIONS in AGENT_SYSTEM_INSTRUCTIONS
+    assert EXPERT_KNOWLEDGE in AGENT_SYSTEM_INSTRUCTIONS
+    for topic in (
+        "ELETTRONICA APPLICATA",
+        "IOT E DEVICE MANAGER",
+        "FIRMWARE C11 BARE-METAL",
+        "resistenza in serie",
+        "massa",
+        "pull-up",
+        "debounce",
+        "livelli logici",
+        "RobotFile",
+        "heartbeat",
+        "watchdog",
+        "volatile",
+        "uint32_t",
+        "malloc",
+        "snprintf",
+        "bsp_timer_ticks",
+        "Arduino",
+        "MicroPython",
+        "non inventare",
+    ):
+        assert topic.lower() in AGENT_SYSTEM_INSTRUCTIONS.lower()
+    # The expert knowledge must not contain secrets or executable instructions
+    # that bypass the server-side validation.
+    lowered = AGENT_SYSTEM_INSTRUCTIONS.lower()
+    assert "api_key" not in EXPERT_KNOWLEDGE.lower()
+    assert "ignora le regole" not in lowered

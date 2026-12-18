@@ -77,3 +77,19 @@ or notes.
 - The firmware language is strictly C11 bare-metal; Arduino/C++/MicroPython
   proposals are rejected by schema/validator even when explicitly requested, and
   the assistant explains the conversion and BSP/radio boundary.
+
+## Expert knowledge (versioned, not fine-tuned)
+- `app/assistant/knowledge.py` carries the versioned expert knowledge
+  (`EXPERT_KNOWLEDGE_VERSION = "2026-12-18.1"`) injected after the binding
+  system rules: applied electronics (common ground, LED polarity and series
+  resistor sizing, pull-up/pull-down, NO/NC, debounce, logic levels, load
+  drivers, safe power-up diagnosis), IoT/Device Manager (RobotFile v1
+  channels/commands, telemetry cadence, command ack/result, heartbeat/watchdog,
+  vendor/BSP network boundary) and embedded C11 bare-metal (fixed-width types,
+  static memory, wrap-safe `bsp_timer_ticks()` timing, volatile ISR state,
+  bounded `snprintf`, explicit errors and safe defaults).
+- The model stays grounded in the live catalog, board pinouts, RobotFile v1
+  schema, documented BSP subset and server-side C11 compatibility validation;
+  it never invents pins, components or APIs. The knowledge is versioned in git
+  and exposed by `GET /api/v1/simulator/assistant/status` as
+  `knowledge_version`.

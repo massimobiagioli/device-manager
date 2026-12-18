@@ -181,3 +181,36 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
 - Live DeepSeek calls require Neeskens/Cruyff to pass `DEEPSEEK_API_KEY` into
   the Portainer app environment (the key is never committed); model/config
   changes take effect after redeploy (config is copied into the image).
+
+
+## Expert training / knowledge (electronics, IoT, C11)
+
+Following ADR-0010 the assistant is trained through a versioned prompt and
+knowledge context, not fine-tuning:
+
+- `app/assistant/prompt.py`-equivalent binding rules in
+  `app/assistant/service.py` (`SYSTEM_INSTRUCTIONS`) define the proposal-only
+  contract, C11 bare-metal-only policy, exact RobotFile v1 C static literal,
+  supported widgets/ports/BSP whitelist, board pin grounding, untrusted
+  attachments and simple Italian output.
+- `app/assistant/knowledge.py` (`EXPERT_KNOWLEDGE_VERSION = "2026-12-18.1"`)
+  adds curated expertise in three sections: **ELETTRONICA APPLICATA** (common
+  ground, LED polarity and series resistor formula, pull-up/pull-down, NO/NC,
+  debounce via ticks, 3.3 V logic levels, safe load driving and fault check),
+  **IOT E DEVICE MANAGER** (RobotFile channels/commands grounding, telemetry
+  cadence, command ack/result, heartbeat/watchdog, BSP/vendor network boundary)
+  and **FIRMWARE C11 BARE-METAL** (fixed-width types, static allocation,
+  wrap-safe timing, volatile ISR state, bounded `snprintf`, explicit errors,
+  safe defaults, no heap/unsafe printf).
+- Server-side validation stays authoritative: catalog/template pairing, one
+  board, pinout/port checks, breadboard dynamics, wire bends, static RobotFile
+  extraction and C11 bare-metal compiler must pass; invalid proposals trigger
+  PydanticAI retry with Italian diagnostics.
+- `GET /api/v1/simulator/assistant/status` exposes `knowledge_version` so the
+  active knowledge revision is verifiable live.
+- Tests (11 in `tests/test_assistant.py`): exact status model/knowledge
+  version, config validation, proposal validation rejecting Arduino/C++/
+  MicroPython, breadboard dynamic pins/bends, uploads/photos, untrusted
+  attachment context, output validator retry and knowledge coverage of
+  electronics/IoT/C11 topics. Totals: **214 Python tests**, **84 frontend
+  tests in 10 files**; ruff/ESLint/typecheck/build green.
