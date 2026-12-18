@@ -96,7 +96,7 @@ Krol's acceptance becomes M3 closure only when the checklist records:
 3. Jongbloed M3 QA PASS/FAIL verdict recorded against the deployed commit.
 4. F-03 test MQTT/management credential rotation performed at M3 start or
    explicitly tracked with an owner and date; no production credential reuse.
-5. `.docs/m3-test-evidence.md` and `implementation-plan.md` updated with final
+5. `.docs/m3-test-evidence.md` and `.docs/analysis/implementation-plan.md` updated with final
    deployed commit/build, QA/security/acceptance outcomes and cleanup status.
 
 ## 6. Sign-off

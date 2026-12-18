@@ -2,7 +2,7 @@
 
 Scope: implementation notes for M1-US-02..M1-US-09. The functional contract is
 in `functional-technical-analysis.md` v0.2 (sections 5, 7, 9, 10, 11, 12) and
-`implementation-plan.md` Milestone 1. M2/M3 features (channels, commands,
+`.docs/analysis/implementation-plan.md` Milestone 1. M2/M3 features (channels, commands,
 frontend, dashboards) are out of scope.
 
 ## Runtime and modules

@@ -9,7 +9,7 @@ URL: `https://magicbox.local/device-manager`
 - [.docs/PRINCIPLES.md](.docs/PRINCIPLES.md) — engineering principles.
 - [.docs/STACK.md](.docs/STACK.md) — pinned stack and versions.
 - [.docs/analysis/functional-technical-analysis.md](.docs/analysis/functional-technical-analysis.md) — functional and technical analysis.
-- [implementation-plan.md](implementation-plan.md) — 3-milestone implementation plan (user stories and deliverables).
+- [.docs/analysis/implementation-plan.md](.docs/analysis/implementation-plan.md) — 3-milestone implementation plan (user stories and deliverables).
 - [.docs/analysis/mqtt-spike.md](.docs/analysis/mqtt-spike.md) — MQTT broker spike, test broker details and smoke test.
 - [.docs/m1-technical-notes.md](.docs/m1-technical-notes.md) — M1 implementation notes: modules, schema, messaging, API and fake-device.
 - [.docs/m1-test-evidence.md](.docs/m1-test-evidence.md) — M1 test evidence and story traceability.

@@ -136,8 +136,10 @@ in M3 test-lab closure and production/v1 blockers.
   test-lab-scope acceptance and conditions; Cruyff co-signature tracked above.
 - [x] Updated `.docs/analysis/performance-report.md` with the deployed 50-device
   soak numbers and honest remaining NFR measurement gaps.
-- [x] Updated `implementation-plan.md` per-story M3 checkboxes for stories whose
-  deliverables/evidence are complete now; remaining stories stay open per
+- [x] Updated `.docs/analysis/implementation-plan.md` (v1.5, moved from the
+  repository root) per-story checkboxes for stories whose deliverables/evidence
+  are complete now; M1-US-01..10 checked, M2 complete, remaining M3 stories
+  stay open with explicit Gate P / M3-SEC-08 / final sign-off notes per
   section 4.
 
 No application code, infrastructure, secrets or production scope were changed

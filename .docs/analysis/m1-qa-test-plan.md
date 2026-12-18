@@ -1,6 +1,6 @@
 # Milestone 1 QA Test Plan
 
-**Derived from:** `functional-technical-analysis.md` v0.2 (US-01..US-04, FR-01..FR-07, FR-12, casi limite sez. 16) and `implementation-plan.md` Milestone 1
+**Derived from:** `functional-technical-analysis.md` v0.2 (US-01..US-04, FR-01..FR-07, FR-12, casi limite sez. 16) and `.docs/analysis/implementation-plan.md` Milestone 1
 
 **Purpose:** Verify M1 exit criteria before Rep declares M1 ready. This is a verification-only plan — no code changes, no infra touches.
 

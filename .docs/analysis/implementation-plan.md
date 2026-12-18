@@ -4,11 +4,11 @@
 |------|-------|
 | Project | `device-manager` |
 | Document | Implementation plan |
-| Version | 1.4 |
-| Date | 2026-12-17 |
+| Version | 1.5 |
+| Date | 2026-12-18 |
 | Author | Krol (Software Analyst) |
-| Source | [Functional and technical analysis](.docs/analysis/functional-technical-analysis.md) |
-| Status | Active plan — 3 milestones |
+| Source | [Functional and technical analysis](functional-technical-analysis.md) |
+| Status | Active plan — M1 and M2 closed for test-broker/test-lab; M3 implemented and Krol-accepted for test-lab with production blockers open |
 
 > Change note (v1.1): added the responsive React + TypeScript + Vite frontend
 > in `frontend/`, built into the service image and served by FastAPI, as part of
@@ -26,6 +26,14 @@
 > panel queries, no duplicate resources) and Loki/Alloy logs verified for API
 > and worker, so M3-US-02 and M3-US-03 are marked complete; remaining M3
 > closure/sign-off and production blockers stay tracked in the checklist.
+>
+> Change note (v1.5): moved the plan from the repository root to
+> `.docs/analysis/implementation-plan.md` to follow the documentation layout;
+> updated README/AGENTS and cross-references. Reconciled the checklist against
+> test-lab evidence: M1-US-01..10 now checked (M1 closed for test-lab); M2
+> remains complete; M3-US-04, M3-US-05 and M3-US-09 stay open with explicit
+> status notes for Gate P, M3-SEC-08 and final sign-offs. Production/real
+> devices remain NO-GO.
 
 ## How to use this plan
 
@@ -39,6 +47,14 @@
 - Work is ordered by milestone: finish Milestone 1 before starting Milestone 2.
   If an open question from analysis section 19 blocks a story, resolve it first
   or record the assumption in the story.
+- Milestone numbering: **M1 is the first milestone**; this plan has no separate
+  Milestone 0.
+
+| Milestone | Status (2026-12-18) |
+|-----------|---------------------|
+| M1 — foundation, enrollment, state | Complete and accepted for test-broker/test-lab |
+| M2 — channels, commands, frontend | Complete and accepted for test-broker/test-lab |
+| M3 — dashboards, security, ops | Implemented/deployed and accepted by Krol for test-lab; open items: M3-US-04 (Gate P), M3-US-05 (M3-SEC-08), M3-US-09 (final sign-off). Production NO-GO |
 
 ---
 
@@ -54,7 +70,9 @@ API; an invalid RobotFile is rejected without creating a device; a duplicate
 message is processed once; online → offline transition is observed; all tests
 are green in CI.
 
-- [ ] **M1-US-01 — MQTT broker decision and spike** `(FR-06, NFR-SEC-1)`
+**Status (2026-12-18):** complete and accepted for the test-broker/test-lab scope. Real devices/production remain NO-GO until Gate P closure.
+
+- [x] **M1-US-01 — MQTT broker decision and spike** `(FR-06, NFR-SEC-1)`
   - **Story:** As the team, I want the MQTT entry point validated by a
     time-boxed spike so that implementation starts on a proven path to the queue.
   - **Deliverables:**
@@ -67,7 +85,7 @@ are green in CI.
     - Smoke test / documented command showing a test MQTT message landing in
       the `dm.ingest` queue.
 
-- [ ] **M1-US-02 — Service skeleton, modules and persistence** `(FR-01, FR-07)`
+- [x] **M1-US-02 — Service skeleton, modules and persistence** `(FR-01, FR-07)`
   - **Story:** As a developer, I want the modular monolith skeleton, settings
     and database migrations so that each feature has a clear home.
   - **Deliverables:**
@@ -81,7 +99,7 @@ are green in CI.
     - `/health` checking database and queue connectivity; worker liveness signal.
     - `/health` and startup unit tests, ruff and pytest green in CI.
 
-- [ ] **M1-US-03 — RobotFile v1 parser and validator** `(FR-02)`
+- [x] **M1-US-03 — RobotFile v1 parser and validator** `(FR-02)`
   - **Story:** As a device developer, I want my RobotFile validated with clear
     errors so that invalid descriptors never enter the registry.
   - **Deliverables:**
@@ -94,7 +112,7 @@ are green in CI.
       (`tests/fixtures/robotfiles/`).
     - Reference example `examples/robotfile.example.yaml` matching the analysis.
 
-- [ ] **M1-US-04 — Lazy enrollment over MQTT** `(FR-01, FR-02, FR-12, US-01)`
+- [x] **M1-US-04 — Lazy enrollment over MQTT** `(FR-01, FR-02, FR-12, US-01)`
   - **Story:** As a device, I want to enroll on first boot with `hardware_uid`
     and a RobotFile so that the platform knows me without manual setup.
   - **Deliverables:**
@@ -108,7 +126,7 @@ are green in CI.
       partial rows on rejection; token stored hashed only.
     - Integration test with fake-device enrolling against the test broker.
 
-- [ ] **M1-US-05 — Re-registration and descriptor versioning** `(FR-03, US-02)`
+- [x] **M1-US-05 — Re-registration and descriptor versioning** `(FR-03, US-02)`
   - **Story:** As a device with new firmware, I want to re-register so that the
       server knows my new capabilities while keeping history.
   - **Deliverables:**
@@ -120,7 +138,7 @@ are green in CI.
       downgrade.
     - Tests for new descriptor, same hash, downgrade and rejected descriptor.
 
-- [ ] **M1-US-06 — Heartbeat and online/offline state** `(FR-04, FR-14, US-03)`
+- [x] **M1-US-06 — Heartbeat and online/offline state** `(FR-04, FR-14, US-03)`
   - **Story:** As an operator, I want online/offline state derived from
     heartbeats so that the fleet view is trustworthy.
   - **Deliverables:**
@@ -131,7 +149,7 @@ are green in CI.
     - Offline sweep with configurable interval and transition logs.
     - Unit tests at the threshold boundary; integration test offline → online.
 
-- [ ] **M1-US-07 — Durable ingest queue with idempotency, retries and DLQ**
+- [x] **M1-US-07 — Durable ingest queue with idempotency, retries and DLQ**
   `(FR-06, NFR-REL-1..4)`
   - **Story:** As an operator, I want uplink messages processed reliably and
     poison messages isolated so that one bad message cannot stall ingestion.
@@ -145,7 +163,7 @@ are green in CI.
     - Tests: duplicate message processed once; transient failure retried; poison
       message lands in `dm.ingest.dlq`; ack only after DB commit.
 
-- [ ] **M1-US-08 — Device read API** `(FR-07, US-01, US-03)`
+- [x] **M1-US-08 — Device read API** `(FR-07, US-01, US-03)`
   - **Story:** As an operator, I want to list and inspect devices, descriptors
     and recent messages so that I can troubleshoot enrollment and state.
   - **Deliverables:**
@@ -158,7 +176,7 @@ are green in CI.
       pattern.
     - API tests with a test database.
 
-- [ ] **M1-US-09 — Fake-device foundation** `(FR-11, US-07)`
+- [x] **M1-US-09 — Fake-device foundation** `(FR-11, US-07)`
   - **Story:** As QA, I want a fake-device that enrolls, re-registers and sends
     heartbeats so that device lifecycle is testable without hardware.
   - **Deliverables:**
@@ -170,7 +188,7 @@ are green in CI.
       `invalid-robotfile`.
     - Integration test in CI: enroll → visible in API → offline transition.
 
-- [ ] **M1-US-10 — Milestone 1 acceptance review**
+- [x] **M1-US-10 — Milestone 1 acceptance review**
   - **Story:** As the product owner, I want Milestone 1 demonstrated end to end
     so that we can safely build channels and commands on it.
   - **Deliverables:**
@@ -192,6 +210,8 @@ timeout; the fake-device covers normal and failure scenarios.
 to end through the fake-device; timeout, failure, offline/disabled rejection and
 duplicate command execution are verified; the responsive frontend is served by
 FastAPI through Kong; end-to-end suite is green in CI.
+
+**Status (2026-12-18):** complete and accepted for the test-broker/test-lab scope (M2 acceptance note v1.1). Real devices/production remain NO-GO.
 
 - [x] **M2-US-01 — Channel ingestion with descriptor validation**
   `(FR-05, US-04)`
@@ -339,6 +359,8 @@ provisioned by deploy; TLS + ACL + token + rate/size limits verified; a soak run
 at the agreed fleet size shows no message loss or duplicate effects; security
 and QA sign-off recorded.
 
+**Status (2026-12-18):** implementation complete and deployed for the test-lab scope; M3-US-04, M3-US-05 and M3-US-09 remain open for Gate P, M3-SEC-08 and final sign-off; M3-US-08 is deferred by ADR-0004. Production/real devices remain NO-GO.
+
 - [x] **M3-US-01 — Hourly rollups, fleet samples and retention** `(FR-15, US-06)`
   - **Story:** As an operator, I want aggregated message and fleet statistics
     with retention so that day/month/year panels stay fast and accurate.
@@ -379,7 +401,7 @@ and QA sign-off recorded.
       overview dashboard.
     - Log queries and troubleshooting steps documented (README or runbook).
 
-- [ ] **M3-US-04 — Broker security, TLS and device identity** `(FR-12, NFR-SEC-1..4)`
+- [ ] **M3-US-04 — Broker security, TLS and device identity** — partial (Gate P open) `(FR-12, NFR-SEC-1..4)`
   - **Story:** As the security owner, I want authenticated, encrypted and
     topic-isolated device access so that one device cannot act for another.
   - **Deliverables:**
@@ -392,8 +414,9 @@ and QA sign-off recorded.
       secrets in repo).
     - Token rotation / re-enrollment recovery flow implemented and tested.
     - Security checklist signed off by Suurbier; findings resolved or accepted.
+  - **Status (2026-12-18):** partial — TLS listener, app-layer token verification/rotation and tests are done; per-device broker ACLs, shared-user removal and the Gate P verification matrix remain open. Production NO-GO.
 
-- [ ] **M3-US-05 — Input guardrails and abuse limits** `(FR-12, NFR-SEC-3)`
+- [ ] **M3-US-05 — Input guardrails and abuse limits** — partial (M3-SEC-08 open) `(FR-12, NFR-SEC-3)`
   - **Story:** As an operator, I want payload and rate limits so that a
     misbehaving device cannot exhaust the server.
   - **Deliverables:**
@@ -402,6 +425,7 @@ and QA sign-off recorded.
     - Rejections logged and counted; no unbounded queue growth.
     - Tests for oversized payloads, burst rate and malformed JSON.
     - Configuration documented in README/runbook.
+  - **Status (2026-12-18):** partial — payload/body limits, per-device rate limit, bounded prefetch and tests are done; the invalid/missing-token flood limiter (M3-SEC-08) remains open before production.
 
 - [x] **M3-US-06 — DLQ operations and explicit command retry** `(FR-16, NFR-REL-4)`
   - **Story:** As an operator, I want to inspect/requeue dead letters and retry
@@ -426,7 +450,7 @@ and QA sign-off recorded.
     - Any tuning changes documented (indexes, prefetch, batch size) with
       before/after numbers.
 
-- [x] **M3-US-08 — Optional metrics and alerts** `(FR-17, NFR-OBS-3, Could)`
+- [x] **M3-US-08 — Optional metrics and alerts** `(FR-17, NFR-OBS-3, Could)` — deferred by ADR-0004
   - **Story:** As an operator, I want metrics and alerts so that offline devices
     and growing DLQs are noticed without staring at dashboards.
   - **Deliverables:**
@@ -436,8 +460,9 @@ and QA sign-off recorded.
       tested with a simulated condition.
     - Decision recorded (ADR update) if Prometheus is added to the stack;
       otherwise state why it is deferred.
+  - **Status (2026-12-18):** deferred by ADR-0004 (Could requirement; no Prometheus/alerts in v1).
 
-- [ ] **M3-US-09 — v1 release readiness** `(NFR-MAINT-2, all Must FRs)`
+- [ ] **M3-US-09 — v1 release readiness** — open (final sign-off pending) `(NFR-MAINT-2, all Must FRs)`
   - **Story:** As the product owner, I want a clean, documented v1 deployment so
     that the team can operate it and start onboarding devices.
   - **Deliverables:**
@@ -447,6 +472,7 @@ and QA sign-off recorded.
       device, rotating a token, handling DLQ and failed commands.
     - Final ADR registry and analysis status updated; known limitations listed.
     - QA PASS/FAIL verdict and security sign-off; release note in the channel.
+  - **Status (2026-12-18):** open — CI/deploy/runbook/docs are present; final QA PASS/FAIL, security sign-off, owner release approval and release note remain pending.
 
 ---
 
@@ -457,10 +483,12 @@ and QA sign-off recorded.
   the standard pipeline when it affects runtime, deliverables demonstrated.
 - **Traceability:** every story references `FR-xx` / `US-xx` from the analysis;
   if scope changes, update the analysis or record an ADR first.
-- **Open questions:** Q1 (broker) blocks M1-US-01; Q3 (fleet size) blocks final
-  NFR targets in M3-US-07; Q4 (enrollment credential) blocks M3-US-04; Q5 (UI),
-  Q6 (retention), Q7 (timezone) and Q8 (OTA) should be answered before
-  Milestone 3 starts. Defaults from analysis section 19 apply until decided.
+- **Open questions:** Q1 (broker) is resolved by ADR-0005 (RabbitMQ MQTT
+  plugin); Q3 (fleet size) was validated by the 50-device test-lab soak;
+  Q4 (per-device enrollment credential) remains open with M3-US-04/Gate P;
+  Q5 (UI), Q6 (retention), Q7 (timezone) and Q8 (OTA) are addressed in the
+  analysis/ADRs or remain documented v1 limitations. Defaults from analysis
+  section 19 apply until decided.
 - **Out of scope for this plan:** custom downlink channels beyond commands,
   firmware OTA, native mobile apps, SSR/offline PWA behaviour, multi-tenant
   support and multi-user RBAC screens.

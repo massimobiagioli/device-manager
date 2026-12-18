@@ -8,7 +8,7 @@
 | Date | 2026-12-17 |
 | Author | Suurbier (Security Expert) |
 | Reviewers / recipients | Krol (Software Analyst), Rep (Lead Dev), Neeskens (DevOps), Cruyff (Owner) |
-| Scope | `functional-technical-analysis.md` v0.2, `implementation-plan.md` v1.1 (M1), `.docs/analysis/mqtt-spike.md`, `.docs/adr/adr-0005.md`, and the RabbitMQ MQTT configuration currently prepared in the MagicBox infra repo |
+| Scope | `functional-technical-analysis.md` v0.2, `.docs/analysis/implementation-plan.md` v1.1 (M1), `.docs/analysis/mqtt-spike.md`, `.docs/adr/adr-0005.md`, and the RabbitMQ MQTT configuration currently prepared in the MagicBox infra repo |
 | Status | Conditional GO for M1 fake-device tests on an isolated test setup; **NO-GO for enrolling real devices or production traffic** until Gate P items are closed. **Post-test closure addendum in section 10.** |
 
 ## 1. Verdict
