@@ -571,7 +571,7 @@ describe('SimulatorPage workspace', () => {
     expect(screen.getByRole('status', { name: 'Livello zoom' })).toHaveTextContent('100%');
   });
 
-  it('blocks a legacy C++ project and regenerates it from a C bare-metal template', async () => {
+  it('cleans a legacy C++ localStorage project automatically without backend fixture resets', async () => {
     window.localStorage.setItem(
       'device-manager.simulator.project.v1',
       JSON.stringify({
@@ -585,29 +585,54 @@ describe('SimulatorPage workspace', () => {
         virtualDeviceId: null,
       }),
     );
-    makeFetch();
-    const user = userEvent.setup();
+    const { fetchMock } = makeFetch();
     renderSimulator();
     await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
-    expect(screen.getByRole('alert')).toHaveTextContent(/non supportato \(cpp\)/);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Il progetto usa un linguaggio/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Rigenera/ })).not.toBeInTheDocument();
     expect(
-      screen.getAllByRole('button', { name: 'Compila' }).every((button) => button.hasAttribute('disabled')),
-    ).toBe(true);
-    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
-      'ROBOTFILE_YAML',
+      screen.getByText(/rigenerato automaticamente dal template attivo ESP8266 1.0.0/),
+    ).toBeInTheDocument();
+    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toBe(C_CODE);
+    expect((screen.getByLabelText('Nome progetto') as HTMLInputElement).value).toBe(
+      'Progetto simulatore',
     );
-    await user.click(
-      screen.getByRole('button', { name: 'Rigenera dal template C bare-metal' }),
-    );
+    const compileButtons = screen.getAllByRole('button', { name: 'Compila' });
+    expect(compileButtons.length).toBeGreaterThan(0);
     expect(
-      screen.queryByText(/non più supportato/),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getAllByRole('button', { name: 'Compila' }).some((button) => !button.hasAttribute('disabled')),
+      compileButtons.every((button) => !button.hasAttribute('disabled')),
     ).toBe(true);
+    expect(screen.getByRole('button', { name: 'Playbook' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Flash' })).not.toBeDisabled();
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as Record<string, unknown>;
+      expect(stored.language).toBe('c');
+      expect(stored.code).toBe(C_CODE);
+      expect(stored.hardware).toBe('ESP8266');
+      expect(stored.name).toBe('Progetto simulatore');
+    });
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(
+      urls.every(
+        (url) =>
+          url.endsWith('/api/v1/simulator/templates') ||
+          url.endsWith('/api/v1/simulator/devices') ||
+          url.endsWith('/api/v1/simulator/assistant/status'),
+      ),
+    ).toBe(true);
+    expect(urls.some((url) => /fixture|reset|seed|admin/i.test(url))).toBe(false);
+    expect(
+      fetchMock.mock.calls.some((call) => {
+        const method = call[1]?.method;
+        return Boolean(method && method !== 'GET');
+      }),
+    ).toBe(false);
   });
 
-  it('blocks a legacy MicroPython project and regenerates it from a C bare-metal template', async () => {
+  it('cleans a legacy MicroPython project automatically and keeps compile actions available', async () => {
     window.localStorage.setItem(
       'device-manager.simulator.project.v1',
       JSON.stringify({
@@ -622,22 +647,113 @@ describe('SimulatorPage workspace', () => {
       }),
     );
     makeFetch();
-    const user = userEvent.setup();
     renderSimulator();
     await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
-    expect(screen.getByRole('alert')).toHaveTextContent(/non supportato \(python\)/);
-    expect(
-      screen.getAllByRole('button', { name: 'Compila' }).every((button) => button.hasAttribute('disabled')),
-    ).toBe(true);
-    await user.click(
-      screen.getByRole('button', { name: 'Rigenera dal template C bare-metal' }),
-    );
-    expect(
-      screen.queryByText(/non supportato/),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText(/non supportato/)).not.toBeInTheDocument();
+    expect(screen.getByText(/rigenerato automaticamente dal template attivo/)).toBeInTheDocument();
     expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
       'int main(void)',
     );
+    expect(
+      screen
+        .getAllByRole('button', { name: 'Compila' })
+        .every((button) => !button.hasAttribute('disabled')),
+    ).toBe(true);
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as Record<string, unknown>;
+      expect(stored.language).toBe('c');
+      expect(stored.code).toBe(C_CODE);
+    });
+  });
+
+  it.each([
+    ['malformed JSON', '{not-json'],
+    [
+      'an invalid project shape',
+      JSON.stringify({
+        name: 'Progetto rotto',
+        hardware: 'ESP8266',
+        firmwareVersion: '1.0.0',
+        language: 'c',
+        code: 42,
+        components: [],
+        wires: [],
+      }),
+    ],
+  ])('cleans %s from localStorage and regenerates a clean project', async (_label, raw) => {
+    window.localStorage.setItem('device-manager.simulator.project.v1', raw);
+    makeFetch();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText(/non era valido/)).toBeInTheDocument();
+    expect(screen.getByText(/rigenerato automaticamente dal template attivo/)).toBeInTheDocument();
+    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toBe(C_CODE);
+    expect(screen.getByRole('button', { name: 'Playbook' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Flash' })).not.toBeDisabled();
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as Record<string, unknown>;
+      expect(stored.language).toBe('c');
+      expect(stored.code).toBe(C_CODE);
+      expect(stored.hardware).toBe('ESP8266');
+    });
+  });
+
+  it('preserves a valid stored C project and does not overwrite it with a template', async () => {
+    const customCode =
+      '#include <stdint.h>\n#include "bsp.h"\nstatic const char ROBOTFILE_YAML[] = "robotfile: \\"1\\"";\nint main(void) { return 0; }\n';
+    window.localStorage.setItem(
+      'device-manager.simulator.project.v1',
+      JSON.stringify({
+        name: 'Progetto personale',
+        hardware: 'RPI_PICO',
+        firmwareVersion: '1.0.0',
+        language: 'c',
+        code: customCode,
+        components: [
+          {
+            id: 'board-1',
+            kind: 'board',
+            x: 30,
+            y: 70,
+            rotation: 0,
+            label: 'RPI_PICO',
+            hardware: 'RPI_PICO',
+            properties: {},
+          },
+        ],
+        wires: [],
+        virtualDeviceId: null,
+      }),
+    );
+    makeFetch();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    expect(screen.queryByText(/rigenerato automaticamente/)).not.toBeInTheDocument();
+    expect((screen.getByLabelText('Nome progetto') as HTMLInputElement).value).toBe(
+      'Progetto personale',
+    );
+    expect((screen.getByLabelText('Template firmware') as HTMLSelectElement).value).toBe(
+      'RPI_PICO:1.0.0',
+    );
+    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toBe(
+      customCode,
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as Record<string, unknown>;
+      expect(stored.name).toBe('Progetto personale');
+      expect(stored.language).toBe('c');
+      expect(stored.code).toBe(customCode);
+      expect(stored.hardware).toBe('RPI_PICO');
+    });
   });
 
   it('compiles firmware, shows diagnostics and loads the other template', async () => {

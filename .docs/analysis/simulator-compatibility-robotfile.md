@@ -10,9 +10,13 @@ Owner: Rep (Lead Dev), implementing the owner direction **all firmware in C**
 1. **C11 bare-metal only.** Every simulator template is a C11 bare-metal project
    (`language: "c"` in the API, shown as **C11 bare-metal** in the UI). Arduino,
    C++ and MicroPython are rejected with Italian diagnostics including line and
-   column. Old stored browser projects (`cpp`, `python`, etc.) are blocked in the
-   UI with an Italian banner and a **Rigenera dal template C bare-metal** action;
-   legacy virtual devices remain blocked by compatibility checks.
+   column. Stored browser projects in the simulator localStorage key
+   `device-manager.simulator.project.v1` that use a legacy language (`cpp`,
+   `python`, etc.), malformed JSON or an invalid/stale shape are removed
+   automatically on load and regenerated from the active C template without a
+   blocking banner; a non-blocking status notice explains the automatic reset.
+   Legacy virtual-device selection also regenerates from the active template;
+   backend compatibility checks remain authoritative.
 2. **Bare-metal structure.** The firmware owns its lifecycle: includes only C
    standard headers (`stdint.h`, `stddef.h`, `stdbool.h`, `string.h`, `stdio.h`,
    `limits.h`, `stdarg.h`) and `"bsp.h"`; defines `int main(void)` with BSP init
@@ -98,9 +102,12 @@ Owner: Rep (Lead Dev), implementing the owner direction **all firmware in C**
   conversion rules; static RobotFile and compatibility validation enforced in
   the PydanticAI output validator and final endpoint check.
 - Frontend: `SimulatorLanguage` is `'c'`; template/editor/assistant/Flash labels
-  say **C bare-metal**; legacy C++/MicroPython projects are blocked with a clear
-  Italian banner and **Rigenera dal template C bare-metal** action; editor panel
-  explains the static `static const char ROBOTFILE_YAML[]` contract.
+  say **C bare-metal**; legacy C++/MicroPython localStorage projects, malformed
+  JSON and invalid/stale projects are automatically removed on load and
+  regenerated from the active C template with a non-blocking status notice, so
+  Compila/Playbook/Flash are never blocked; valid C projects are preserved and
+  backend fixture reset is never simulated in the UI; editor panel explains the
+  static `static const char ROBOTFILE_YAML[]` contract.
 
 ## Verification
 
@@ -122,10 +129,12 @@ Owner: Rep (Lead Dev), implementing the owner direction **all firmware in C**
 - Backend `tests/test_playbook.py` (7 tests): Playbook validates C project
   static RobotFile, kit/steps, HTML/PDF, S3/local storage, retention, rejects
   incompatible language/code/projects including legacy `cpp`.
-- Frontend `SimulatorPage.test.tsx` (13 tests) / total **75 frontend tests in
-  10 files**: legacy C++ and MicroPython projects blocked + regenerated from C
-  template; compile sends circuit with `language: "c"`; template switch;
-  assistant/Flash/Playbook flows. ESLint, typecheck, build and
-  `VITE_BASE_PATH=/device-manager/` build green.
+- Frontend `SimulatorPage.test.tsx`: legacy C++ and MicroPython projects and
+  malformed/invalid localStorage are automatically removed and regenerated from
+  the active C template without blocking banner or backend fixture reset; valid
+  C project is preserved; compile sends circuit with `language: "c"`; template
+  switch; assistant/Flash/Playbook flows. Current suite: **94 frontend tests in
+  10 files**; ESLint, typecheck, build and `VITE_BASE_PATH=/device-manager/`
+  build green.
 - Backend total **211 Python tests**; ruff check/format green.
 - Live verification recorded in `.docs/m3-test-evidence.md` after deploy.

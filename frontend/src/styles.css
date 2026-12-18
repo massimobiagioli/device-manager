@@ -3927,3 +3927,21 @@ button.secondary-danger:hover:not(:disabled) {
   pointer-events: none;
   opacity: 0.62;
 }
+
+
+.sim-storage-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.sim-storage-notice p {
+  margin: 0;
+  flex: 1 1 260px;
+}
+
+.sim-storage-notice .secondary {
+  min-height: 44px;
+}

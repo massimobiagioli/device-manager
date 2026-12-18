@@ -47,41 +47,58 @@ function formatSimElapsed(ms: number): string {
   return `${String(Math.floor(totalSeconds / 60)).padStart(2, '0')}:${String(totalSeconds % 60).padStart(2, '0')}`;
 }
 
+type StoredRecovery = 'legacy' | 'invalid' | null;
+
+function clearStoredProject(): void {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Storage is optional (private mode/quota); the backend remains authoritative.
+  }
+}
+
 function readStoredProject(): {
   project: SimulatorProject | null;
-  legacyLanguage: string | null;
+  recovered: StoredRecovery;
 } {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return { project: null, legacyLanguage: null };
+      return { project: null, recovered: null };
     }
     const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object') {
-      const record = parsed as Record<string, unknown>;
-      if (
-        typeof record.name === 'string' &&
-        typeof record.hardware === 'string' &&
-        typeof record.firmwareVersion === 'string' &&
-        typeof record.language === 'string' &&
-        record.language !== 'c' &&
-        typeof record.code === 'string' &&
-        Array.isArray(record.components) &&
-        Array.isArray(record.wires)
-      ) {
-        return { project: null, legacyLanguage: record.language };
-      }
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      typeof (parsed as Record<string, unknown>).language === 'string' &&
+      (parsed as Record<string, unknown>).language !== 'c'
+    ) {
+      clearStoredProject();
+      return { project: null, recovered: 'legacy' };
     }
     if (!validateProjectShape(parsed)) {
-      return { project: null, legacyLanguage: null };
+      clearStoredProject();
+      return { project: null, recovered: 'invalid' };
     }
     return {
       project: { ...parsed, ...normalizeCircuitState(parsed) },
-      legacyLanguage: null,
+      recovered: null,
     };
   } catch {
-    return { project: null, legacyLanguage: null };
+    clearStoredProject();
+    return { project: null, recovered: 'invalid' };
   }
+}
+
+function cleanProjectForTemplate(template?: SimulatorTemplate): SimulatorProject {
+  const clean = createDefaultProject(template);
+  if (!template) {
+    return clean;
+  }
+  return {
+    ...clean,
+    components: syncBoardComponent(clean, template.hardware).components,
+  };
 }
 
 function saveStoredProject(project: SimulatorProject): void {
@@ -99,7 +116,7 @@ export function SimulatorPage() {
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [legacyLanguage, setLegacyLanguage] = useState<string | null>(null);
+  const [storageNotice, setStorageNotice] = useState<string | null>(null);
   const [compiling, setCompiling] = useState(false);
   const [compileResult, setCompileResult] = useState<SimulatorCompileResult | null>(null);
   const [compileError, setCompileError] = useState<string | null>(null);
@@ -156,17 +173,17 @@ export function SimulatorPage() {
   const hasBlockingProblems = Boolean(
     compileResult && !compileResult.success && compileResult.diagnostics.length > 0,
   );
-  const blockedReason = legacyLanguage
-    ? 'Rigenera dal template C bare-metal'
-    : !project.code.trim()
-      ? 'Scrivi il firmware nel progetto prima di avviare la simulazione'
-      : hasBlockingProblems
-        ? 'Correggi i problemi bloccanti'
-        : null;
+  const blockedReason = !project.code.trim()
+    ? 'Scrivi il firmware nel progetto prima di avviare la simulazione'
+    : hasBlockingProblems
+      ? 'Correggi i problemi bloccanti'
+      : null;
 
   const loadData = useCallback(async () => {
+    const storedResult = readStoredProject();
     setLoading(true);
     setError(null);
+    setStorageNotice(null);
     try {
       const [templateResponse, deviceResponse, statusResponse] = await Promise.all([
         getSimulatorTemplates(),
@@ -176,28 +193,49 @@ export function SimulatorPage() {
       setTemplates(templateResponse.items);
       setSimDevices(deviceResponse.items);
       setAssistantStatus(statusResponse);
-      const { project: stored, legacyLanguage: legacy } = readStoredProject();
-      if (legacy) {
-        setLegacyLanguage(legacy);
+      let next = storedResult.project;
+      let recovery = storedResult.recovered;
+      const matchingTemplate = next
+        ? templateResponse.items.find(
+            (item) =>
+              item.hardware === next?.hardware &&
+              item.firmware_version === next?.firmwareVersion,
+          )
+        : undefined;
+      if (next && templateResponse.items.length > 0 && !matchingTemplate) {
+        clearStoredProject();
+        next = null;
+        recovery = 'invalid';
       }
-      let next = stored || createDefaultProject();
-      if (next.virtualDeviceId && !deviceResponse.items.some((d) => d.id === next.virtualDeviceId)) {
+      if (!next) {
+        const target = templateResponse.items[0];
+        next = cleanProjectForTemplate(target);
+        if (recovery) {
+          const templateLabel = target
+            ? ` ${target.hardware} ${target.firmware_version} (${target.language === 'c' ? 'C bare-metal' : target.language})`
+            : '';
+          setStorageNotice(
+            recovery === 'legacy'
+              ? `Il progetto locale precedente usava un linguaggio non più supportato ed è stato rigenerato automaticamente dal template attivo${templateLabel}.`
+              : `Il progetto locale precedente non era valido ed è stato rigenerato automaticamente dal template attivo${templateLabel}.`,
+          );
+        }
+      }
+      const storedVirtualDeviceId = next.virtualDeviceId;
+      if (
+        storedVirtualDeviceId &&
+        !deviceResponse.items.some((d) => d.id === storedVirtualDeviceId)
+      ) {
         next = { ...next, virtualDeviceId: null };
       }
-      const match =
-        templateResponse.items.find(
-          (item) =>
-            item.hardware === next.hardware &&
-            item.firmware_version === next.firmwareVersion,
-        ) || templateResponse.items[0];
-      if (!next.code && match) {
+      if (!next.code && matchingTemplate) {
         next = {
           ...next,
-          hardware: match.hardware,
-          firmwareVersion: match.firmware_version,
-          language: match.language,
-          code: match.code,
-          components: syncBoardComponent(next, match.hardware).components,
+          hardware: matchingTemplate.hardware,
+          firmwareVersion: matchingTemplate.firmware_version,
+          language: matchingTemplate.language,
+          code: matchingTemplate.code,
+          components: syncBoardComponent(next, matchingTemplate.hardware).components,
         };
       }
       setProject(next);
@@ -264,7 +302,6 @@ export function SimulatorPage() {
     if (!template) {
       return;
     }
-    setLegacyLanguage(null);
     setCompileResult(null);
     setCompileError(null);
     setProject((previous) => ({
@@ -360,7 +397,6 @@ export function SimulatorPage() {
       wires: normalized.wires,
       virtualDeviceId: null,
     }));
-    setLegacyLanguage(null);
     setCompileResult(null);
     setCompileError(null);
     setAssistantResult(null);
@@ -664,8 +700,19 @@ export function SimulatorPage() {
     }
     setCompileResult(null);
     setCompileError(null);
-    const isLegacy = (found.language as string) !== 'c';
-    setLegacyLanguage(isLegacy ? String(found.language) : null);
+    if ((found.language as string) !== 'c') {
+      const target =
+        templates.find(
+          (item) =>
+            item.hardware === found.hardware &&
+            item.firmware_version === found.firmware_version,
+        ) || templates[0];
+      setProject(cleanProjectForTemplate(target));
+      setStorageNotice(
+        'Il virtual device selezionato usa un formato non più supportato: progetto rigenerato automaticamente dal template attivo.',
+      );
+      return;
+    }
     setProject({
       name: found.name,
       hardware: found.hardware,
@@ -845,12 +892,7 @@ export function SimulatorPage() {
             type="button"
             className="secondary"
             onClick={handleCompileClick}
-            disabled={
-              compiling ||
-              !project.code.trim() ||
-              Boolean(legacyLanguage) ||
-              sessionActive
-            }
+            disabled={compiling || !project.code.trim() || sessionActive}
           >
             {compiling ? 'Compilazione...' : 'Compila'}
           </button>
@@ -858,7 +900,6 @@ export function SimulatorPage() {
             type="button"
             className="secondary"
             onClick={() => setPlaybookOpen(true)}
-            disabled={Boolean(legacyLanguage)}
           >
             Playbook
           </button>
@@ -866,7 +907,7 @@ export function SimulatorPage() {
             type="button"
             className="primary"
             onClick={() => setFlashOpen(true)}
-            disabled={!project.code.trim() || templates.length === 0 || Boolean(legacyLanguage)}
+            disabled={!project.code.trim() || templates.length === 0}
           >
             Flash
           </button>
@@ -882,25 +923,15 @@ export function SimulatorPage() {
         </div>
       )}
 
-      {legacyLanguage && (
-        <div className="error-banner sim-legacy-banner" role="alert">
-          <p>
-            Il progetto usa un linguaggio non supportato ({legacyLanguage}). I firmware
-            del simulatore devono essere progetti C11 bare-metal con RobotFile statico
-            <code> ROBOTFILE_YAML</code> nel sorgente.
-          </p>
+      {storageNotice && (
+        <div className="warning-banner sim-storage-notice" role="status">
+          <p>{storageNotice}</p>
           <button
             type="button"
             className="secondary"
-            onClick={() => {
-              const target = selectedTemplate || templates[0];
-              if (target) {
-                handleTemplateChange(target.id);
-              }
-              setLegacyLanguage(null);
-            }}
+            onClick={() => setStorageNotice(null)}
           >
-            Rigenera dal template C bare-metal
+            Chiudi avviso
           </button>
         </div>
       )}
@@ -1091,10 +1122,7 @@ export function SimulatorPage() {
                 className="primary"
                 onClick={() => void handleAssistantSubmit()}
                 disabled={
-                  assistantBusy ||
-                  !assistantStatus?.ready ||
-                  !assistantPrompt.trim() ||
-                  Boolean(legacyLanguage)
+                  assistantBusy || !assistantStatus?.ready || !assistantPrompt.trim()
                 }
               >
                 {assistantBusy ? 'Elaborazione proposta...' : 'Chiedi proposta'}
@@ -1321,12 +1349,7 @@ export function SimulatorPage() {
                   type="button"
                   className="secondary"
                   onClick={handleCompileClick}
-                  disabled={
-              compiling ||
-              !project.code.trim() ||
-              Boolean(legacyLanguage) ||
-              sessionActive
-            }
+                  disabled={compiling || !project.code.trim() || sessionActive}
                 >
                   {compiling ? 'Compilazione...' : 'Compila'}
                 </button>
@@ -1434,9 +1457,7 @@ export function SimulatorPage() {
                     type="button"
                     className="primary"
                     onClick={() => void handlePromoteClick()}
-                    disabled={
-                      virtualBusy || !project.code.trim() || Boolean(legacyLanguage)
-                    }
+                    disabled={virtualBusy || !project.code.trim()}
                   >
                     {virtualBusy ? 'Promozione...' : 'Promuovi a virtual device'}
                   </button>

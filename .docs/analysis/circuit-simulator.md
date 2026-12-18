@@ -287,3 +287,32 @@ project payloads.
   segment handles, bend cap/re-plug and live component drag. Totals: **213
   Python tests**, **84 frontend tests in 10 files**; ruff/ESLint/typecheck/build
   and base-path build green.
+
+
+## Automatic cleanup of legacy localStorage projects (2026-12-18)
+
+The simulator project persists under `device-manager.simulator.project.v1`.
+On Simulator load (`SimulatorPage.loadData`):
+
+- A stored project with a non-`c` language (`cpp`, `python`, etc.) is removed
+  immediately and replaced by a clean project generated from the active template
+  (default circuit, static RobotFile C source, board synced to the active
+  hardware). A non-blocking `role="status"` notice explains the automatic
+  regeneration; no blocking alert, no **Rigenera dal template ...** button and
+  Compila/Playbook/Flash stay enabled.
+- Malformed JSON, an invalid project shape or a project whose hardware/firmware
+  no longer matches any active template is likewise removed and regenerated from
+  the active template with the non-blocking notice.
+- A valid stored C project (name, code, circuit, active hardware/firmware,
+  optional virtual device) is preserved unchanged apart from normal missing
+  virtual-device cleanup and empty-code filling from its matching template.
+- Selecting a simulator virtual device with a non-`c` language also regenerates
+  from the active template instead of showing a blocking banner.
+- This cleanup is frontend-local only: it never calls backend reset/fixture
+  endpoints and does not alter catalog, devices or database state. Backend
+  fixture resets remain owned by backend migrations/operations.
+- Tests in `SimulatorPage.test.tsx`: legacy C++ cleanup with fetch assertions
+  that only read templates/devices/assistant status and never call reset/fixture
+  endpoints; legacy MicroPython cleanup; malformed JSON and invalid shape
+  cleanup; valid stored C project preservation. Suite **94 frontend tests in 10
+  files**; lint/typecheck/build/base-path build green.

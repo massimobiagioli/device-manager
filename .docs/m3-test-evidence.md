@@ -1065,3 +1065,22 @@ validation.
   `simfw-mock-1.0.0-dea3c1f01a2d`; `/health` 200. (The pre-existing simulator
   bench device `Banco prova C bare-metal` was left untouched; only one MOCK
   test device exists.)
+
+
+## Automatic cleanup of legacy Simulator localStorage (2026-12-18)
+
+- Frontend-only change: on Simulator load, `device-manager.simulator.project.v1`
+  containing a legacy language (`cpp`/`python`), malformed JSON, invalid shape
+  or stale hardware/firmware is removed and regenerated from the active C
+  template; valid stored C project is preserved; non-blocking `role="status"`
+  notice replaces the blocking legacy banner; no manual **Rigenera** action;
+  Compila/Playbook/Flash remain enabled. Selecting a legacy virtual device
+  regenerates from the active template as well.
+- Tests (`SimulatorPage.test.tsx`): replaced 2 blocking-banner tests with 5
+  automatic scenarios (legacy C++, legacy MicroPython, malformed JSON, invalid
+  shape, valid project preserved). Legacy test also asserts fetch calls are only
+  GET templates/devices/assistant-status, contain no fixture/reset/seed/admin
+  URLs and no POST/PUT/PATCH/DELETE, proving backend fixture reset is not
+  simulated in UI. Suite **214 Python / 94 frontend tests in 10 files** green;
+  ESLint/typecheck/build/`VITE_BASE_PATH=/device-manager/` build clean.
+- No backend, DB/migration, infra or Gate P changes.
