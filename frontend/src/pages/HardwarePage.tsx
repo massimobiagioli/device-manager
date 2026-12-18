@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, createHardware, listHardware, updateHardware } from '../api';
+import { apiErrorMessage, createHardware, listHardware, updateHardware } from '../api';
 import { DataTable, type DataTableColumn } from '../components/DataTable';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import { sortTableRows, type TableSortDirection, type TableSortValue } from '../lib/table';
@@ -43,7 +43,7 @@ export function HardwarePage() {
       setItems(response.items);
       setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Errore nel caricamento degli hardware.');
+      setError(apiErrorMessage(err, 'Errore nel caricamento degli hardware.'));
     } finally {
       setLoading(false);
     }
@@ -71,7 +71,7 @@ export function HardwarePage() {
       setActive(true);
       setMessage(`Hardware ${created.code} aggiunto al catalogo.`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Errore nel salvataggio dell’hardware.');
+      setError(apiErrorMessage(err, 'Errore nel salvataggio dell’hardware.'));
     } finally {
       setSubmitting(false);
     }
@@ -88,7 +88,7 @@ export function HardwarePage() {
         `Hardware ${updated.code} ${updated.active ? 'attivato' : 'disattivato'}: compatibilità dispositivi ricalcolata.`,
       );
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Errore nell’aggiornamento dell’hardware.');
+      setError(apiErrorMessage(err, 'Errore nell’aggiornamento dell’hardware.'));
     } finally {
       setBusyId(null);
     }
@@ -170,8 +170,8 @@ export function HardwarePage() {
           <p className="eyebrow">Catalogo piattaforma</p>
           <h1 id="hardware-heading">Hardware</h1>
           <p className="muted">
-            Tipi di hardware accettati dal sistema. Solo il flag Attivo è modificabile; la
-            compatibilità è calcolata dal sistema.
+            Tipi di hardware accettati dal sistema. Il codice è immutabile; il flag Attivo è
+            l’unico campo modificabile dalla console e la compatibilità è calcolata dal sistema.
           </p>
         </div>
       </div>
@@ -291,7 +291,7 @@ export function HardwarePage() {
         <p className="loading" role="status">
           Caricamento hardware...
         </p>
-      ) : items.length === 0 ? (
+      ) : error && items.length === 0 ? null : items.length === 0 ? (
         <div className="empty-state">
           <h2>Nessun hardware</h2>
           <p>Carica il primo hardware con il modulo qui sopra.</p>

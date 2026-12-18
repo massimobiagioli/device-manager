@@ -107,12 +107,16 @@ fixtures.
 ## API
 
 - `GET/POST /api/v1/hardware`, `PATCH /api/v1/hardware/{id}` — fields `code`,
-  `description`, `active`; duplicate code 409 `hardware_exists`; invalid code
-  422 `invalid_code`.
+  `description`, `active`; `code` is immutable after creation (PATCH with
+  `code` returns 422 `invalid_request`), PATCH updates `description`/`active`;
+  duplicate code 409 `hardware_exists`; invalid code 422 `invalid_code`.
 - `GET/POST /api/v1/firmware`, `PATCH /api/v1/firmware/{id}` — fields
-  `hardware_id`, `version`, `description`, `active`; response also carries
-  `hardware_code`; duplicate `(hardware_id, version)` 409 `firmware_exists`;
-  invalid SemVer 422 `invalid_version`; missing hardware 404
+  `hardware_id`, `version`, `description`, `active`; `hardware_id` and
+  `version` are immutable after creation (PATCH with `version` returns 422
+  `invalid_request`), PATCH updates `description`/`active`; response also
+  carries `hardware_code`; list is ordered naturally by hardware and version
+  (`1.2.0` before `1.10.0`); duplicate `(hardware_id, version)` 409
+  `firmware_exists`; invalid SemVer 422 `invalid_version`; missing hardware 404
   `hardware_not_found`.
 - `GET /api/v1/devices` adds computed `compatible` per item and optional
   `compatible=true|false` filter; hardware filter validates against catalog
@@ -147,7 +151,7 @@ fixtures.
 - Frontend: `HardwarePage.test.tsx`, `FirmwarePage.test.tsx`,
   `DevicesPage.test.tsx` compatibility filter/read-only label,
   `DevicePage.test.tsx` read-only incompatibility state.
-- Suites: **186 Python tests**, **38 frontend tests in 8 files**; ruff, eslint,
+- Suites: **189 Python tests**, **46 frontend tests in 8 files**; ruff, eslint,
   typecheck and builds green.
 
 ## Live verification (2026-12-18)

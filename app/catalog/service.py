@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -199,24 +200,13 @@ def update_hardware(
     session: Session,
     hardware: Hardware,
     *,
-    code: str | None = None,
     description: str | None = None,
     active: bool | None = None,
     now: datetime | None = None,
 ) -> Hardware:
+    """Update mutable hardware fields. The code is immutable once created."""
     current = ensure_utc(now or utcnow())
     assert current is not None
-    if code is not None:
-        clean_code = _clean_code(code)
-        existing = session.scalar(select(Hardware).where(Hardware.code == clean_code))
-        if existing is not None and existing.id != hardware.id:
-            raise CatalogError(
-                409,
-                "Hardware already exists",
-                f"Hardware `{clean_code}` already exists.",
-                "hardware_exists",
-            )
-        hardware.code = clean_code
     if description is not None:
         hardware.description = _clean_description(description)
     if active is not None:
@@ -277,29 +267,13 @@ def update_firmware(
     session: Session,
     firmware: Firmware,
     *,
-    version: str | None = None,
     description: str | None = None,
     active: bool | None = None,
     now: datetime | None = None,
 ) -> Firmware:
+    """Update mutable firmware fields. Hardware and version are immutable."""
     current = ensure_utc(now or utcnow())
     assert current is not None
-    if version is not None:
-        clean_version = _clean_version(version)
-        existing = session.scalar(
-            select(Firmware).where(
-                Firmware.hardware_id == firmware.hardware_id,
-                Firmware.version == clean_version,
-            )
-        )
-        if existing is not None and existing.id != firmware.id:
-            raise CatalogError(
-                409,
-                "Firmware already exists",
-                f"Firmware `{clean_version}` already exists for this hardware.",
-                "firmware_exists",
-            )
-        firmware.version = clean_version
     if description is not None:
         firmware.description = _clean_description(description)
     if active is not None:
@@ -384,3 +358,9 @@ def reconcile_device_compatibility(
     if commit:
         session.commit()
     return result
+
+
+def natural_version_key(version: str) -> tuple[tuple[int, int | str], ...]:
+    """Sort versions naturally (1.2.0 < 1.10.0) regardless of string width."""
+    tokens = re.split(r"(\d+)", version.lower())
+    return tuple((0, int(token)) if token.isdigit() else (1, token) for token in tokens if token)

@@ -42,9 +42,10 @@ describe('CommandForm confirmation', () => {
 
     expect(screen.queryByText('Questo comando non richiede parametri.')).not.toBeInTheDocument();
     expect(screen.getByText(/I campi contrassegnati con/)).toBeInTheDocument();
-    const checkbox = screen.getByRole('checkbox', { name: /on/ });
-    expect(checkbox).toHaveAttribute('aria-required', 'true');
-    await user.click(checkbox);
+    const toggle = screen.getByRole('switch', { name: /on/ });
+    expect(toggle).toHaveAttribute('aria-required', 'true');
+    expect(toggle.closest('.switch-control')).not.toBeNull();
+    await user.click(toggle);
     await user.click(screen.getByRole('button', { name: 'Prepara comando' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Conferma invio' });
     expect(dialog).toBeInTheDocument();
@@ -110,5 +111,44 @@ describe('CommandForm confirmation without parameters', () => {
     expect(dialog).not.toHaveTextContent('con parametri');
     expect(dialog).not.toHaveTextContent('{}');
     expect(within(dialog).queryByText(/Parametri/)).not.toBeInTheDocument();
+  });
+});
+
+describe('CommandForm validation and server error handling', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('uses custom validation without native browser popups and closes confirmation on server error', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          status: 409,
+          title: 'Device offline',
+          detail: 'Device is offline; command not queued.',
+          code: 'device_offline',
+        }),
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <CommandForm deviceId={DEVICE_ID} command={COMMAND} onSubmitted={vi.fn()} />
+      </MemoryRouter>,
+    );
+    const form = screen.getByRole('form', { name: 'Comando set_led' });
+    expect(form).toHaveAttribute('novalidate');
+    await user.click(screen.getByRole('switch', { name: 'on' }));
+    await user.click(screen.getByRole('button', { name: 'Prepara comando' }));
+    expect(screen.getByRole('alertdialog', { name: 'Conferma invio' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Conferma invio' }));
+    expect(
+      await screen.findByText('Il dispositivo è offline.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Prepara comando' })).toBeInTheDocument();
   });
 });

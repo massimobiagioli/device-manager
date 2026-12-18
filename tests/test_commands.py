@@ -8,7 +8,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.commands.dispatcher import CommandDispatcher
+from app.commands.dispatcher import CommandDispatcher, dispatch_command
 from app.commands.service import (
     command_timeout_sweep,
     create_command,
@@ -16,7 +16,7 @@ from app.commands.service import (
     set_device_status,
 )
 from app.messaging.worker import IngestWorker
-from app.persistence.models import Command, Device, Message
+from app.persistence.models import Command, Device, Firmware, Hardware, Message
 from tests.support import (
     MemoryQueue,
     RecordingPublisher,
@@ -742,3 +742,41 @@ def test_issued_by_uses_only_configured_authenticated_principal(
     assert sanitize_issued_by("") == "operator"
     assert sanitize_issued_by(" bad\x00name\n") == "badname"
     assert len(sanitize_issued_by("x" * 300)) == 128
+
+
+def test_dispatcher_fails_command_if_device_becomes_incompatible(
+    settings, session_factory, robotfile, clock
+) -> None:
+    device_id, _, _, _ = _seed_online(
+        session_factory, settings, robotfile, clock, hardware_uid="esp32-dispatch-incompat-1"
+    )
+    with session_factory() as session:
+        command = create_command(
+            session,
+            device_id,
+            name="set_relay",
+            params={"on": True},
+            issued_by="operator",
+            settings=settings,
+            now=clock.current,
+        )
+        command_id = command.id
+        hardware = session.scalar(select(Hardware).where(Hardware.code == "esp32"))
+        assert hardware is not None
+        firmware = session.scalar(
+            select(Firmware).where(Firmware.hardware_id == hardware.id, Firmware.version == "1.0.0")
+        )
+        assert firmware is not None
+        firmware.active = False
+        session.commit()
+        result = dispatch_command(
+            session,
+            command_id,
+            RecordingPublisher(),
+            now=clock.current,
+        )
+        assert result.status == "failed"
+        assert result.command_status == "failed"
+        command = session.get(Command, command_id)
+        assert command is not None
+        assert command.error == "Device incompatible before dispatch"

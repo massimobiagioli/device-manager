@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ApiError, listDevices } from '../api';
+import { apiErrorMessage, listDevices, listHardware } from '../api';
 import { DeviceStatusBadge } from '../components/Badges';
 import { DataTable, type DataTableColumn } from '../components/DataTable';
 import { RefreshIcon } from '../components/Icons';
@@ -21,7 +21,7 @@ export function DevicesPage() {
   const [firmware, setFirmware] = useState('');
   const [debouncedFirmware, setDebouncedFirmware] = useState('');
   const [compatibility, setCompatibility] = useState('');
-  const [hardwareOptions, setHardwareOptions] = useState<string[]>(['esp32', 'rpi_pico']);
+  const [hardwareOptions, setHardwareOptions] = useState<string[]>([]);
   const [offset, setOffset] = useState(0);
   const [sort, setSort] = useState<{ key: DeviceSortField; direction: SortOrder }>({
     key: 'name',
@@ -69,8 +69,12 @@ export function DevicesPage() {
       setData(response);
       setHardwareOptions((previous) => {
         const merged = new Set(previous);
-        response.items.forEach((item) => merged.add(item.hardware));
-        return [...merged].filter(Boolean).sort((a, b) => a.localeCompare(b));
+        response.items.forEach((item) => {
+          if (item.hardware) {
+            merged.add(item.hardware);
+          }
+        });
+        return [...merged].sort((a, b) => a.localeCompare(b));
       });
       hasLoadedRef.current = true;
       setLastUpdated(new Date().toISOString());
@@ -78,7 +82,7 @@ export function DevicesPage() {
       if (requestId !== requestIdRef.current) {
         return;
       }
-      setError(err instanceof ApiError ? err.message : 'Errore nel caricamento dei dispositivi.');
+      setError(apiErrorMessage(err, 'Errore nel caricamento dei dispositivi.'));
     } finally {
       if (requestId === requestIdRef.current) {
         setLoading(false);
@@ -90,6 +94,31 @@ export function DevicesPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    let cancelled = false;
+    listHardware()
+      .then((response) => {
+        if (cancelled) {
+          return;
+        }
+        setHardwareOptions((previous) => {
+          const merged = new Set(previous);
+          response.items.forEach((item) => {
+            if (typeof item.code === 'string' && item.code) {
+              merged.add(item.code);
+            }
+          });
+          return [...merged].sort((a, b) => a.localeCompare(b));
+        });
+      })
+      .catch(() => {
+        // Catalog options are a convenience; device filtering stays usable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => {

@@ -125,8 +125,9 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
 
 - `GET/POST /api/v1/hardware`, `PATCH /api/v1/hardware/{id}` — hardware
   catalog loaded by the operator: `code` (e.g. `ESP8266`), `description`,
-  `active`. The `active` flag is editable; compatibility is computed and
-  read-only. Migrations `0005_catalog_fixtures`, `0006_newer_espressif_fixture`
+  `active`. `code` is immutable after creation; PATCH accepts `description`
+  and `active`, and the console exposes only the `Attivo` switch. Compatibility
+  is computed and read-only. Migrations `0005_catalog_fixtures`, `0006_newer_espressif_fixture`
   and `0007_firmware_versions_1_0_0` seed reliable fixtures and number catalog
   firmware from **`1.0.0`** (then `1.1.0`) for every hardware:
   `ESP8266` (ESP8266EX, 2014), `RPI_PICO` (RP2040, 2021) and `ESP32_C3`
@@ -137,10 +138,12 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   current ESP8266 part (no newer silicon revision).
 - `GET/POST /api/v1/firmware`, `PATCH /api/v1/firmware/{id}` — firmware catalog
   linked to hardware: `hardware_id`, `version` (SemVer, e.g. `1.0.0`),
-  `description`, `active`; list responses include `hardware_code`. Unique per
-  hardware/version.
-- `GET /api/v1/devices` — filters `status`, `online`, `hardware`,
-  `firmware_version`, `compatible` (`true`/`false`); sorting `sort` (`name`,
+  `description`, `active`; `hardware_id` and `version` are immutable after
+  creation, PATCH accepts `description` and `active`; list responses include
+  `hardware_code` and natural version order; unique per hardware/version.
+- `GET /api/v1/devices` — filters `status`, `online`, `hardware` (catalog code
+  or hardware code observed on a device), `firmware_version`, `compatible`
+  (`true`/`false`); sorting `sort` (`name`,
   `hardware`, `firmware_version`, `status`, `last_seen_at`) and `order`
   (`asc`, `desc`); pagination `limit` (default 20, max 100), `offset`.
   Each item includes computed read-only `compatible`. Enrollment and

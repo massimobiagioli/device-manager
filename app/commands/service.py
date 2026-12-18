@@ -179,19 +179,19 @@ def create_command(
             f"Device {device_id} was not found.",
             "device_not_found",
         )
-    if device.status == "disabled":
-        raise CommandError(
-            409,
-            "Device disabled",
-            f"Device {device_id} is disabled; command not queued.",
-            "device_disabled",
-        )
     if not device_is_compatible(session, device):
         raise CommandError(
             409,
             "Device non compatibile",
             "Hardware or firmware is not active in the catalog; command not queued.",
             "device_incompatible",
+        )
+    if device.status == "disabled":
+        raise CommandError(
+            409,
+            "Device disabled",
+            f"Device {device_id} is disabled; command not queued.",
+            "device_disabled",
         )
     state = session.get(DeviceState, device_id)
     interval = heartbeat_interval_for(session, device)

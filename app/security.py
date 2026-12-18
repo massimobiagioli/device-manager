@@ -139,7 +139,7 @@ class RequestBodyLimitMiddleware:
 
 
 def install_security_middleware(app: FastAPI, settings: Settings) -> None:
-    """Add auth, CSRF checks, body limits and security headers."""
+    """Add CSRF/same-origin checks, body limits and security headers."""
     # Added first so the CSRF/headers BaseHTTP middleware below wraps it and
     # rejects unsafe cross-site requests before body inspection.
     app.add_middleware(RequestBodyLimitMiddleware, max_bytes=settings.max_request_body_bytes)

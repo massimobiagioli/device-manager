@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ApiError, getCommand, retryCommand } from '../api';
+import { apiErrorMessage, getCommand, getDevice, retryCommand } from '../api';
 import { CommandStatusBadge } from '../components/Badges';
 import { formatDate, payloadPreview, statusLabel } from '../lib/format';
-import type { CommandDetail } from '../types';
+import { commandBlockMessage, deviceCommandBlockReason } from '../lib/deviceCommands';
+import type { CommandDetail, DeviceDetail } from '../types';
 
 const TIMELINE_STEPS: Array<{ key: string; label: string }> = [
   { key: 'pending', label: 'In attesa' },
@@ -41,6 +42,7 @@ function stepTime(command: CommandDetail, key: string): string | null {
 export function CommandPage() {
   const { id = '' } = useParams();
   const [command, setCommand] = useState<CommandDetail | null>(null);
+  const [device, setDevice] = useState<DeviceDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
@@ -53,8 +55,13 @@ export function CommandPage() {
       const response = await getCommand(id);
       setCommand(response);
       setError(null);
+      try {
+        setDevice(await getDevice(response.device_id));
+      } catch {
+        setDevice(null);
+      }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Errore nel caricamento del comando.');
+      setError(apiErrorMessage(err, 'Errore nel caricamento del comando.'));
     } finally {
       setLoading(false);
     }
@@ -63,6 +70,7 @@ export function CommandPage() {
   useEffect(() => {
     setLoading(true);
     setCommand(null);
+    setDevice(null);
     setError(null);
     setRetryConfirm(false);
     void load();
@@ -82,6 +90,12 @@ export function CommandPage() {
       confirmRetryRef.current?.focus();
     }
   }, [retryConfirm]);
+
+  useEffect(() => {
+    if (retryConfirm && (!device || deviceCommandBlockReason(device) !== null)) {
+      setRetryConfirm(false);
+    }
+  }, [retryConfirm, device]);
 
   if (loading && !command) {
     return (
@@ -114,6 +128,8 @@ export function CommandPage() {
 
   const terminal = ['succeeded', 'failed', 'timeout'].includes(command.status);
   const retryable = command.status === 'failed' || command.status === 'timeout';
+  const blockReason = device ? deviceCommandBlockReason(device) : null;
+  const canSendNewCommand = device !== null && blockReason === null;
 
   const handleRetry = () => {
     setError(null);
@@ -131,7 +147,7 @@ export function CommandPage() {
       setRetryConfirm(false);
       navigate(`/commands/${accepted.command_id}`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Impossibile creare il nuovo comando.');
+      setError(apiErrorMessage(err, 'Impossibile creare il nuovo comando.'));
     } finally {
       setRetrying(false);
     }
@@ -142,7 +158,7 @@ export function CommandPage() {
       <nav className="breadcrumbs" aria-label="Percorso">
         <Link to="/devices">Dispositivi</Link>
         <span aria-hidden="true">/</span>
-        <Link to={`/devices/${command.device_id}`}>Dispositivo</Link>
+        <Link to={`/devices/${command.device_id}`}>{device?.name || 'Dispositivo'}</Link>
         <span aria-hidden="true">/</span>
         <span aria-current="page">{command.name}</span>
       </nav>
@@ -281,60 +297,70 @@ export function CommandPage() {
       {terminal && (
         <section className="panel" aria-labelledby="retry-heading">
           <h2 id="retry-heading">Nuovo comando</h2>
-          <p className="muted">
-            I comandi non vengono ritentati automaticamente. Puoi inviare nuovamente un comando
-            dal dispositivo: verrà creato un nuovo command_id.
-          </p>
-          {retryConfirm && (
-            <div
-              className="confirm-panel"
-              role="alertdialog"
-              aria-labelledby="retry-confirm-title"
-              onKeyDown={(event) => {
-                if (event.key === 'Escape' && !retrying) {
-                  setRetryConfirm(false);
-                }
-              }}
-            >
-              <h3 id="retry-confirm-title">Creare un nuovo comando?</h3>
-              <p>
-                Verrà creato un nuovo comando <strong>{command.name}</strong> con un nuovo
-                command_id. Il comando originale resterà nella cronologia.
+          {canSendNewCommand ? (
+            <>
+              <p className="muted">
+                I comandi non vengono ritentati automaticamente. Puoi inviare nuovamente un
+                comando dal dispositivo: verrà creato un nuovo command_id.
               </p>
+              {retryConfirm && (
+                <div
+                  className="confirm-panel"
+                  role="alertdialog"
+                  aria-labelledby="retry-confirm-title"
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && !retrying) {
+                      setRetryConfirm(false);
+                    }
+                  }}
+                >
+                  <h3 id="retry-confirm-title">Creare un nuovo comando?</h3>
+                  <p>
+                    Verrà creato un nuovo comando <strong>{command.name}</strong> con un nuovo
+                    command_id. Il comando originale resterà nella cronologia.
+                  </p>
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className="primary"
+                      ref={confirmRetryRef}
+                      onClick={() => void confirmRetry()}
+                      disabled={retrying}
+                    >
+                      {retrying ? 'Creazione...' : 'Crea nuovo comando'}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => setRetryConfirm(false)}
+                      disabled={retrying}
+                    >
+                      Annulla
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="button-row">
-                <button
-                  type="button"
-                  className="primary"
-                  ref={confirmRetryRef}
-                  onClick={() => void confirmRetry()}
-                  disabled={retrying}
+                <Link
+                  className="button-link"
+                  to={`/devices/${command.device_id}?command=${encodeURIComponent(command.name)}`}
                 >
-                  {retrying ? 'Creazione...' : 'Crea nuovo comando'}
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => setRetryConfirm(false)}
-                  disabled={retrying}
-                >
-                  Annulla
-                </button>
+                  Invia nuovo comando
+                </Link>
+                {retryable && !retryConfirm && (
+                  <button type="button" className="secondary" onClick={handleRetry}>
+                    Riprova comando
+                  </button>
+                )}
               </div>
+            </>
+          ) : (
+            <div className="command-blocked" role="status">
+              {device && blockReason
+                ? commandBlockMessage(blockReason)
+                : 'Stato del dispositivo non disponibile: le azioni di invio sono disabilitate.'}
             </div>
           )}
-          <div className="button-row">
-            <Link
-              className="button-link"
-              to={`/devices/${command.device_id}?command=${encodeURIComponent(command.name)}`}
-            >
-              Invia nuovo comando
-            </Link>
-            {retryable && !retryConfirm && (
-              <button type="button" className="secondary" onClick={handleRetry}>
-                Riprova comando
-              </button>
-            )}
-          </div>
         </section>
       )}
     </section>

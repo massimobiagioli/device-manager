@@ -79,22 +79,28 @@ describe('DevicesPage', () => {
   });
 
   it('shows a readable error and a retry button', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        jsonResponse(
-          {
-            title: 'Errore',
-            status: 503,
-            detail: 'Servizio non disponibile',
-            code: 'unavailable',
-          },
-          503,
-        ),
-      )
-      .mockResolvedValue(
-        jsonResponse({ items: [], total: 0, limit: 10, offset: 0 }),
-      );
+    let failDevices = true;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/hardware')) {
+        return Promise.resolve(jsonResponse({ items: [], total: 0 }));
+      }
+      if (failDevices) {
+        failDevices = false;
+        return Promise.resolve(
+          jsonResponse(
+            {
+              title: 'Errore',
+              status: 503,
+              detail: 'Servizio non disponibile',
+              code: 'unavailable',
+            },
+            503,
+          ),
+        );
+      }
+      return Promise.resolve(jsonResponse({ items: [], total: 0, limit: 10, offset: 0 }));
+    });
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
     render(
@@ -169,16 +175,25 @@ describe('DevicesPage firmware filter debounce', () => {
   });
 
   it('waits 300ms before sending the firmware query', async () => {
-    const fetchMock = vi.fn().mockImplementation(async () =>
-      jsonResponse({ items: [], total: 0, limit: 10, offset: 0 }),
-    );
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/hardware')) {
+        return Promise.resolve(jsonResponse({ items: [], total: 0 }));
+      }
+      return Promise.resolve(jsonResponse({ items: [], total: 0, limit: 10, offset: 0 }));
+    });
     vi.stubGlobal('fetch', fetchMock);
     render(
       <MemoryRouter>
         <DevicesPage />
       </MemoryRouter>,
     );
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter((call) => String(call[0]).includes('/api/v1/devices'))
+          .length,
+      ).toBe(1),
+    );
     fireEvent.change(screen.getByLabelText('Firmware'), { target: { value: '1.2.3' } });
     expect(
       fetchMock.mock.calls.some((call) => String(call[0]).includes('firmware_version=1.2.3')),
@@ -364,6 +379,77 @@ describe('DevicesPage compatibility filter', () => {
     await waitFor(() => {
       const urls = fetchMock.mock.calls.map((call) => String(call[0]));
       expect(urls.some((url) => url.includes('compatible=false'))).toBe(true);
+    });
+  });
+});
+
+
+describe('DevicesPage hardware filter options', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('loads catalog hardware codes and keeps observed device codes selectable', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/hardware')) {
+        return Promise.resolve(
+          jsonResponse({
+            items: [
+              { id: 'hw-1', code: 'ESP8266', description: '', active: true },
+              { id: 'hw-2', code: 'RPI_PICO', description: '', active: true },
+            ],
+            total: 2,
+          }),
+        );
+      }
+      return Promise.resolve(
+        jsonResponse({
+          items: [
+            {
+              id: '11111111-1111-4111-8111-111111111111',
+              hardware_uid: 'esp32-legacy-01',
+              name: 'Legacy',
+              hardware: 'esp32',
+              firmware_version: '1.0.0',
+              status: 'disabled',
+              compatible: false,
+              online: false,
+              state: 'offline',
+              last_seen_at: null,
+              last_heartbeat_at: null,
+              enrolled_at: '2026-12-17T11:00:00Z',
+              updated_at: '2026-12-17T12:00:00Z',
+              active_descriptor_id: null,
+              descriptor_version: null,
+            },
+          ],
+          total: 1,
+          limit: 10,
+          offset: 0,
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <DevicesPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Legacy')).toBeInTheDocument();
+    const select = screen.getByLabelText('Hardware') as HTMLSelectElement;
+    await waitFor(() => {
+      const values = Array.from(select.options).map((option) => option.value);
+      expect(values).toEqual(expect.arrayContaining(['', 'ESP8266', 'RPI_PICO', 'esp32']));
+      expect(values).not.toContain('rpi_pico');
+    });
+    await user.selectOptions(select, 'esp32');
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some((call) => String(call[0]).includes('hardware=esp32')),
+      ).toBe(true);
     });
   });
 });

@@ -92,6 +92,15 @@ def test_catalog_crud_validation_and_compatible_is_readonly(client) -> None:
     assert readonly.status_code == 422
     assert readonly.json()["code"] == "invalid_request"
 
+    immutable_code = client.patch(
+        f"/api/v1/hardware/{hardware['id']}", json={"code": "RENAMED_BOARD"}
+    )
+    assert immutable_code.status_code == 422
+    assert immutable_code.json()["code"] == "invalid_request"
+    keep = client.get("/api/v1/hardware").json()["items"]
+    keep_row = next(row for row in keep if row["code"] == "ESP32_2018")
+    assert keep_row["code"] == "ESP32_2018"
+
     updated = client.patch(
         f"/api/v1/hardware/{hardware['id']}",
         json={"description": "updated description", "active": False},
@@ -143,9 +152,16 @@ def test_catalog_crud_validation_and_compatible_is_readonly(client) -> None:
     assert readonly_firmware.status_code == 422
     assert readonly_firmware.json()["code"] == "invalid_request"
 
+    immutable_version = client.patch(
+        f"/api/v1/firmware/{firmware['id']}", json={"version": "2.0.0"}
+    )
+    assert immutable_version.status_code == 422
+    assert immutable_version.json()["code"] == "invalid_request"
+
     patched_firmware = client.patch(f"/api/v1/firmware/{firmware['id']}", json={"active": False})
     assert patched_firmware.status_code == 200
     assert patched_firmware.json()["active"] is False
+    assert patched_firmware.json()["version"] == "1.0.0"
 
     listed = client.get("/api/v1/firmware", params={"hardware_id": hardware["id"]})
     assert listed.status_code == 200
@@ -332,10 +348,16 @@ def test_toggling_hardware_or_firmware_disables_and_restores_devices_and_filters
     compatible_list = client.get("/api/v1/devices", params={"compatible": "true"}).json()
     assert {item["id"] for item in compatible_list["items"]} == {baseline_id}
 
-    # User cannot enable an incompatible device manually.
+    # User cannot enable an incompatible device manually or send it commands.
     blocked = client.patch(f"/api/v1/devices/{device_id}", json={"status": "active"})
     assert blocked.status_code == 409
     assert blocked.json()["code"] == "device_incompatible"
+    refused_command = client.post(
+        f"/api/v1/devices/{device_id}/commands",
+        json={"name": "set_relay", "params": {"on": True}},
+    )
+    assert refused_command.status_code == 409
+    assert refused_command.json()["code"] == "device_incompatible"
     readonly_device = client.patch(
         f"/api/v1/devices/{device_id}", json={"status": "active", "compatible": True}
     )
@@ -434,3 +456,42 @@ def test_app_startup_reconciles_existing_incompatible_devices(
         detail = startup_client.get(f"/api/v1/devices/{device_id}").json()
         assert detail["status"] == "disabled"
         assert detail["compatible"] is False
+
+
+def test_firmware_listing_uses_natural_version_order(client) -> None:
+    hardware = _create_hardware(client, "NATURAL_BOARD")
+    for version in ("1.10.0", "1.2.0", "1.0.0"):
+        _create_firmware(client, hardware["id"], version)
+    response = client.get("/api/v1/firmware", params={"hardware_id": hardware["id"]})
+    assert response.status_code == 200
+    assert [item["version"] for item in response.json()["items"]] == [
+        "1.0.0",
+        "1.2.0",
+        "1.10.0",
+    ]
+
+
+def test_devices_hardware_filter_accepts_observed_legacy_device_code(
+    client, session_factory, clock
+) -> None:
+    with session_factory() as session:
+        session.add(
+            Device(
+                hardware_uid="legacy-filter-01",
+                name="Legacy observed",
+                hardware="LEGACY_ONLY",
+                firmware_version="1.0.0",
+                status="disabled",
+                compatibility_disabled=True,
+                created_at=clock.current,
+                updated_at=clock.current,
+            )
+        )
+        session.commit()
+    found = client.get("/api/v1/devices", params={"hardware": "LEGACY_ONLY"})
+    assert found.status_code == 200
+    assert found.json()["total"] == 1
+    assert found.json()["items"][0]["hardware"] == "LEGACY_ONLY"
+    unknown = client.get("/api/v1/devices", params={"hardware": "NO_SUCH_BOARD"})
+    assert unknown.status_code == 422
+    assert unknown.json()["code"] == "invalid_query"

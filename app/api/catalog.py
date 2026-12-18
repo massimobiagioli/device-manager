@@ -25,6 +25,7 @@ from app.catalog.service import (
     CatalogError,
     create_firmware,
     create_hardware,
+    natural_version_key,
     reconcile_device_compatibility,
     update_firmware,
     update_hardware,
@@ -159,7 +160,6 @@ def patch_hardware(
         row = update_hardware(
             session,
             row,
-            code=body.code,
             description=body.description,
             active=body.active,
             now=now,
@@ -200,7 +200,8 @@ def list_firmware(
         statement = statement.where(Firmware.hardware_id == hardware_id)
     if active is not None:
         statement = statement.where(Firmware.active == active)
-    rows = session.execute(statement.order_by(Hardware.code.asc(), Firmware.version.asc())).all()
+    rows = session.execute(statement.order_by(Hardware.code.asc())).all()
+    rows = sorted(rows, key=lambda pair: (pair[1], natural_version_key(pair[0].version)))
     items = [_firmware_item(firmware, hardware_code) for firmware, hardware_code in rows]
     return FirmwareListResponse(items=items, total=len(items))
 
@@ -277,7 +278,6 @@ def patch_firmware(
         row = update_firmware(
             session,
             row,
-            version=body.version,
             description=body.description,
             active=body.active,
             now=now,

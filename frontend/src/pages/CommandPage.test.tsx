@@ -14,6 +14,26 @@ function jsonResponse(body: unknown, status = 200): Response {
 const COMMAND_ID = '33333333-3333-4333-8333-333333333333';
 const DEVICE_ID = '11111111-1111-4111-8111-111111111111';
 
+const DEVICE = {
+  id: DEVICE_ID,
+  hardware_uid: 'fake-ui-0001',
+  name: 'Serra',
+  hardware: 'ESP8266',
+  firmware_version: '1.0.0',
+  status: 'active',
+  compatible: true,
+  online: true,
+  state: 'online',
+  last_seen_at: '2026-12-17T10:00:00Z',
+  last_heartbeat_at: '2026-12-17T10:00:00Z',
+  enrolled_at: '2026-12-17T09:00:00Z',
+  updated_at: '2026-12-17T10:00:00Z',
+  active_descriptor_id: '22222222-2222-4222-8222-222222222222',
+  descriptor_version: 1,
+  active_descriptor: { id: '22222222-2222-4222-8222-222222222222', version: 1 },
+  last_command: null,
+};
+
 const FAILED_COMMAND = {
   id: COMMAND_ID,
   device_id: DEVICE_ID,
@@ -57,6 +77,9 @@ describe('CommandPage retry', () => {
       }
       if (url.endsWith(`/api/v1/commands/${COMMAND_ID}`)) {
         return Promise.resolve(jsonResponse(FAILED_COMMAND));
+      }
+      if (url.endsWith(`/api/v1/devices/${DEVICE_ID}`)) {
+        return Promise.resolve(jsonResponse(DEVICE));
       }
       return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
     });
@@ -112,7 +135,13 @@ describe('CommandPage no-parameter command', () => {
     };
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(jsonResponse(command)),
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes(`/api/v1/devices/${DEVICE_ID}`)) {
+          return Promise.resolve(jsonResponse(DEVICE));
+        }
+        return Promise.resolve(jsonResponse(command));
+      }),
     );
     render(
       <MemoryRouter initialEntries={['/commands/77777777-7777-4777-8777-777777777777']}>
@@ -123,5 +152,49 @@ describe('CommandPage no-parameter command', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Comando read_sensor' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Parametri' })).not.toBeInTheDocument();
+  });
+});
+
+
+describe('CommandPage device availability gating', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('hides retry and new-command actions when the device is incompatible', async () => {
+    const incompatibleDevice = {
+      ...DEVICE,
+      status: 'disabled',
+      compatible: false,
+      online: false,
+      state: 'offline',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith(`/api/v1/commands/${COMMAND_ID}`)) {
+          return Promise.resolve(jsonResponse(FAILED_COMMAND));
+        }
+        if (url.endsWith(`/api/v1/devices/${DEVICE_ID}`)) {
+          return Promise.resolve(jsonResponse(incompatibleDevice));
+        }
+        return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={[`/commands/${COMMAND_ID}`]}>
+        <Routes>
+          <Route path="/commands/:id" element={<CommandPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Comando set_led' })).toBeInTheDocument();
+    expect(
+      screen.getByText(/Dispositivo non compatibile: hardware o firmware non sono attivi/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Invia nuovo comando' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Riprova comando' })).not.toBeInTheDocument();
   });
 });

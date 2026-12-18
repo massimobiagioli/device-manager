@@ -274,3 +274,33 @@ describe('HardwarePage filters', () => {
     expect(within(filters).getByLabelText('Stato')).toHaveValue('');
   });
 });
+
+describe('HardwarePage load error state', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the error with retry instead of a misleading empty state', async () => {
+    let fail = true;
+    const fetchMock = vi.fn(() => {
+      if (fail) {
+        fail = false;
+        return Promise.resolve(
+          jsonResponse(
+            { status: 503, title: 'Errore', detail: 'Servizio non disponibile', code: 'unavailable' },
+            503,
+          ),
+        );
+      }
+      return Promise.resolve(jsonResponse({ items: [], total: 0 }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(<HardwarePage />);
+    expect(await screen.findByText('Servizio non disponibile')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Nessun hardware' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Riprova' }));
+    expect(await screen.findByRole('heading', { name: 'Nessun hardware' })).toBeInTheDocument();
+  });
+});

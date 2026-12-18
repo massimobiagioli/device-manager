@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ApiError,
+  apiErrorMessage,
   getDevice,
   getRobotfile,
   listCommands,
@@ -12,8 +12,10 @@ import {
 import { CommandForm } from '../components/CommandForm';
 import { CommandStatusBadge, DeviceStatusBadge } from '../components/Badges';
 import { MessageDetails } from '../components/MessageDetails';
+import { commandBlockMessage, deviceCommandBlockReason } from '../lib/deviceCommands';
 import { ChevronRightIcon, DownloadIcon } from '../components/Icons';
 import {
+  fieldTypeLabel,
   formatDate,
   hardwareLabel,
   messageKindLabel,
@@ -68,7 +70,7 @@ export function DevicePage() {
       setDevice(response);
       setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Errore nel caricamento del dispositivo.');
+      setError(apiErrorMessage(err, 'Errore nel caricamento del dispositivo.'));
     } finally {
       setLoading(false);
     }
@@ -81,7 +83,7 @@ export function DevicePage() {
       setHistoryError(null);
     } catch (err) {
       setHistoryError(
-        err instanceof ApiError ? err.message : 'Errore nel caricamento della cronologia comandi.',
+        apiErrorMessage(err, 'Errore nel caricamento della cronologia comandi.'),
       );
     }
   }, [id]);
@@ -98,7 +100,7 @@ export function DevicePage() {
       setMessagesError(null);
     } catch (err) {
       setMessagesError(
-        err instanceof ApiError ? err.message : 'Errore nel caricamento dei messaggi recenti.',
+        apiErrorMessage(err, 'Errore nel caricamento dei messaggi recenti.'),
       );
     }
   }, [id, channelFilter, outcomeFilter]);
@@ -129,6 +131,10 @@ export function DevicePage() {
       confirmStatusRef.current?.focus();
     }
   }, [statusConfirm]);
+
+  useEffect(() => {
+    setStatusConfirm(false);
+  }, [device?.status, device?.compatible]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -165,7 +171,7 @@ export function DevicePage() {
       setRobotfileText(content);
     } catch (err) {
       setRobotfileError(
-        err instanceof ApiError ? err.message : 'Errore nel caricamento del RobotFile.',
+        apiErrorMessage(err, 'Errore nel caricamento del RobotFile.'),
       );
     } finally {
       setRobotfileLoading(false);
@@ -173,6 +179,9 @@ export function DevicePage() {
   }, [device]);
 
   function requestStatusChange() {
+    if (!device || (device.compatible === false && device.status === 'disabled')) {
+      return;
+    }
     setActionError(null);
     setActionMessage(null);
     setStatusConfirm(true);
@@ -193,7 +202,7 @@ export function DevicePage() {
         nextStatus === 'disabled' ? 'Dispositivo disabilitato.' : 'Dispositivo abilitato.',
       );
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Modifica stato non riuscita.');
+      setActionError(apiErrorMessage(err, 'Modifica stato non riuscita.'));
     } finally {
       setBusy(false);
     }
@@ -244,6 +253,10 @@ export function DevicePage() {
   const incompatible = device.compatible === false;
   const messagesFiltersActive = Boolean(channelFilter || outcomeFilter);
   const activeDescriptor = device.active_descriptor;
+  const commandBlockReason = deviceCommandBlockReason(device) ?? (
+    availableCommands.length === 0 ? 'no_commands' : null
+  );
+  const canSendCommands = commandBlockReason === null;
 
   return (
     <section aria-labelledby="device-heading" className="stack">
@@ -318,7 +331,7 @@ export function DevicePage() {
               className={device.status === 'disabled' ? 'primary' : 'danger'}
               ref={confirmStatusRef}
               onClick={() => void confirmStatusChange()}
-              disabled={busy}
+              disabled={busy || (device.status === 'disabled' && incompatible)}
             >
               {busy
                 ? 'Aggiornamento...'
@@ -412,23 +425,23 @@ export function DevicePage() {
         </dl>
       </section>
 
-      {incompatible && (
+      {incompatible ? (
         <div className="warning-banner" role="status">
           <strong>Dispositivo non compatibile.</strong> Hardware o firmware non sono attivi nel
           catalogo: il dispositivo è disabilitato dal sistema e non può essere riabilitato a mano
           finché l’hardware e il firmware non tornano attivi.
         </div>
-      )}
-
-      {(device.status === 'disabled' || !device.online) && (
-        <div className="warning-banner" role="status">
-          <strong>
-            {device.status === 'disabled' ? 'Dispositivo disabilitato.' : 'Dispositivo offline.'}
-          </strong>{' '}
-          {device.status === 'disabled'
-            ? 'I nuovi comandi verranno rifiutati finché non viene abilitato dal registry.'
-            : 'I nuovi comandi potrebbero essere rifiutati finché il dispositivo non torna online.'}
-        </div>
+      ) : (
+        (device.status === 'disabled' || !device.online) && (
+          <div className="warning-banner" role="status">
+            <strong>
+              {device.status === 'disabled' ? 'Dispositivo disabilitato.' : 'Dispositivo offline.'}
+            </strong>{' '}
+            {device.status === 'disabled'
+              ? 'I nuovi comandi verranno rifiutati finché non viene abilitato dal registry.'
+              : 'I nuovi comandi sono bloccati finché il dispositivo non torna online.'}
+          </div>
+        )
       )}
 
 
@@ -506,9 +519,15 @@ export function DevicePage() {
       <section className="panel command-panel" aria-labelledby="command-heading">
         <div className="section-header">
           <h2 id="command-heading">Invia comando</h2>
-          <span className="muted">Conferma esplicita prima dell’invio</span>
+          <span className="muted">
+            {canSendCommands ? 'Conferma esplicita prima dell’invio' : 'Invio non disponibile'}
+          </span>
         </div>
-        {currentCommand ? (
+        {commandBlockReason ? (
+          <div className="command-blocked" role="status">
+            {commandBlockMessage(commandBlockReason)}
+          </div>
+        ) : currentCommand ? (
           <>
             <div className="field command-select-field">
               <label htmlFor="command-select">Comando</label>
@@ -554,7 +573,7 @@ export function DevicePage() {
         {commands.length === 0 ? (
           <div className="empty-inline">
             <p className="muted">Nessun comando inviato a questo dispositivo.</p>
-            {currentCommand && (
+            {canSendCommands && currentCommand && (
               <a className="button-link secondary" href="#command-heading">
                 Vai a Invia comando
               </a>
@@ -760,7 +779,7 @@ export function DevicePage() {
                       {channel.fields.map((field) => (
                         <tr key={field.key}>
                           <td>{field.key}</td>
-                          <td>{field.type}</td>
+                          <td>{fieldTypeLabel(field.type)}</td>
                           <td>{field.required ? 'Sì' : 'No'}</td>
                           <td>
                             {[
@@ -792,7 +811,10 @@ export function DevicePage() {
                     {command.description || ''}
                     {command.params.length > 0
                       ? ` · parametri: ${command.params
-                          .map((param) => `${param.name || param.key}:${param.type}`)
+                          .map(
+                            (param) =>
+                              `${param.name || param.key}:${fieldTypeLabel(param.type)}`,
+                          )
                           .join(', ')}`
                       : ''}
                   </li>

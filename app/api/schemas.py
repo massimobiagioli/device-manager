@@ -54,9 +54,10 @@ class HardwareCreateRequest(BaseModel):
 
 
 class HardwareUpdateRequest(BaseModel):
+    """Only description/active are mutable; hardware code is immutable."""
+
     model_config = ConfigDict(extra="forbid")
 
-    code: str | None = None
     description: str | None = None
     active: bool | None = None
 
@@ -85,9 +86,10 @@ class FirmwareCreateRequest(BaseModel):
 
 
 class FirmwareUpdateRequest(BaseModel):
+    """Only description/active are mutable; hardware/version are immutable."""
+
     model_config = ConfigDict(extra="forbid")
 
-    version: str | None = None
     description: str | None = None
     active: bool | None = None
 

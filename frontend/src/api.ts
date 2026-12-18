@@ -39,6 +39,43 @@ export class ApiError extends Error {
   }
 }
 
+const ITALIAN_ERROR_MESSAGES: Record<string, string> = {
+  device_not_found: 'Dispositivo non trovato.',
+  device_incompatible: 'Il dispositivo non è compatibile con il catalogo attivo.',
+  device_disabled: 'Il dispositivo è disabilitato.',
+  device_offline: 'Il dispositivo è offline.',
+  descriptor_missing: 'Il dispositivo non ha un descriptor attivo.',
+  descriptor_invalid: 'Il descriptor attivo del dispositivo non è valido.',
+  unknown_command: 'Il comando non è dichiarato nel descriptor attivo.',
+  invalid_command: 'Il comando richiesto non è valido.',
+  invalid_params: 'I parametri del comando non sono validi.',
+  command_not_found: 'Comando non trovato.',
+  command_not_retryable: 'Solo i comandi falliti o scaduti possono essere riprovati.',
+  command_queue_unavailable:
+    'La coda comandi non è disponibile: il comando non è stato inviato. Riprova tra poco.',
+  hardware_exists: 'Esiste già un hardware con questo codice.',
+  firmware_exists: 'Esiste già questo firmware per l’hardware selezionato.',
+  hardware_not_found: 'Hardware non trovato.',
+  firmware_not_found: 'Firmware non trovato.',
+  invalid_code:
+    'Codice hardware non valido: usa 2-64 caratteri tra lettere, numeri, underscore o trattino.',
+  invalid_version: 'Versione firmware non valida: usa il formato SemVer MAJOR.MINOR.PATCH.',
+  invalid_description: 'Descrizione non valida: massimo 512 caratteri.',
+  invalid_request: 'Alcuni dati non sono validi: controlla i campi e riprova.',
+  invalid_query: 'Filtri o parametri della richiesta non validi.',
+  cross_origin_rejected: 'Origine della richiesta non ammessa. Ricarica la pagina e riprova.',
+  csrf_validation_failed: 'Richiesta non valida o sessione scaduta. Ricarica la pagina e riprova.',
+  payload_too_large: 'La richiesta è troppo grande.',
+  dlq_unavailable: 'La coda dei messaggi non recapitati non è disponibile.',
+};
+
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) {
+    return ITALIAN_ERROR_MESSAGES[error.code] || error.message || fallback;
+  }
+  return fallback;
+}
+
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

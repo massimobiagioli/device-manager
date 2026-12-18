@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, createFirmware, listFirmware, listHardware, updateFirmware } from '../api';
+import { apiErrorMessage, createFirmware, listFirmware, listHardware, updateFirmware } from '../api';
 import { DataTable, type DataTableColumn } from '../components/DataTable';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import { sortTableRows, type TableSortDirection, type TableSortValue } from '../lib/table';
@@ -53,7 +53,7 @@ export function FirmwarePage() {
       setHardwareId((current) => current || hardwareResponse.items[0]?.id || '');
       setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Errore nel caricamento dei firmware.');
+      setError(apiErrorMessage(err, 'Errore nel caricamento dei firmware.'));
     } finally {
       setLoading(false);
     }
@@ -82,7 +82,7 @@ export function FirmwarePage() {
       setActive(true);
       setMessage(`Firmware ${created.version} per ${created.hardware_code} aggiunto al catalogo.`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Errore nel salvataggio del firmware.');
+      setError(apiErrorMessage(err, 'Errore nel salvataggio del firmware.'));
     } finally {
       setSubmitting(false);
     }
@@ -99,7 +99,7 @@ export function FirmwarePage() {
         `Firmware ${updated.version} ${updated.active ? 'attivato' : 'disattivato'}: compatibilità dispositivi ricalcolata.`,
       );
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Errore nell’aggiornamento del firmware.');
+      setError(apiErrorMessage(err, 'Errore nell’aggiornamento del firmware.'));
     } finally {
       setBusyId(null);
     }
@@ -193,8 +193,9 @@ export function FirmwarePage() {
           <p className="eyebrow">Catalogo piattaforma</p>
           <h1 id="firmware-heading">Firmware</h1>
           <p className="muted">
-            Versioni firmware accettate per ciascun hardware. Solo il flag Attivo è modificabile;
-            la compatibilità è calcolata dal sistema.
+            Versioni firmware accettate per ciascun hardware. Hardware e versione sono immutabili;
+            il flag Attivo è l’unico campo modificabile dalla console e la compatibilità è
+            calcolata dal sistema.
           </p>
         </div>
       </div>
@@ -348,7 +349,7 @@ export function FirmwarePage() {
         <p className="loading" role="status">
           Caricamento firmware...
         </p>
-      ) : items.length === 0 ? (
+      ) : error && items.length === 0 ? null : items.length === 0 ? (
         <div className="empty-state">
           <h2>Nessun firmware</h2>
           <p>Carica il primo firmware con il modulo qui sopra.</p>

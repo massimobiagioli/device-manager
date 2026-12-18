@@ -11,6 +11,7 @@ from typing import Protocol
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.catalog.service import device_is_compatible
 from app.clock import Clock, ensure_utc, utcnow
 from app.commands.service import command_payload
 from app.config import Settings
@@ -83,10 +84,15 @@ def dispatch_command(
             command_status=command.status,
         )
     device = session.get(Device, command.device_id)
-    if device is None or device.status == "disabled":
+    incompatible = device is not None and not device_is_compatible(session, device)
+    if device is None or device.status == "disabled" or incompatible:
         command.status = "failed"
         command.completed_at = current
-        command.error = "Device unavailable before dispatch"
+        command.error = (
+            "Device incompatible before dispatch"
+            if incompatible
+            else "Device unavailable before dispatch"
+        )
         session.commit()
         logger.warning(
             "command not dispatched: device unavailable",
@@ -94,6 +100,7 @@ def dispatch_command(
                 "event": "command_dispatch_failed",
                 "command_id": str(command.id),
                 "device_id": str(command.device_id),
+                "reason": "incompatible" if incompatible else "disabled_or_missing",
             },
         )
         return CommandDispatchResult(

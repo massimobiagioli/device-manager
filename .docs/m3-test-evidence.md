@@ -2,8 +2,8 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **186 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **38 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
+- **189 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **46 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -492,7 +492,67 @@ compatibility.
   forward/ack/nack and reconnect loop, ingest enrollment/permanent errors,
   retry headers/DLQ mapping, command wrapper/retry mapping, eager task
   entrypoint, periodic wrappers and unique MQTT client id. Full suites:
-  **186 Python tests**, **38 frontend tests / 8 files**; ruff clean.
+  **189 Python tests**, **46 frontend tests / 8 files**; ruff clean.
 - Portainer/ACL activation (`worker`, `beat`, `gateway` services, `dm.celery`
   queue permission) belongs to Neeskens/Cruyff; `deploy/stack.yml` was not
   edited by Rep. Deployment/live verification recorded after infra activation.
+
+## App-wide functional review and corrections (2026-12-18)
+
+Owner reported an incompatible device still exposing an unlocked `Invia comando`
+form (screenshot with native checkbox and enabled `Prepara comando`) and asked
+for a full application review of every feature and correction of all such
+defects. Findings fixed:
+
+1. **Command controls gated by device availability** (`DevicePage`,
+   `CommandPage`, `lib/deviceCommands.ts`): command selector/form is no longer
+   rendered when the device is incompatible, disabled, offline, has no active
+   descriptor or the descriptor declares no commands. Each state shows a
+   specific Italian reason; the page banner is not duplicated for incompatible
+   devices; the history shortcut `Vai a Invia comando` only appears when
+   enabled. `CommandPage` fetches device state and hides `Invia nuovo comando`,
+   `Riprova comando` and the retry confirmation when the device is unavailable,
+   closing the confirmation if the poll detects unavailability. Status-change
+   confirmation closes on status/compatibility changes and cannot confirm an
+   enable of an incompatible device after a poll.
+2. **Boolean command parameters use the shared styled `ToggleSwitch`**
+   (`CommandForm`, `ToggleSwitch`): no visible native checkbox remains; the
+   switch renders `Sì`/`No`, keeps `role="switch"`, `aria-required`,
+   `aria-invalid` and `aria-describedby`; form uses `noValidate` so custom
+   Italian validation is always shown; editing clears the field error and
+   server errors close the confirmation panel; fallback error copy is Italian.
+3. **Device hardware filter** (`DevicesPage`, `app/api/devices.py`): removed
+   hardcoded legacy `esp32`/`rpi_pico` option seeding that returned 422; options
+   load from the hardware catalog and merge observed device hardware codes;
+   backend accepts a catalog code or an observed device hardware code, so
+   legacy incompatible devices remain filterable while unknown codes still 422.
+4. **Catalog pages error states** (`HardwarePage`, `FirmwarePage`): initial load
+   failure shows only the error with retry instead of also rendering the
+   misleading `Nessun hardware`/`Nessun firmware` empty state.
+5. **Catalog mutability integrity** (`app/api/schemas.py`,
+   `app/catalog/service.py`, `app/api/catalog.py`): hardware `code` and firmware
+   `version` are immutable after creation (PATCH with those fields returns 422
+   `invalid_request`); only `description`/`active` can be patched via API and
+   the console exposes only the `Attivo` switch. Firmware lists now use natural
+   version ordering (`1.2.0` before `1.10.0`) instead of lexical SQL order.
+6. **Command guard ordering and dispatch** (`app/commands/service.py`,
+   `app/commands/dispatcher.py`): create_command reports `device_incompatible`
+   before `device_disabled` for incompatible auto-disabled devices (compatible
+   manually disabled devices still return `device_disabled`); dispatcher fails
+   pending commands with `Device incompatible before dispatch` if the catalog
+   changed after queueing instead of publishing downlink.
+7. **Localized API errors** (`frontend/src/api.ts` `apiErrorMessage`): known
+   problem codes are mapped to Italian operator messages (offline/disabled/
+   incompatible/catalog/CSRF/queue etc.) instead of showing raw English
+   Problem Details; unknown codes keep their detail with the page fallback.
+   Descriptor field types in the console are localized (`Stringa`, `Intero`,
+   `Numero`, `Booleano`, `Elenco`).
+
+Verification: **189 Python tests** (3 new: immutable catalog PATCH, natural
+firmware order, observed legacy hardware filter, dispatcher incompatibility and
+incompatible command reason checks included in updated catalog/command tests;
+`test_catalog.py` existing assertions extended) and **46 frontend tests in 8
+files** (new gating/error/switch tests across DevicePage, CommandPage,
+CommandForm, DevicesPage, HardwarePage); ruff check/format clean; ESLint,
+TypeScript, production build including `VITE_BASE_PATH=/device-manager/` green.
+Live verification recorded after deploy.

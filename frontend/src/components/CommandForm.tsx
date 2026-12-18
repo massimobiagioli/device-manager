@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ApiError, createCommand } from '../api';
+import { ApiError, apiErrorMessage, createCommand } from '../api';
+import { ToggleSwitch } from './ToggleSwitch';
 import type { CommandDefinition, FieldDefinition } from '../types';
 
 interface CommandFormProps {
@@ -121,6 +122,20 @@ export function CommandForm({ deviceId, command, onSubmitted }: CommandFormProps
     }
   }, [confirmPayload]);
 
+  function updateValue(key: string, next: string | boolean) {
+    setValues((current) => ({ ...current, [key]: next }));
+    setFieldErrors((current) => {
+      if (!current[key]) {
+        return current;
+      }
+      const remaining = { ...current };
+      delete remaining[key];
+      return remaining;
+    });
+    setServerError(null);
+    setAcceptedId(null);
+  }
+
   function submitForm(event: FormEvent) {
     event.preventDefault();
     setServerError(null);
@@ -149,8 +164,9 @@ export function CommandForm({ deviceId, command, onSubmitted }: CommandFormProps
       setConfirmPayload(null);
       onSubmitted();
     } catch (error) {
+      setConfirmPayload(null);
       if (error instanceof ApiError) {
-        setServerError(error.message);
+        setServerError(apiErrorMessage(error, 'Errore durante l’invio del comando.'));
         const mapped: Record<string, string> = {};
         for (const item of error.problem.errors || []) {
           const path = item.path || (item.loc || []).join('.');
@@ -163,7 +179,7 @@ export function CommandForm({ deviceId, command, onSubmitted }: CommandFormProps
           setFieldErrors(mapped);
         }
       } else {
-        setServerError('Errore nello stato del dispositivo.');
+        setServerError('Errore durante l’invio del comando.');
       }
     } finally {
       setSubmitting(false);
@@ -177,6 +193,7 @@ export function CommandForm({ deviceId, command, onSubmitted }: CommandFormProps
       aria-label={`Comando ${command.name}`}
       aria-busy={submitting}
       autoComplete="off"
+      noValidate
     >
       <p className="muted command-description">
         {command.description || 'Comando dichiarato dal descriptor attivo.'} Timeout:{' '}
@@ -199,42 +216,45 @@ export function CommandForm({ deviceId, command, onSubmitted }: CommandFormProps
               const error = fieldErrors[key];
               const value = values[key];
               const describedBy = error ? `error-${key}` : undefined;
+              const labelContent = (
+                <>
+                  {label}
+                  {param.required && (
+                    <>
+                      <span className="required-mark" aria-hidden="true">
+                        {' '}
+                        *
+                      </span>
+                      <span className="sr-only"> obbligatorio</span>
+                    </>
+                  )}
+                </>
+              );
               return (
                 <div className="field" key={key}>
-                  <label htmlFor={`param-${key}`}>
-                    {label}
-                    {param.required && (
-                      <>
-                        <span className="required-mark" aria-hidden="true">
-                          {' '}
-                          *
-                        </span>
-                        <span className="sr-only"> obbligatorio</span>
-                      </>
-                    )}
-                  </label>
                   {param.type === 'boolean' ? (
-                    <input
+                    <span className="field-label">{labelContent}</span>
+                  ) : (
+                    <label htmlFor={`param-${key}`}>{labelContent}</label>
+                  )}
+                  {param.type === 'boolean' ? (
+                    <ToggleSwitch
                       id={`param-${key}`}
-                      className="checkbox-input"
-                      type="checkbox"
                       checked={Boolean(value)}
-                      aria-required={param.required || undefined}
-                      onChange={(event) =>
-                        setValues((current) => ({ ...current, [key]: event.target.checked }))
-                      }
-                      aria-invalid={Boolean(error)}
-                      aria-describedby={describedBy}
+                      onChange={(checked) => updateValue(key, checked)}
+                      ariaLabel={label}
+                      activeLabel="Sì"
+                      inactiveLabel="No"
+                      required={param.required}
+                      invalid={Boolean(error)}
+                      describedBy={describedBy}
                     />
                   ) : param.type === 'enum' ? (
                     <select
                       id={`param-${key}`}
                       value={String(value)}
-                      required={param.required}
                       aria-required={param.required || undefined}
-                      onChange={(event) =>
-                        setValues((current) => ({ ...current, [key]: event.target.value }))
-                      }
+                      onChange={(event) => updateValue(key, event.target.value)}
                       aria-invalid={Boolean(error)}
                       aria-describedby={describedBy}
                     >
@@ -252,11 +272,8 @@ export function CommandForm({ deviceId, command, onSubmitted }: CommandFormProps
                       min={param.min}
                       max={param.max}
                       value={String(value)}
-                      required={param.required}
                       aria-required={param.required || undefined}
-                      onChange={(event) =>
-                        setValues((current) => ({ ...current, [key]: event.target.value }))
-                      }
+                      onChange={(event) => updateValue(key, event.target.value)}
                       aria-invalid={Boolean(error)}
                       aria-describedby={describedBy}
                     />

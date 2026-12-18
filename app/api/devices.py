@@ -229,14 +229,20 @@ def list_devices(
             "invalid_query",
         )
     if hardware is not None:
-        hardware_exists = HARDWARE_CODE_RE.fullmatch(hardware) is not None and session.scalar(
-            select(func.count()).select_from(Hardware).where(Hardware.code == hardware)
+        valid_code = HARDWARE_CODE_RE.fullmatch(hardware) is not None
+        hardware_exists = valid_code and bool(
+            session.scalar(
+                select(func.count()).select_from(Hardware).where(Hardware.code == hardware)
+            )
+            or session.scalar(
+                select(func.count()).select_from(Device).where(Device.hardware == hardware)
+            )
         )
         if not hardware_exists:
             raise ProblemException(
                 422,
                 "Invalid filter",
-                "hardware must be a code registered in the hardware catalog.",
+                "hardware must be a catalog code or a hardware code present on a device.",
                 "invalid_query",
             )
     if firmware_version is not None and (

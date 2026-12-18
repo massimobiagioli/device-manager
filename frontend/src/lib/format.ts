@@ -65,6 +65,17 @@ export function hardwareLabel(hardware: string): string {
   return labels[hardware] || hardware;
 }
 
+export function fieldTypeLabel(type: string): string {
+  const labels: Record<string, string> = {
+    string: 'Stringa',
+    integer: 'Intero',
+    number: 'Numero',
+    boolean: 'Booleano',
+    enum: 'Elenco',
+  };
+  return labels[type] || type;
+}
+
 export function messageKindLabel(kind: string): string {
   const labels: Record<string, string> = {
     enroll: 'Registrazione',

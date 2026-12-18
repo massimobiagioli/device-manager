@@ -607,3 +607,124 @@ describe('DevicePage incompatibility read-only state', () => {
     expect(screen.getByRole('button', { name: 'Abilita' })).toBeDisabled();
   });
 });
+
+describe('DevicePage command availability gating', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const activeDescriptor = {
+    id: '22222222-2222-4222-8222-222222222222',
+    version: 1,
+    schema_version: '1',
+    hardware: 'ESP8266',
+    firmware_version: '1.0.0',
+    content_hash: 'a'.repeat(64),
+    created_at: ISSUED_AT,
+    is_active: true,
+    parsed: {
+      robotfile: '1',
+      name: 'greenhouse-thermostat',
+      hardware: 'ESP8266',
+      firmware_version: '1.0.0',
+      heartbeat_interval_s: 30,
+      channels: [],
+      commands: [
+        {
+          name: 'set_relay',
+          description: 'Switch the relay on or off. Timeout: 10s.',
+          timeout_s: 10,
+          params: [{ name: 'on', type: 'boolean', required: true }],
+        },
+      ],
+    },
+  };
+
+  function baseDevice(overrides: Record<string, unknown> = {}) {
+    return {
+      id: DEVICE_ID,
+      hardware_uid: 'fake-gate-0001',
+      name: 'Serra gate',
+      hardware: 'ESP8266',
+      firmware_version: '1.0.0',
+      status: 'active',
+      compatible: true,
+      online: true,
+      state: 'online',
+      last_seen_at: SENT_AT,
+      last_heartbeat_at: SENT_AT,
+      enrolled_at: ISSUED_AT,
+      updated_at: SENT_AT,
+      active_descriptor_id: activeDescriptor.id,
+      descriptor_version: 1,
+      active_descriptor: activeDescriptor,
+      last_command: null,
+      ...overrides,
+    };
+  }
+
+  function renderDevice(device: Record<string, unknown>) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith(`/api/v1/devices/${DEVICE_ID}`)) {
+          return Promise.resolve(jsonResponse(device));
+        }
+        if (url.includes('/commands') || url.includes('/messages')) {
+          return Promise.resolve(jsonResponse({ items: [], total: 0, limit: 20, offset: 0 }));
+        }
+        return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={[`/devices/${DEVICE_ID}`]}>
+        <Routes>
+          <Route path="/devices/:id" element={<DevicePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  it('blocks the command form for an incompatible device even with a valid descriptor', async () => {
+    renderDevice(
+      baseDevice({ status: 'disabled', compatible: false, online: false, state: 'offline' }),
+    );
+    expect(await screen.findByRole('heading', { name: 'Serra gate' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Prepara comando' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Comando')).not.toBeInTheDocument();
+    expect(
+      screen.getAllByText(
+        /Dispositivo non compatibile: hardware o firmware non sono attivi nel catalogo/,
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText('Dispositivo disabilitato.')).not.toBeInTheDocument();
+  });
+
+  it('blocks the command form for disabled and offline devices with specific reasons', async () => {
+    renderDevice(baseDevice({ status: 'disabled', online: false, state: 'offline' }));
+    expect(await screen.findByRole('heading', { name: 'Serra gate' })).toBeInTheDocument();
+    expect(screen.getByText('Dispositivo disabilitato: abilitalo per poter inviare nuovi comandi.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Prepara comando' })).not.toBeInTheDocument();
+  });
+
+  it('renders the boolean parameter as a switch for an available device', async () => {
+    renderDevice(baseDevice());
+    expect(await screen.findByRole('heading', { name: 'Serra gate' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'on' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Prepara comando' })).toBeInTheDocument();
+    expect(document.querySelector('.checkbox-input')).toBeNull();
+  });
+
+  it('blocks the command form when offline with a specific reason', async () => {
+    renderDevice(baseDevice({ online: false, state: 'offline' }));
+    expect(await screen.findByRole('heading', { name: 'Serra gate' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Dispositivo offline: i comandi sono bloccati finché il dispositivo non torna online.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Prepara comando' })).not.toBeInTheDocument();
+  });
+});
