@@ -176,4 +176,35 @@ on the virtual workbench.
   `PLAYBOOK_STORAGE_BACKEND=s3`, `PLAYBOOK_S3_ACCESS_KEY`,
   `PLAYBOOK_S3_SECRET_KEY` (endpoint/region/bucket/prefix/CA already have
   MagicBox defaults); Neeskens/Cruyff own the bucket and stack environment.
-  Latest S3 live verification is recorded in `.docs/m3-test-evidence.md`.
+- **Live S3 verification (2026-12-18, after Neeskens infra work)**: dedicated
+  RustFS bucket `device-manager-playbooks` created with a scoped app user
+  restricted to `device-manager/playbooks/*` (Get/Put/Delete only); Portainer
+  stack environment carries `PLAYBOOK_STORAGE_BACKEND=s3` plus the access/secret
+  keys (vault + Portainer only, never chat/repo/logs) and the compose mapping
+  (`a223ffa`) passes them to the container; all 4 stack services healthy.
+  Live API calls against `https://magicbox.local/device-manager`:
+  - ESP8266 1.0.0 Python project `Serra intelligente S3`: `POST
+    /api/v1/simulator/playbook` → **201**, revision 1,
+    `storage: {backend: "s3", path:
+    "s3://device-manager-playbooks/device-manager/playbooks/project-serra-intelligente-s3/0001-b9aba75e9913"}`;
+    repeated identical POST → **200 created:false**, same `playbook_id`,
+    revision 1 (no extra write);
+  - `GET /api/v1/simulator/playbook/{id}` returns the stored manifest with
+    `storage.backend == "s3"` and the same `s3://...` path;
+  - stored HTML `/view` → **200**, 50,377 bytes, content checks
+    `Kit del circuito` / `Passo 1 di` / `Accendi e gioca`, no `<script>`, no
+    `http(s)://` URLs, strict inline-style-only CSP + `X-Content-Type-Options:
+    nosniff`;
+  - stored PDF `/pdf` → **200**, 56,571 bytes `%PDF-`, 11 A4 pages parsed by
+    pypdf with project/kit/final text, attachment filename
+    `playbook-serra-intelligente-s3-r1.pdf`;
+  - changing the LED colour and posting again → **201**, new `playbook_id`,
+    revision 2, `storage: {backend: "s3", path:
+    "s3://device-manager-playbooks/device-manager/playbooks/project-serra-intelligente-s3/0002-7aaadcea029c"}`;
+    both revisions remain retrievable (view/pdf 200); files recorded:
+    `manifest.json`, `kit.json`, `playbook.html`, `playbook.pdf`;
+  - `/health` ok; simulator virtual devices 0. No credentials are stored in
+    the app code, database, manifest or logs; the live DB was reset by
+    Neeskens before this check (0 Playbooks), and these two verified revisions
+    are the first live S3 Playbook snapshots. Latest details are also recorded
+    in `.docs/m3-test-evidence.md`.

@@ -626,6 +626,31 @@ catalog remains 3 hardware / 6 firmware with natural `1.0.0`/`1.1.0` order.
   Existing local backend, retention, validation tests remain green.
 - Full checks: **209 Python tests**, **74 frontend tests**; ruff/ESLint/
   typecheck/build green.
+- Infra completed by Neeskens: dedicated RustFS bucket
+  `device-manager-playbooks` created (empty), scoped app user restricted to
+  `arn:aws:s3:::device-manager-playbooks/device-manager/playbooks/*` with
+  Get/Put/Delete (AccessDenied outside prefix and on ListBuckets; no root
+  credentials); Portainer stack env `PLAYBOOK_STORAGE_BACKEND=s3`,
+  `PLAYBOOK_S3_ACCESS_KEY`, `PLAYBOOK_S3_SECRET_KEY`, compose mapping
+  (`deploy/stack.yml`, commit `a223ffa`), stack healthy on new image.
+- **Live S3 verification (2026-12-18)**: after Neeskens' DB reset (0 devices,
+  0 Playbooks, 3 hardware/6 firmware), live `POST
+  /api/v1/simulator/playbook` with ESP8266 1.0.0 Python project "Serra
+  intelligente S3" returned **201 revision 1** with
+  `storage: {backend: "s3", path: "s3://device-manager-playbooks/device-manager/playbooks/project-serra-intelligente-s3/0001-b9aba75e9913"}`
+  and `files: {manifest: manifest.json, html: playbook.html, pdf: playbook.pdf,
+  kit: kit.json}`; identical repeat POST returned **200 created:false** same
+  `playbook_id`/revision 1; GET by id returned same s3 storage path; stored
+  HTML view 200 (50,377 bytes, kit/step/final checks, no script/http URLs,
+  inline-style-only CSP + nosniff); stored PDF 200 (56,571 bytes `%PDF-`,
+  11 pages parsed with pypdf, attachment filename
+  `playbook-serra-intelligente-s3-r1.pdf`); LED colour change produced **201
+  revision 2** new id with
+  `s3://device-manager-playbooks/device-manager/playbooks/project-serra-intelligente-s3/0002-7aaadcea029c`;
+  both revisions view/pdf 200 (rev2 view 50,377 bytes, PDF 56,585 bytes);
+  `/health` ok, 0 simulator virtual devices. Credentials never appear in
+  responses/manifests/logs; with pre-created scoped bucket the app used normal
+  PutObject (no CreateBucket/root needed).
 
 ## Simulator MicroPython + static RobotFile compatibility (2026-12-18)
 
