@@ -1029,3 +1029,9 @@ validation.
   and paused gating. Suite: 214 Python / **91 frontend in 10 files** green;
   ruff/ESLint/typecheck/build/base-path build clean. Live verification recorded
   after deploy.
+- Live verification (`ebbb517`, bundle `index-Ec3dN3IX.js`): live bundle
+  contains `run-panel`, `run-button-run`, `run-button-stop`, `Pulsantiera di
+  simulazione`, `RUN: avvia o riprendi simulazione`, `STOP: arresta
+  simulazione`, `sim-canvas-chip`, `Problemi`, `Apri console all’avvio`,
+  `aria-keyshortcuts`, `Control+Shift+Enter` and
+  `Simulazione ripristinata`; health endpoint 200.
