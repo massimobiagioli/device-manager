@@ -1089,3 +1089,20 @@ validation.
   template attivo`; old `sim-legacy-banner` and `Rigenera dal template` strings
   are absent; `/health` 200; active simulator templates 3. No backend/DB/infra
   changes and no fixture reset executed.
+
+
+## Feedback Pulsantiera/editor, LED-broker e file progetto (2026-12-18)
+
+- Pulsantiera spostata sopra l’editor firmware con testo esplicativo RUN/STOP;
+  in STOP/pausa i pulsanti del circuito non cambiano stato, in RUN commutano.
+- Circuito iniziale in serie pulsante→LED: LED spento a riposo, toggle acceso/spento
+  in RUN, STOP/Ripristina spengono il LED; a ogni cambio LED in RUN la Console
+  seriale mostra `Broker MQTT → topic "sim/led/state" · led value changed : new
+  value=<0|1>`.
+- Editor multi-file con tab `main.c`, `robotfile.h`, `broker_config.h`, `bsp.h`
+  (sola lettura) e `README.md`; modifiche persistite in `project.files`, sorgente
+  composto per Compila/Promuovi/Flash/Playbook/Assistente con RobotFile statico e
+  configurazione broker senza segreti.
+- Test: 3 nuovi test feedback + aggiornamenti esistenti; suite **214 Python / 97
+  frontend in 10 file** verde; ESLint/typecheck/build/`VITE_BASE_PATH=/device-manager/`
+  puliti. Nessun backend/DB/infra/Gate P toccato; nessun segreto.

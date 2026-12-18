@@ -522,7 +522,15 @@ describe('SimulatorPage workspace', () => {
       await screen.findByRole('heading', { name: 'Simulatore di circuiti' }),
     ).toBeInTheDocument();
     const codeEditor = screen.getByLabelText('Codice firmware') as HTMLTextAreaElement;
-    expect(codeEditor.value).toBe(TEMPLATES.items[0].code);
+    expect(codeEditor.value).toContain('#include "robotfile.h"');
+    expect(codeEditor.value).toContain('#include "broker_config.h"');
+    expect(codeEditor.value).toContain('int main(void)');
+    expect(screen.getByRole('tablist', { name: 'File del progetto firmware' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'main.c' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'robotfile.h' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'broker_config.h' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'bsp.h' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'README.md' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Aggiungi Breadboard' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Aggiungi Board ESP8266' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Aggiungi Resistenza' })).toBeInTheDocument();
@@ -594,7 +602,9 @@ describe('SimulatorPage workspace', () => {
     expect(
       screen.getByText(/rigenerato automaticamente dal template attivo ESP8266 1.0.0/),
     ).toBeInTheDocument();
-    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toBe(C_CODE);
+    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+      'int main(void)',
+    );
     expect((screen.getByLabelText('Nome progetto') as HTMLInputElement).value).toBe(
       'Progetto simulatore',
     );
@@ -610,7 +620,8 @@ describe('SimulatorPage workspace', () => {
         window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
       ) as Record<string, unknown>;
       expect(stored.language).toBe('c');
-      expect(stored.code).toBe(C_CODE);
+      expect(String(stored.code)).toContain('static const char ROBOTFILE_YAML[] = "');
+      expect(String(stored.code)).toContain('int main(void)');
       expect(stored.hardware).toBe('ESP8266');
       expect(stored.name).toBe('Progetto simulatore');
     });
@@ -665,7 +676,8 @@ describe('SimulatorPage workspace', () => {
         window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
       ) as Record<string, unknown>;
       expect(stored.language).toBe('c');
-      expect(stored.code).toBe(C_CODE);
+      expect(String(stored.code)).toContain('static const char ROBOTFILE_YAML[] = "');
+      expect(String(stored.code)).toContain('int main(void)');
     });
   });
 
@@ -691,7 +703,9 @@ describe('SimulatorPage workspace', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText(/non era valido/)).toBeInTheDocument();
     expect(screen.getByText(/rigenerato automaticamente dal template attivo/)).toBeInTheDocument();
-    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toBe(C_CODE);
+    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+      'int main(void)',
+    );
     expect(screen.getByRole('button', { name: 'Playbook' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: 'Flash' })).not.toBeDisabled();
     await waitFor(() => {
@@ -699,7 +713,8 @@ describe('SimulatorPage workspace', () => {
         window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
       ) as Record<string, unknown>;
       expect(stored.language).toBe('c');
-      expect(stored.code).toBe(C_CODE);
+      expect(String(stored.code)).toContain('static const char ROBOTFILE_YAML[] = "');
+      expect(String(stored.code)).toContain('int main(void)');
       expect(stored.hardware).toBe('ESP8266');
     });
   });
@@ -741,8 +756,11 @@ describe('SimulatorPage workspace', () => {
     expect((screen.getByLabelText('Template firmware') as HTMLSelectElement).value).toBe(
       'RPI_PICO:1.0.0',
     );
-    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toBe(
-      customCode,
+    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+      '#include "robotfile.h"',
+    );
+    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+      'int main(void)',
     );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await waitFor(() => {
@@ -948,7 +966,7 @@ describe('Widget properties inspector', () => {
       'aria-pressed',
       'true',
     );
-    expect(led.querySelector('circle[fill="#3b82f6"]')).not.toBeNull();
+    expect(led.querySelector('circle[fill="#bfdbfe"]')).not.toBeNull();
     const nameField = within(inspector()).getByLabelText('Nome widget');
     await user.clear(nameField);
     await user.type(nameField, 'LED porta');
@@ -1036,7 +1054,7 @@ describe('Widget properties inspector', () => {
     expect(button.getAttribute('aria-label')).toContain('normalmente chiuso');
     const buttonGeneral = within(inspector()).getByRole('region', { name: 'Proprietà generali' });
     expect(within(buttonGeneral).getByText(/Stato/)).toBeInTheDocument();
-    expect(within(buttonGeneral).getByText('Premuto')).toBeInTheDocument();
+    expect(within(buttonGeneral).getByText('A riposo')).toBeInTheDocument();
 
     // Power: add the widget from the palette and choose 5 V.
     await user.click(screen.getByRole('button', { name: 'Aggiungi Alimentazione' }));
@@ -1572,7 +1590,7 @@ describe('Pulsantiera RUN / STOP del simulatore', () => {
     expect(run).toBeEnabled();
     expect(run).toHaveTextContent('RUN');
     expect(run).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
-    expect(run).toHaveAttribute('title', 'Avvia simulazione (Ctrl+Invio)');
+    expect(run).toHaveAttribute('title', 'Avvia il firmware e attiva il circuito (Ctrl+Invio)');
     expect(stop).toBeDisabled();
     expect(stop).toHaveTextContent('STOP');
     expect(stop).toHaveAttribute(
@@ -1654,7 +1672,7 @@ describe('Pulsantiera RUN / STOP del simulatore', () => {
     ).toBeEnabled();
     expect(
       within(pausedPanel).getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }),
-    ).toHaveAttribute('title', 'Riprendi simulazione (Ctrl+Invio)');
+    ).toHaveAttribute('title', 'Riprendi il firmware e riattiva il circuito (Ctrl+Invio)');
     expect(screen.getByRole('button', { name: 'Riprendi' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -1798,5 +1816,132 @@ describe('Pulsantiera RUN / STOP del simulatore', () => {
     expect(
       within(devicePanel).getByRole('button', { name: 'Invia telemetria' }),
     ).toBeDisabled();
+  });
+});
+
+
+describe('Feedback Pulsantiera, LED, broker e file progetto', () => {
+  it('mette la Pulsantiera sopra l’editor e mostra tutti i file del progetto', async () => {
+    makeFetch();
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const panel = screen.getByRole('group', {
+      name: 'Pulsantiera di simulazione: pronta',
+    });
+    const editor = screen.getByLabelText('Codice firmware') as HTMLTextAreaElement;
+    expect(
+      panel.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(document.querySelector('.sim-run-help')?.textContent).toContain(
+      'RUN avvia il firmware e rende il circuito interattivo',
+    );
+    expect(screen.getByRole('tab', { name: 'main.c' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await user.click(screen.getByRole('tab', { name: 'robotfile.h' }));
+    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+      'static const char ROBOTFILE_YAML[]',
+    );
+    await user.click(screen.getByRole('tab', { name: 'broker_config.h' }));
+    const brokerEditor = screen.getByLabelText('Codice firmware') as HTMLTextAreaElement;
+    expect(brokerEditor.value).toContain('#define BROKER_TOPIC "sim/led/state"');
+    expect(brokerEditor.value).toContain('led value changed : new value=%d');
+    await user.click(screen.getByRole('tab', { name: 'bsp.h' }));
+    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).readOnly).toBe(true);
+    await user.click(screen.getByRole('tab', { name: 'README.md' }));
+    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+      'led value changed : new value=1',
+    );
+  });
+
+  it('in STOP il pulsante non cambia stato; in RUN accende/spegne il LED e pubblica sul broker', async () => {
+    makeFetch();
+    const user = userEvent.setup();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const button = () =>
+      container.querySelector('[data-component-id="button-1"]') as SVGGElement;
+    expect(button().getAttribute('aria-label')).toContain('non premuto');
+    expect(container.querySelector('[data-component-id="led-1"] .sim-led-glow')).toBeNull();
+    expect(screen.getByText('LED spento')).toBeInTheDocument();
+
+    await user.click(button());
+    expect(button().getAttribute('aria-label')).toContain('non premuto');
+    expect(container.querySelector('.sim-led-glow')).toBeNull();
+    expect(screen.queryByText(/Broker MQTT/)).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }),
+    );
+    await screen.findByRole('group', { name: 'Pulsantiera di simulazione: in esecuzione' });
+    await user.click(button());
+    expect(button().getAttribute('aria-label')).toContain('premuto');
+    expect(container.querySelector('[data-component-id="led-1"] .sim-led-glow')).not.toBeNull();
+    expect(
+      await screen.findByText(
+        /Broker MQTT → topic "sim\/led\/state" · led value changed : new value=1/,
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Pausa' }));
+    await user.click(button());
+    expect(button().getAttribute('aria-label')).toContain('premuto');
+    expect(container.querySelector('[data-component-id="led-1"] .sim-led-glow')).not.toBeNull();
+    expect(screen.getAllByText(/led value changed : new value=1/)).toHaveLength(1);
+    await user.click(
+      screen.getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }),
+    );
+
+    await user.click(button());
+    expect(button().getAttribute('aria-label')).toContain('non premuto');
+    expect(container.querySelector('.sim-led-glow')).toBeNull();
+    expect(
+      await screen.findByText(
+        /Broker MQTT → topic "sim\/led\/state" · led value changed : new value=0/,
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(button());
+    expect(container.querySelector('.sim-led-glow')).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'STOP: arresta simulazione' }));
+    await screen.findByRole('group', { name: 'Pulsantiera di simulazione: pronta' });
+    expect(button().getAttribute('aria-label')).toContain('non premuto');
+    expect(container.querySelector('.sim-led-glow')).toBeNull();
+    expect(screen.getByText('LED spento')).toBeInTheDocument();
+  });
+
+  it('permette di modificare broker_config.h e invia al compilatore il sorgente composto', async () => {
+    const { fetchMock } = makeFetch();
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    await user.click(screen.getByRole('tab', { name: 'broker_config.h' }));
+    const editor = screen.getByLabelText('Codice firmware') as HTMLTextAreaElement;
+    fireEvent.change(editor, {
+      target: {
+        value:
+          '#ifndef BROKER_CONFIG_H\n#define BROKER_CONFIG_H\n#define BROKER_TOPIC "sim/led/custom"\nstatic const char BROKER_EVENT_FORMAT[] = "led value changed : new value=%d";\n#endif\n',
+      },
+    });
+    const compileButtons = screen.getAllByRole('button', { name: 'Compila' });
+    await user.click(compileButtons[compileButtons.length - 1]);
+    await screen.findByText(/Compilazione riuscita/);
+    const compileCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith('/api/v1/simulator/compile'),
+    );
+    const body = JSON.parse(String(compileCall?.[1]?.body)) as { code: string };
+    expect(body.code).toContain('#define BROKER_TOPIC "sim/led/custom"');
+    expect(body.code).toContain('static const char ROBOTFILE_YAML[] = "');
+    expect(body.code).toContain('int main(void)');
+    expect(body.code).not.toContain('#include "robotfile.h"');
+    expect(body.code).not.toContain('#include "broker_config.h"');
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as { files?: Record<string, string> };
+      expect(stored.files?.['broker_config.h']).toContain('sim/led/custom');
+    });
   });
 });

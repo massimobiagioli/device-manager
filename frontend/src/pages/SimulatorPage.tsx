@@ -27,9 +27,20 @@ import {
   createDefaultProject,
   defaultStarterCircuit,
   normalizeCircuitState,
+  simulateCircuit,
   syncBoardComponent,
   validateProjectShape,
 } from '../simulator/circuit';
+import {
+  DEFAULT_ACTIVE_FILE,
+  FILE_DESCRIPTIONS,
+  PROJECT_FILE_NAMES,
+  READ_ONLY_FILES,
+  composeFirmwareSource,
+  deriveProjectFiles,
+  normalizeProjectFiles,
+  type ProjectFileName,
+} from '../simulator/files';
 import type {
   SimulatorAssistantResponse,
   SimulatorAssistantStatus,
@@ -95,8 +106,15 @@ function cleanProjectForTemplate(template?: SimulatorTemplate): SimulatorProject
   if (!template) {
     return clean;
   }
+  const files = deriveProjectFiles(
+    template.code,
+    template.hardware,
+    template.firmware_version,
+  );
   return {
     ...clean,
+    code: composeFirmwareSource(files),
+    files,
     components: syncBoardComponent(clean, template.hardware).components,
   };
 }
@@ -117,6 +135,7 @@ export function SimulatorPage() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
+  const [activeFile, setActiveFile] = useState<ProjectFileName>(DEFAULT_ACTIVE_FILE);
   const [compiling, setCompiling] = useState(false);
   const [compileResult, setCompileResult] = useState<SimulatorCompileResult | null>(null);
   const [compileError, setCompileError] = useState<string | null>(null);
@@ -235,9 +254,33 @@ export function SimulatorPage() {
           firmwareVersion: matchingTemplate.firmware_version,
           language: matchingTemplate.language,
           code: matchingTemplate.code,
+          files: deriveProjectFiles(
+            matchingTemplate.code,
+            matchingTemplate.hardware,
+            matchingTemplate.firmware_version,
+          ),
           components: syncBoardComponent(next, matchingTemplate.hardware).components,
         };
+      } else if (next.files) {
+        const normalizedFiles = normalizeProjectFiles(
+          next.files,
+          next.code,
+          next.hardware,
+          next.firmwareVersion,
+        );
+        next = { ...next, files: normalizedFiles, code: composeFirmwareSource(normalizedFiles) };
+      } else {
+        next = {
+          ...next,
+          files: normalizeProjectFiles(
+            undefined,
+            next.code,
+            next.hardware,
+            next.firmwareVersion,
+          ),
+        };
       }
+      setActiveFile(DEFAULT_ACTIVE_FILE);
       setProject(next);
       setLoaded(true);
     } catch (err) {
@@ -280,14 +323,44 @@ export function SimulatorPage() {
       setRunAlert(null);
     }
     if (sessionState === 'running') {
+      const elapsed = formatSimElapsed(elapsedRef.current);
+      const before = simulateCircuit({
+        components: project.components,
+        wires: project.wires,
+      });
+      const after = simulateCircuit(circuit);
+      const lines: string[] = [];
       const pressed = circuit.components.find(
         (component) => component.kind === 'pushbutton' && component.pressed,
       );
       if (pressed) {
-        setConsoleLines((previous) => [
-          ...previous.slice(-30),
-          `[${formatSimElapsed(elapsedRef.current)}] Pulsante ${pressed.label || 'momentaneo'} premuto`,
-        ]);
+        lines.push(
+          `[${elapsed}] Pulsante ${pressed.label || 'momentaneo'} premuto`,
+        );
+      } else {
+        const released = project.components.find(
+          (component) => component.kind === 'pushbutton' && component.pressed,
+        );
+        if (released) {
+          lines.push(
+            `[${elapsed}] Pulsante ${released.label || 'momentaneo'} rilasciato`,
+          );
+        }
+      }
+      for (const component of circuit.components) {
+        if (component.kind !== 'led') {
+          continue;
+        }
+        const wasLit = Boolean(before.litLeds[component.id]);
+        const isLit = Boolean(after.litLeds[component.id]);
+        if (wasLit !== isLit) {
+          lines.push(
+            `[${elapsed}] Broker MQTT → topic "sim/led/state" · led value changed : new value=${isLit ? '1' : '0'}`,
+          );
+        }
+      }
+      if (lines.length > 0) {
+        setConsoleLines((previous) => [...previous.slice(-30), ...lines]);
       }
     }
     setProject((previous) => ({
@@ -304,14 +377,43 @@ export function SimulatorPage() {
     }
     setCompileResult(null);
     setCompileError(null);
+    setActiveFile(DEFAULT_ACTIVE_FILE);
+    const files = deriveProjectFiles(
+      template.code,
+      template.hardware,
+      template.firmware_version,
+    );
     setProject((previous) => ({
       ...previous,
       hardware: template.hardware,
       firmwareVersion: template.firmware_version,
       language: template.language,
-      code: template.code,
+      code: composeFirmwareSource(files),
+      files,
       components: syncBoardComponent(previous, template.hardware).components,
     }));
+  }
+
+  function handleFileChange(name: ProjectFileName, content: string) {
+    if (
+      sessionState !== 'idle' ||
+      READ_ONLY_FILES.has(name) ||
+      project.language !== 'c'
+    ) {
+      return;
+    }
+    setCompileResult(null);
+    setCompileError(null);
+    setProject((previous) => {
+      const currentFiles = normalizeProjectFiles(
+        previous.files,
+        previous.code,
+        previous.hardware,
+        previous.firmwareVersion,
+      );
+      const files = { ...currentFiles, [name]: content };
+      return { ...previous, files, code: composeFirmwareSource(files) };
+    });
   }
 
   async function handleAssistantSubmit() {
@@ -386,13 +488,21 @@ export function SimulatorPage() {
     const proposal = assistantResult.proposal;
     const normalized = normalizeCircuitState(proposal.circuit);
     const hadVirtualDevice = Boolean(project.virtualDeviceId);
+    const files = deriveProjectFiles(
+      proposal.code,
+      proposal.hardware,
+      proposal.firmware_version,
+      project.files,
+    );
+    setActiveFile(DEFAULT_ACTIVE_FILE);
     setProject((previous) => ({
       ...previous,
       name: proposal.name,
       hardware: proposal.hardware,
       firmwareVersion: proposal.firmware_version,
       language: proposal.language,
-      code: proposal.code,
+      code: composeFirmwareSource(files),
+      files,
       components: normalized.components,
       wires: normalized.wires,
       virtualDeviceId: null,
@@ -713,12 +823,19 @@ export function SimulatorPage() {
       );
       return;
     }
+    setActiveFile(DEFAULT_ACTIVE_FILE);
+    const files = deriveProjectFiles(
+      found.code,
+      found.hardware,
+      found.firmware_version,
+    );
     setProject({
       name: found.name,
       hardware: found.hardware,
       firmwareVersion: found.firmware_version,
       language: found.language,
-      code: found.code,
+      code: composeFirmwareSource(files),
+      files,
       ...normalizeCircuitState({
         components: found.circuit?.components || [],
         wires: found.circuit?.wires || [],
@@ -985,31 +1102,7 @@ export function SimulatorPage() {
                 </span>
               )}
             </div>
-            <SimRunPanel
-              state={sessionState}
-              elapsedMs={elapsedMs}
-              blockedReason={blockedReason}
-              busy={runBusy}
-              notice={sessionNotice}
-              onRun={() => void handleRun()}
-              onStop={handleStop}
-            />
           </div>
-          {blockedReason && sessionState === 'idle' && (
-            <p className="sim-run-block-note warning-banner" role="status">
-              <strong>RUN non disponibile:</strong> {blockedReason}.{' '}
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => {
-                  setProblemsOpen(true);
-                  focusFirstProblem();
-                }}
-              >
-                Apri Problemi
-              </button>
-            </p>
-          )}
 
           <section
             className="panel sim-assistant-panel"
@@ -1336,6 +1429,33 @@ export function SimulatorPage() {
           </div>
 
           <div className="sim-lower-grid">
+            <div className="sim-editor-column">
+              <div className="sim-run-dock">
+                <SimRunPanel
+                  state={sessionState}
+                  elapsedMs={elapsedMs}
+                  blockedReason={blockedReason}
+                  busy={runBusy}
+                  notice={sessionNotice}
+                  onRun={() => void handleRun()}
+                  onStop={handleStop}
+                />
+                {blockedReason && sessionState === 'idle' && (
+                  <p className="sim-run-block-note warning-banner" role="status">
+                    <strong>RUN non disponibile:</strong> {blockedReason}.{' '}
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => {
+                        setProblemsOpen(true);
+                        focusFirstProblem();
+                      }}
+                    >
+                      Apri Problemi
+                    </button>
+                  </p>
+                )}
+              </div>
             <section className="panel sim-code-panel" aria-labelledby="sim-code-heading">
               <div className="section-header sim-panel-header">
                 <div>
@@ -1355,18 +1475,57 @@ export function SimulatorPage() {
                 </button>
               </div>
               <p className="muted sim-robotfile-note" role="note">
-                <strong>RobotFile statico.</strong> È definito nel progetto C bare-metal come
-                costante <code>static const char ROBOTFILE_YAML[]</code> (YAML v1): il server
-                la estrae dal sorgente e verifica hardware, firmware, board, pin e coerenza
-                con il firmware.
+                <strong>RobotFile statico.</strong> È definito in <code>robotfile.h</code>{' '}
+                come costante <code>static const char ROBOTFILE_YAML[]</code> (YAML v1): il
+                server la estrae dal sorgente e verifica hardware, firmware, board, pin e
+                coerenza con il firmware. Il broker simulato è configurato in{' '}
+                <code>broker_config.h</code>.
               </p>
-              <SimulatorCodeEditor
-                code={project.code}
-                language={project.language}
-                onChange={(code) => updateProject({ code })}
-                diagnostics={compileResult?.diagnostics || []}
-                readOnly={sessionActive}
-              />
+              <div className="sim-file-tabs" role="tablist" aria-label="File del progetto firmware">
+                {PROJECT_FILE_NAMES.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    role="tab"
+                    id={`sim-file-tab-${name.replace('.', '-')}`}
+                    aria-selected={activeFile === name}
+                    aria-controls="sim-file-editor-panel"
+                    className={`sim-file-tab${activeFile === name ? ' is-active' : ''}`}
+                    onClick={() => setActiveFile(name)}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <div className="sim-file-meta">
+                <span>
+                  <strong>{activeFile}</strong>{' '}
+                  <span className="muted">
+                    · {READ_ONLY_FILES.has(activeFile) ? 'Sola lettura' : 'Modificabile'}
+                  </span>
+                </span>
+                <span className="muted">{FILE_DESCRIPTIONS[activeFile]}</span>
+              </div>
+              <div
+                id="sim-file-editor-panel"
+                role="tabpanel"
+                aria-labelledby={`sim-file-tab-${activeFile.replace('.', '-')}`}
+              >
+                <SimulatorCodeEditor
+                  code={
+                    normalizeProjectFiles(
+                      project.files,
+                      project.code,
+                      project.hardware,
+                      project.firmwareVersion,
+                    )[activeFile] ?? ''
+                  }
+                  language={activeFile === 'README.md' ? 'markdown' : 'c'}
+                  onChange={(content) => handleFileChange(activeFile, content)}
+                  diagnostics={compileResult?.diagnostics || []}
+                  readOnly={sessionActive || READ_ONLY_FILES.has(activeFile)}
+                />
+              </div>
               {compileError && (
                 <p className="error-banner" role="alert">
                   {compileError}
@@ -1409,6 +1568,7 @@ export function SimulatorPage() {
                 </div>
               )}
             </section>
+            </div>
 
             <section className="panel sim-device-panel" aria-labelledby="sim-device-heading">
               <div className="section-header sim-panel-header">

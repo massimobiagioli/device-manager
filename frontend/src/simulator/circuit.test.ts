@@ -35,17 +35,34 @@ import {
 import type { CircuitState, CircuitWire } from './types';
 
 describe('circuit simulator solver', () => {
-  it('lights the starter LED through the resistor without warnings', () => {
-    const simulation = simulateCircuit(defaultStarterCircuit());
-    expect(simulation.powered).toBe(true);
-    expect(simulation.shortCircuit).toBe(false);
-    expect(simulation.warnings).toEqual([]);
-    expect(simulation.litLeds['led-1']).toBe(true);
+  it('starts with the starter LED off and toggles it through the pushbutton', () => {
+    const circuit = defaultStarterCircuit();
+    const idle = simulateCircuit(circuit);
+    expect(idle.powered).toBe(false);
+    expect(idle.shortCircuit).toBe(false);
+    expect(idle.warnings).toEqual([]);
+    expect(idle.litLeds['led-1']).toBe(false);
+    circuit.components = circuit.components.map((component) =>
+      component.id === 'button-1' ? { ...component, pressed: true } : component,
+    );
+    const pressed = simulateCircuit(circuit);
+    expect(pressed.powered).toBe(true);
+    expect(pressed.shortCircuit).toBe(false);
+    expect(pressed.warnings).toEqual([]);
+    expect(pressed.litLeds['led-1']).toBe(true);
+    circuit.components = circuit.components.map((component) =>
+      component.id === 'button-1' ? { ...component, pressed: false } : component,
+    );
+    expect(simulateCircuit(circuit).litLeds['led-1']).toBe(false);
   });
 
   it('turns the LED off when the return wire is removed', () => {
     const circuit = defaultStarterCircuit();
-    circuit.wires = circuit.wires.filter((wire) => wire.id !== 'wire-3');
+    circuit.components = circuit.components.map((component) =>
+      component.id === 'button-1' ? { ...component, pressed: true } : component,
+    );
+    expect(simulateCircuit(circuit).litLeds['led-1']).toBe(true);
+    circuit.wires = circuit.wires.filter((wire) => wire.id !== 'wire-4');
     const simulation = simulateCircuit(circuit);
     expect(simulation.powered).toBe(false);
     expect(simulation.litLeds['led-1']).toBe(false);

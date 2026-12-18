@@ -36,7 +36,7 @@ export function SimRunPanel({
   const runDisabled = state === 'running' || busy || Boolean(blockedReason);
   const stopDisabled = state === 'idle';
 
-  let runTitle = 'Avvia simulazione (Ctrl+Invio)';
+  let runTitle = 'Avvia il firmware e attiva il circuito (Ctrl+Invio)';
   if (blockedReason) {
     runTitle = blockedReason;
   } else if (busy) {
@@ -44,7 +44,7 @@ export function SimRunPanel({
   } else if (state === 'running') {
     runTitle = 'Simulazione in esecuzione';
   } else if (state === 'paused') {
-    runTitle = 'Riprendi simulazione (Ctrl+Invio)';
+    runTitle = 'Riprendi il firmware e riattiva il circuito (Ctrl+Invio)';
   }
 
   const stopTitle =
@@ -106,6 +106,10 @@ export function SimRunPanel({
           {liveMessage}
         </span>
       </div>
+      <p className="sim-run-help">
+        <strong>RUN</strong> avvia il firmware e rende il circuito interattivo.{' '}
+        <strong>STOP</strong> spegne il LED e torna alla modifica.
+      </p>
       {notice && (
         <span className="sim-run-toast" aria-hidden="true">
           {notice}

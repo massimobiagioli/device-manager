@@ -75,6 +75,7 @@ export interface SimulatorProject extends CircuitState {
   language: SimulatorLanguage;
   code: string;
   virtualDeviceId: string | null;
+  files?: Record<string, string>;
 }
 
 export interface SimulatorTemplate {

@@ -316,3 +316,37 @@ On Simulator load (`SimulatorPage.loadData`):
   endpoints; legacy MicroPython cleanup; malformed JSON and invalid shape
   cleanup; valid stored C project preservation. Suite **94 frontend tests in 10
   files**; lint/typecheck/build/base-path build green.
+
+
+## Pulsantiera sopra l’editor, LED comandato dal pulsante, evento broker e file progetto (2026-12-18)
+
+- **Pulsantiera sopra l’editor**: `SimRunPanel` è stato rimosso dalla project bar e
+  collocato nella colonna dell’editor (`.sim-run-dock` dentro `.sim-editor-column`)
+  immediatamente sopra `Editor firmware`. Il testo visibile spiega:
+  **RUN** avvia il firmware e rende il circuito interattivo; **STOP** spegne il LED
+  e torna alla modifica. Tooltip aggiornati di conseguenza.
+- **Interazione solo in RUN**: in STOP/pausa il click su un pulsante del circuito
+  seleziona il widget per l’ispezione/modifica ma non cambia `pressed` né lo stato
+  simulato; in RUN il pulsante commuta lo stato. Anche Enter/Spazio segue la stessa
+  regola. Il circuito di esempio collega in serie `3V3 → resistenza → pulsante →
+  LED → GND`: a riposo il LED è spento, premendo si accende, ripremendo si spegne;
+  STOP/Ripristina riportano `pressed=false` e LED spento.
+- **Messaggio broker**: a ogni cambio di stato LED durante RUN viene aggiunta alla
+  Console seriale una riga strutturata leggibile:
+  `[mm:ss] Broker MQTT → topic "sim/led/state" · led value changed : new value=<0|1>`.
+  In pausa o STOP non vengono pubblicati eventi. Il file `broker_config.h` espone
+  host `magicbox.local`, porta `1883`, topic `sim/led/state`, formato
+  `led value changed : new value=%d` e nessun segreto.
+- **Editor multi-file**: tab `main.c`, `robotfile.h`, `broker_config.h`, `bsp.h`
+  (sola lettura) e `README.md`. `robotfile.h` contiene la costante statica
+  `ROBOTFILE_YAML`; `main.c` include `robotfile.h` e `broker_config.h`; `bsp.h`
+  documenta il contratto BSP. Le modifiche sono salvate in `project.files` nel
+  localStorage; al Compila/Promuovi/Flash/Playbook/Assistente il sorgente inviato è
+  composto inlinando `robotfile.h` e `broker_config.h` in `main.c` (le include
+  locali vengono risolte, il backend continua a ricevere un singolo sorgente C11
+  valido con RobotFile statico). I file restano bloccati durante la sessione.
+- **Test**: 3 nuovi test in `SimulatorPage.test.tsx` (posizione Pulsantiera e tab
+  file; gating STOP/pausa, toggle LED e messaggi broker 0/1 con STOP che spegne;
+  modifica `broker_config.h` e verifica sorgente composto). Aggiornati i test
+  esistenti di layout/editor e circuito di esempio. Suite **97 frontend in 10 file**
+  verde; lint/typecheck/build/base-path build puliti.

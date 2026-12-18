@@ -661,7 +661,7 @@ export function CircuitCanvas({
   }
 
   function toggleButton(component: CircuitComponent, event: MouseEvent) {
-    if (mode !== 'select' || (locked && !canInteract)) {
+    if (mode !== 'select' || sessionState !== 'running' || !canInteract) {
       return;
     }
     event.stopPropagation();
@@ -700,7 +700,7 @@ export function CircuitCanvas({
           if (mode !== 'select') {
             return;
           }
-          if (component.kind === 'pushbutton') {
+          if (component.kind === 'pushbutton' && sessionState === 'running' && canInteract) {
             toggleButton(component, event);
           } else {
             event.stopPropagation();
@@ -719,10 +719,7 @@ export function CircuitCanvas({
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
             event.stopPropagation();
-            if (component.kind === 'pushbutton') {
-              if (locked && !canInteract) {
-                return;
-              }
+            if (component.kind === 'pushbutton' && sessionState === 'running' && canInteract) {
               setSelectedId(component.id);
               setSelectedWireId(null);
               onChange({
@@ -1611,7 +1608,9 @@ export function CircuitCanvas({
             <span className={`badge ${simulation.powered ? 'badge-online' : 'badge-neutral'}`}>
               {simulation.powered
                 ? `LED acceso${Object.values(simulation.litLeds).filter(Boolean).length > 1 ? 'i' : ''}`
-                : 'Circuito non alimentato'}
+                : circuit.components.some((component) => component.kind === 'led')
+                  ? 'LED spento'
+                  : 'Circuito non alimentato'}
             </span>
             {simulation.warnings.map((warning) => (
               <span key={warning} className="sim-warning">
@@ -1623,13 +1622,13 @@ export function CircuitCanvas({
         <p className="muted sim-canvas-hint">
           {locked
             ? sessionState === 'running'
-              ? 'Simulazione in esecuzione: circuito e firmware sono bloccati. Puoi premere i pulsanti del circuito, mettere in pausa o ripristinare.'
+              ? 'Simulazione in esecuzione: circuito e firmware sono bloccati. Clicca un pulsante per commutare il LED e pubblicare l’evento sul broker, oppure metti in pausa/ripristina.'
               : 'Simulazione in pausa: circuito, firmware e interazioni sono sospesi. Premi RUN per riprendere o STOP per tornare al progetto.'
             : mode === 'wire'
               ? pendingPort
                 ? 'Seleziona il secondo foro/pin per completare il filo. Esc annulla.'
                 : 'Seleziona il primo foro/pin da collegare.'
-              : 'Trascina i componenti per spostarli, clicca un pulsante per premerlo. Per piegare un filo trascinalo: compare una maniglia da spostare. Seleziona un widget o un filo per modificarne le proprietà. Rotella per zoom.'}
+              : 'Modalità progetto: trascina e seleziona i componenti per modificarli. I pulsanti del circuito rispondono solo durante RUN. Per piegare un filo trascinalo: compare una maniglia da spostare. Rotella per zoom.'}
         </p>
       </div>
       <WidgetInspector

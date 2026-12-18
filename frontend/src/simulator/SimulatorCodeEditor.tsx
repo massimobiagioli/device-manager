@@ -67,7 +67,7 @@ export function SimulatorCodeEditor({
         onKeyDown={handleKeyDown}
       />
       <span id="sim-code-hint" className="sr-only">
-        Editor codice firmware {language === 'c' ? 'C bare-metal' : language}. Ctrl+Invio avvia la simulazione, Ctrl+Shift+Invio la arresta. Tab inserisce due spazi.
+        Editor file del progetto firmware ({language === 'c' ? 'C bare-metal' : language}). Ctrl+Invio avvia la simulazione, Ctrl+Shift+Invio la arresta. Tab inserisce due spazi.
       </span>
     </div>
   );
