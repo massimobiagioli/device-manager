@@ -228,3 +228,32 @@ RobotFile compatibility for all six catalog versions.
   - `RPI_PICO` `1.0.0` / `1.1.0` — Pico SDK releases 2021-01-20 / 2026-09-04
   All hardware filters return `200` (total 0), console `200`, `/health` ok
   (database/queue/worker). No device rows were added.
+
+
+## Firmware mnemonic code and fixture cleanup (2026-12-18)
+
+Owner request: keep only two hardware fixtures (`ESP8266` — the real Espressif
+ESP8266EX, "ESP8286" accepted typo — and `RPI_PICO`, Raspberry Pi Pico), one
+firmware `1.0.0` per hardware, and add a `code` field to the firmware table
+containing a 6-character alphanumeric mnemonic.
+
+- Migration `0010_firmware_code_fixtures` adds `firmware.code` (String(6),
+  NOT NULL, unique constraint `uq_firmware_code`, unique index
+  `ix_firmware_code`), backfills/normalizes the fixture mnemonics (`ESP826`
+  for ESP8266 1.0.0, `RPICO1` for RPI_PICO 1.0.0), removes firmware versions
+  other than `1.0.0` and removes all hardware other than `ESP8266`/`RPI_PICO`
+  (including `ESP32_C3` and its firmwares). Downgrade drops the column and
+  restores the 0007 fixture set.
+- Catalog API: `FirmwareItem` returns `code`; `POST /api/v1/firmware` requires
+  `code` (trimmed, uppercased, `^[A-Z0-9]{6}$`) with Italian diagnostics:
+  422 `invalid_firmware_code` for wrong length/charset, 409
+  `firmware_code_exists` for duplicate code, plus existing `firmware_exists`
+  for duplicate hardware/version. `PATCH` accepts only `description`/`active`;
+  `code` is immutable (extra field → 422 `invalid_request`).
+- Frontend `/firmware`: table adds sortable **Codice** column, search includes
+  code, form adds required **Codice** input (maxlength 6, uppercase
+  normalization, help text `6 caratteri alfanumerici (A-Z, 0-9)`, 5-column
+  aligned grid responsive at 900/560 px); API error messages added for invalid
+  and duplicate code.
+- Fixture result: 2 hardware (`ESP8266`, `RPI_PICO`) and 2 firmware
+  (`ESP826`, `RPICO1`, both `1.0.0`, both active).

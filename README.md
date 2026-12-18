@@ -130,20 +130,20 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   catalog loaded by the operator: `code` (e.g. `ESP8266`), `description`,
   `active`. `code` is immutable after creation; PATCH accepts `description`
   and `active`, and the console exposes only the `Attivo` switch. Compatibility
-  is computed and read-only. Migrations `0005_catalog_fixtures`, `0006_newer_espressif_fixture`
-  and `0007_firmware_versions_1_0_0` seed reliable fixtures and number catalog
-  firmware from **`1.0.0`** (then `1.1.0`) for every hardware:
-  `ESP8266` (ESP8266EX, 2014), `RPI_PICO` (RP2040, 2021) and `ESP32_C3`
-  (current Espressif RISC-V Wi-Fi 4 + Bluetooth 5 LE SoC). Upstream release
-  provenance (Arduino Core 2016-06-23 / 2023-03-20, Pico SDK 2021-01-20 /
-  2026-09-04, ESP-IDF 2025-09-01 / 2026-11-16) is mapped in
-  `.docs/analysis/hardware-firmware-catalog.md`. ESP8266EX remains Espressif's
-  current ESP8266 part (no newer silicon revision).
+  is computed and read-only. Migration `0010_firmware_code_fixtures` trims the
+  starter catalog to exactly two hardware rows (`ESP8266`, the real Espressif
+  ESP8266EX part, and `RPI_PICO`, RP2040; "ESP8286" is the owner's accepted
+  spelling) with one firmware `1.0.0` each. Upstream release provenance is
+  mapped in `.docs/analysis/hardware-firmware-catalog.md`. ESP8266EX remains
+  Espressif's current ESP8266 part (no newer silicon revision).
 - `GET/POST /api/v1/firmware`, `PATCH /api/v1/firmware/{id}` — firmware catalog
-  linked to hardware: `hardware_id`, `version` (SemVer, e.g. `1.0.0`),
-  `description`, `active`; `hardware_id` and `version` are immutable after
-  creation, PATCH accepts `description` and `active`; list responses include
-  `hardware_code` and natural version order; unique per hardware/version.
+  linked to hardware: `hardware_id`, `code` (required immutable mnemonic of
+  exactly 6 alphanumeric characters A-Z 0-9, normalized uppercase, globally
+  unique; fixture codes `ESP826` and `RPICO1`), `version` (SemVer, e.g. `1.0.0`),
+  `description`, `active`; `code`, `hardware_id` and `version` are immutable
+  after creation, PATCH accepts `description` and `active`; list responses
+  include `hardware_code` and natural version order; unique per hardware/version
+  and unique code.
 - `GET /api/v1/simulator/assistant/status`,
   `POST /api/v1/simulator/assistant/propose` — embedded AI circuit assistant
   (PydanticAI, DeepSeek-only provider). Model and base URL come from
@@ -392,10 +392,11 @@ FastAPI (built into the image; Node is build-only and not present at runtime):
   Descrizione, Stato switch), filters (Stato, Cerca per codice/descrizione) and
   active toggle; uses the same shared sortable `DataTable` widget as devices
   (all columns sortable, block paginator always visible with page size 10).
-- `/firmware` — firmware catalog table (linked to hardware) with an aligned
-  add form (Hardware, Versione, Descrizione, Stato switch), filters (Stato,
-  Hardware, Cerca per versione/descrizione/hardware) and active toggle; same
-  shared sortable `DataTable` and block paginator as devices.
+- `/firmware` — firmware catalog table (linked to hardware, with a sortable
+  **Codice** mnemonico column) with an aligned add form (Hardware, Codice
+  6 caratteri alfanumerici, Versione, Descrizione, Stato switch), filters
+  (Stato, Hardware, Cerca per codice/versione/descrizione/hardware) and active
+  toggle; same shared sortable `DataTable` and block paginator as devices.
 - `/devices/:id` — state, RobotFile view/download panel, active descriptor
   (channels, fields, commands), disable/enable, command form with typed
   validation and simplified confirmation, command history and recent messages

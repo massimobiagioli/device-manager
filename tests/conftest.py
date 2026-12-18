@@ -64,10 +64,11 @@ def engine(settings):
             "rpi_pico": ["1.0.0", "1.2.0"],
         }
         for code, firmware_versions in versions.items():
-            for version in firmware_versions:
+            for index, version in enumerate(firmware_versions, start=1):
                 session.add(
                     Firmware(
                         hardware_id=hardware[code].id,
+                        code=f"{code[:3]}{index:03d}".upper(),
                         version=version,
                         description=f"{code} {version} test firmware",
                         active=True,

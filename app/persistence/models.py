@@ -72,6 +72,7 @@ class Firmware(Base):
         nullable=False,
         index=True,
     )
+    code: Mapped[str] = mapped_column(String(6), unique=True, index=True, nullable=False)
     version: Mapped[str] = mapped_column(String(64), nullable=False)
     description: Mapped[str] = mapped_column(String(512), nullable=False, default="")
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

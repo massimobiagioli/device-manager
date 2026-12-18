@@ -21,6 +21,7 @@ logger = get_logger(__name__)
 
 MAX_DESCRIPTION_LENGTH = 512
 MAX_VERSION_LENGTH = 64
+FIRMWARE_CODE_RE = re.compile(r"^[A-Z0-9]{6}$")
 
 
 class CatalogError(Exception):
@@ -164,6 +165,25 @@ def _clean_version(version: str) -> str:
     return value
 
 
+def _clean_firmware_code(code: str) -> str:
+    if not isinstance(code, str):
+        raise CatalogError(
+            422,
+            "Invalid firmware code",
+            "code must be a string.",
+            "invalid_firmware_code",
+        )
+    value = code.strip().upper()
+    if not FIRMWARE_CODE_RE.fullmatch(value):
+        raise CatalogError(
+            422,
+            "Invalid firmware code",
+            "code must be exactly 6 alphanumeric characters (A-Z, 0-9).",
+            "invalid_firmware_code",
+        )
+    return value
+
+
 def create_hardware(
     session: Session,
     *,
@@ -220,6 +240,7 @@ def create_firmware(
     session: Session,
     *,
     hardware_id: uuid.UUID,
+    code: str,
     version: str,
     description: str | None = "",
     active: bool = True,
@@ -235,6 +256,7 @@ def create_firmware(
             f"Hardware {hardware_id} was not found.",
             "hardware_not_found",
         )
+    clean_code = _clean_firmware_code(code)
     clean_version = _clean_version(version)
     clean_description = _clean_description(description)
     existing = session.scalar(
@@ -249,9 +271,18 @@ def create_firmware(
             f"Firmware `{clean_version}` already exists for hardware `{hardware.code}`.",
             "firmware_exists",
         )
+    duplicate_code = session.scalar(select(Firmware).where(Firmware.code == clean_code))
+    if duplicate_code is not None:
+        raise CatalogError(
+            409,
+            "Firmware code already exists",
+            f"Firmware code `{clean_code}` already exists.",
+            "firmware_code_exists",
+        )
     row = Firmware(
         id=uuid.uuid4(),
         hardware_id=hardware_id,
+        code=clean_code,
         version=clean_version,
         description=clean_description,
         active=bool(active),
@@ -271,7 +302,7 @@ def update_firmware(
     active: bool | None = None,
     now: datetime | None = None,
 ) -> Firmware:
-    """Update mutable firmware fields. Hardware and version are immutable."""
+    """Update mutable firmware fields. Code, hardware and version are immutable."""
     current = ensure_utc(now or utcnow())
     assert current is not None
     if description is not None:

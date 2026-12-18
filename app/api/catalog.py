@@ -73,6 +73,7 @@ def _firmware_item(row: Firmware, hardware_code: str) -> FirmwareItem:
         id=row.id,
         hardware_id=row.hardware_id,
         hardware_code=hardware_code,
+        code=row.code,
         version=row.version,
         description=row.description,
         active=row.active,
@@ -221,6 +222,7 @@ def post_firmware(
         row = create_firmware(
             session,
             hardware_id=body.hardware_id,
+            code=body.code,
             version=body.version,
             description=body.description,
             active=body.active,
@@ -235,7 +237,7 @@ def post_firmware(
         raise ProblemException(
             409,
             "Firmware already exists",
-            "Firmware version already exists for this hardware.",
+            "Firmware code or version already exists.",
             "firmware_exists",
         ) from exc
     hardware = session.get(Hardware, row.hardware_id)
@@ -246,6 +248,7 @@ def post_firmware(
             "event": "firmware_created",
             "firmware_id": str(row.id),
             "hardware_id": str(row.hardware_id),
+            "code": row.code,
             "version": row.version,
             "active": row.active,
             "actor": actor,
@@ -302,6 +305,7 @@ def patch_firmware(
             "event": "firmware_updated",
             "firmware_id": str(row.id),
             "hardware_id": str(row.hardware_id),
+            "code": row.code,
             "version": row.version,
             "active": row.active,
             "actor": actor,

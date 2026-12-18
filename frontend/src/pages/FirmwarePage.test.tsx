@@ -27,6 +27,7 @@ describe('FirmwarePage', () => {
       id: '11111111-1111-4111-8111-111111111111',
       hardware_id: hardware.id,
       hardware_code: 'ESP32_2018',
+      code: 'ESP100',
       version: '1.0.0',
       description: 'stable',
       active: true,
@@ -35,6 +36,7 @@ describe('FirmwarePage', () => {
       id: '22222222-2222-4222-8222-222222222222',
       hardware_id: hardware.id,
       hardware_code: 'ESP32_2018',
+      code: 'ESP110',
       version: '1.1.0',
       description: 'new',
       active: true,
@@ -72,6 +74,9 @@ describe('FirmwarePage', () => {
     );
     expect(within(nav).getByRole('button', { name: 'Pagina precedente' })).toBeDisabled();
 
+    expect(screen.getByRole('cell', { name: 'ESP100' })).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Codice'), 'esp110');
+    expect(screen.getByLabelText('Codice')).toHaveValue('ESP110');
     await user.type(screen.getByLabelText('Versione'), '1.1.0');
     await user.type(screen.getByLabelText('Descrizione'), 'new');
     await user.click(screen.getByRole('button', { name: 'Aggiungi firmware' }));
@@ -79,10 +84,12 @@ describe('FirmwarePage', () => {
     const postCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
     expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({
       hardware_id: hardware.id,
+      code: 'ESP110',
       version: '1.1.0',
       description: 'new',
       active: true,
     });
+    expect(screen.getByLabelText('Codice')).toHaveValue('');
 
     await user.click(
       screen.getByRole('button', { name: 'Disattiva firmware 1.0.0 per ESP32_2018' }),
@@ -115,6 +122,7 @@ describe('FirmwarePage aligned form and toggle switch', () => {
       id: '22222222-2222-4222-8222-222222222222',
       hardware_id: hardware.id,
       hardware_code: 'ESP32_C3',
+      code: 'C3BETA',
       version: '1.1.0',
       description: 'beta',
       active: false,
@@ -145,6 +153,7 @@ describe('FirmwarePage aligned form and toggle switch', () => {
     expect(screen.getByRole('switch', { name: 'Attivo' })).not.toBeChecked();
     expect(within(form).getByText('Disattivato')).toBeInTheDocument();
 
+    await user.type(screen.getByLabelText('Codice'), 'C3BETA');
     await user.type(screen.getByLabelText('Versione'), '1.1.0');
     await user.type(screen.getByLabelText('Descrizione'), 'beta');
     await user.click(screen.getByRole('button', { name: 'Aggiungi firmware' }));
@@ -152,6 +161,7 @@ describe('FirmwarePage aligned form and toggle switch', () => {
       const postCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
       expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({
         hardware_id: hardware.id,
+        code: 'C3BETA',
         version: '1.1.0',
         description: 'beta',
         active: false,
@@ -181,6 +191,7 @@ describe('FirmwarePage shared table sorting and pagination', () => {
         id: `fw-${number}`,
         hardware_id: hardware.id,
         hardware_code: index % 2 === 0 ? 'ESP8266' : 'RPI_PICO',
+        code: `FW00${number}`,
         version: `1.${index}.0`,
         description: `FW ${number}`,
         active: index % 3 === 0,
@@ -275,6 +286,7 @@ describe('FirmwarePage filters', () => {
         id: 'f-1',
         hardware_id: 'h-1',
         hardware_code: 'ESP8266',
+        code: 'ESP100',
         version: '1.0.0',
         description: 'Arduino legacy',
         active: true,
@@ -283,6 +295,7 @@ describe('FirmwarePage filters', () => {
         id: 'f-2',
         hardware_id: 'h-1',
         hardware_code: 'ESP8266',
+        code: 'ESP110',
         version: '1.1.0',
         description: 'Arduino current',
         active: false,
@@ -291,6 +304,7 @@ describe('FirmwarePage filters', () => {
         id: 'f-3',
         hardware_id: 'h-2',
         hardware_code: 'RPI_PICO',
+        code: 'RPICO1',
         version: '1.0.0',
         description: 'Pico SDK first',
         active: true,
@@ -299,6 +313,7 @@ describe('FirmwarePage filters', () => {
         id: 'f-4',
         hardware_id: 'h-3',
         hardware_code: 'ESP32_C3',
+        code: 'C3IDF1',
         version: '1.0.0',
         description: 'ESP-IDF first',
         active: true,
@@ -365,5 +380,68 @@ describe('FirmwarePage filters', () => {
     await user.selectOptions(within(filters).getByLabelText('Stato'), 'inactive');
     expect(screen.getByRole('cell', { name: 'Arduino current' })).toBeInTheDocument();
     expect(screen.queryByRole('cell', { name: 'Arduino legacy' })).not.toBeInTheDocument();
+  });
+});
+
+
+describe('FirmwarePage mnemonic code column and sorting', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the 6-character code column, searches by code and sorts by code', async () => {
+    const hardware = {
+      id: 'h-1',
+      code: 'ESP8266',
+      description: 'ESP8266 board',
+      active: true,
+    };
+    const items = [
+      {
+        id: 'f-1',
+        hardware_id: 'h-1',
+        hardware_code: 'ESP8266',
+        code: 'ESP826',
+        version: '1.0.0',
+        description: 'ESP firmware',
+        active: true,
+      },
+      {
+        id: 'f-2',
+        hardware_id: 'h-2',
+        hardware_code: 'RPI_PICO',
+        code: 'RPICO1',
+        version: '1.0.0',
+        description: 'Pico firmware',
+        active: true,
+      },
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/hardware')) {
+          return Promise.resolve(jsonResponse({ items: [hardware], total: 1 }));
+        }
+        if (url.endsWith('/api/v1/firmware')) {
+          return Promise.resolve(jsonResponse({ items, total: items.length }));
+        }
+        return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+      }),
+    );
+    const user = userEvent.setup();
+    render(<FirmwarePage />);
+
+    expect(await screen.findByRole('columnheader', { name: /Codice/ })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'ESP826' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'RPICO1' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ordina per Codice' }));
+    expect(within(screen.getAllByRole('row')[1]).getByText('ESP826')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ordina per Codice' }));
+    expect(within(screen.getAllByRole('row')[1]).getByText('RPICO1')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Cerca'), 'rpico1');
+    expect(await screen.findByRole('cell', { name: 'Pico firmware' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'ESP firmware' })).not.toBeInTheDocument();
   });
 });

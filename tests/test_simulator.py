@@ -645,6 +645,7 @@ def test_simulator_requires_active_catalog_template(client) -> None:
         "/api/v1/firmware",
         json={
             "hardware_id": hardware["id"],
+            "code": "SIMTST",
             "version": "1.0.0",
             "description": "test firmware",
             "active": True,
@@ -685,6 +686,7 @@ def test_catalog_hardware_codes_use_c_bare_metal_static_robotfile_and_require_ci
         "/api/v1/firmware",
         json={
             "hardware_id": hardware["id"],
+            "code": "C3TEST",
             "version": "1.0.0",
             "description": "ESP32-C3 firmware 1.0.0",
             "active": True,
@@ -756,6 +758,7 @@ def test_breadboard_full_pins_and_wire_bend_validation(client, session_factory) 
         session.add(
             Firmware(
                 hardware_id=hw.id,
+                code="ESP30P",
                 version="1.0.0",
                 description="ESP8266 C template",
                 active=True,

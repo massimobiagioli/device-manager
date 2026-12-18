@@ -71,6 +71,7 @@ class FirmwareItem(BaseModel):
     id: uuid.UUID
     hardware_id: uuid.UUID
     hardware_code: str
+    code: str
     version: str
     description: str
     active: bool
@@ -80,13 +81,14 @@ class FirmwareCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     hardware_id: uuid.UUID
+    code: str
     version: str
     description: str = ""
     active: bool = True
 
 
 class FirmwareUpdateRequest(BaseModel):
-    """Only description/active are mutable; hardware/version are immutable."""
+    """Only description/active are mutable; code, hardware/version are immutable."""
 
     model_config = ConfigDict(extra="forbid")
 

@@ -67,6 +67,9 @@ const ITALIAN_ERROR_MESSAGES: Record<string, string> = {
     'La coda comandi non è disponibile: il comando non è stato inviato. Riprova tra poco.',
   hardware_exists: 'Esiste già un hardware con questo codice.',
   firmware_exists: 'Esiste già questo firmware per l’hardware selezionato.',
+  firmware_code_exists: 'Esiste già un firmware con questo Codice.',
+  invalid_firmware_code:
+    'Codice firmware non valido: usa esattamente 6 caratteri alfanumerici (A-Z, 0-9).',
   hardware_not_found: 'Hardware non trovato.',
   firmware_not_found: 'Firmware non trovato.',
   invalid_code:
@@ -334,6 +337,7 @@ export function listFirmware(params: {
 
 export function createFirmware(payload: {
   hardware_id: string;
+  code: string;
   version: string;
   description: string;
   active: boolean;

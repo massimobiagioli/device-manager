@@ -38,11 +38,20 @@ def _create_hardware(client, code: str, *, active: bool = True):
     return response.json()
 
 
-def _create_firmware(client, hardware_id: str, version: str, *, active: bool = True):
+def _create_firmware(
+    client,
+    hardware_id: str,
+    version: str,
+    *,
+    code: str | None = None,
+    active: bool = True,
+):
+    firmware_code = code or ("FW" + uuid.uuid4().hex[:4]).upper()
     response = client.post(
         "/api/v1/firmware",
         json={
             "hardware_id": hardware_id,
+            "code": firmware_code,
             "version": version,
             "description": f"{version} firmware",
             "active": active,
@@ -112,6 +121,8 @@ def test_catalog_crud_validation_and_compatible_is_readonly(client) -> None:
     firmware = _create_firmware(client, hardware["id"], "1.0.0")
     assert firmware["hardware_id"] == hardware["id"]
     assert firmware["hardware_code"] == "ESP32_2018"
+    assert len(firmware["code"]) == 6
+    assert firmware["code"].isalnum()
     assert firmware["version"] == "1.0.0"
     assert firmware["active"] is True
     assert "compatible" not in firmware
@@ -120,6 +131,7 @@ def test_catalog_crud_validation_and_compatible_is_readonly(client) -> None:
         "/api/v1/firmware",
         json={
             "hardware_id": hardware["id"],
+            "code": "DUP100",
             "version": "1.0.0",
             "description": "dup",
             "active": True,
@@ -128,9 +140,58 @@ def test_catalog_crud_validation_and_compatible_is_readonly(client) -> None:
     assert firmware_dup.status_code == 409
     assert firmware_dup.json()["code"] == "firmware_exists"
 
+    code_dup = client.post(
+        "/api/v1/firmware",
+        json={
+            "hardware_id": hardware["id"],
+            "code": firmware["code"],
+            "version": "2.0.0",
+            "description": "duplicate code",
+            "active": True,
+        },
+    )
+    assert code_dup.status_code == 409
+    assert code_dup.json()["code"] == "firmware_code_exists"
+
+    bad_code = client.post(
+        "/api/v1/firmware",
+        json={
+            "hardware_id": hardware["id"],
+            "code": "BAD!",
+            "version": "2.0.0",
+            "description": "bad code",
+        },
+    )
+    assert bad_code.status_code == 422
+    assert bad_code.json()["code"] == "invalid_firmware_code"
+
+    missing_code = client.post(
+        "/api/v1/firmware",
+        json={"hardware_id": hardware["id"], "version": "2.0.0", "description": "no code"},
+    )
+    assert missing_code.status_code == 422
+
+    lowercase = client.post(
+        "/api/v1/firmware",
+        json={
+            "hardware_id": hardware["id"],
+            "code": "ab12cd",
+            "version": "2.0.0",
+            "description": "lowercase accepted and normalized",
+            "active": True,
+        },
+    )
+    assert lowercase.status_code == 201
+    assert lowercase.json()["code"] == "AB12CD"
+
     bad_version = client.post(
         "/api/v1/firmware",
-        json={"hardware_id": hardware["id"], "version": "1.0", "description": "bad"},
+        json={
+            "hardware_id": hardware["id"],
+            "code": "VER100",
+            "version": "1.0",
+            "description": "bad",
+        },
     )
     assert bad_version.status_code == 422
     assert bad_version.json()["code"] == "invalid_version"
@@ -139,6 +200,7 @@ def test_catalog_crud_validation_and_compatible_is_readonly(client) -> None:
         "/api/v1/firmware",
         json={
             "hardware_id": "00000000-0000-4000-8000-000000000000",
+            "code": "MIS100",
             "version": "1.0.0",
             "description": "missing",
         },
@@ -158,6 +220,12 @@ def test_catalog_crud_validation_and_compatible_is_readonly(client) -> None:
     assert immutable_version.status_code == 422
     assert immutable_version.json()["code"] == "invalid_request"
 
+    immutable_firmware_code = client.patch(
+        f"/api/v1/firmware/{firmware['id']}", json={"code": "NEW100"}
+    )
+    assert immutable_firmware_code.status_code == 422
+    assert immutable_firmware_code.json()["code"] == "invalid_request"
+
     patched_firmware = client.patch(f"/api/v1/firmware/{firmware['id']}", json={"active": False})
     assert patched_firmware.status_code == 200
     assert patched_firmware.json()["active"] is False
@@ -165,8 +233,10 @@ def test_catalog_crud_validation_and_compatible_is_readonly(client) -> None:
 
     listed = client.get("/api/v1/firmware", params={"hardware_id": hardware["id"]})
     assert listed.status_code == 200
-    assert listed.json()["total"] == 1
-    assert listed.json()["items"][0]["active"] is False
+    assert listed.json()["total"] == 2
+    listed_by_code = {item["code"]: item for item in listed.json()["items"]}
+    assert listed_by_code[firmware["code"]]["active"] is False
+    assert listed_by_code["AB12CD"]["active"] is True
 
     assert client.get("/api/v1/hardware").status_code == 200
     assert (
@@ -392,7 +462,15 @@ def test_compatibility_reconcile_is_idempotent_and_handles_missing_firmware(
         hardware = Hardware(code="TEST_BOARD", description="test", active=True)
         session.add(hardware)
         session.flush()
-        session.add(Firmware(hardware_id=hardware.id, version="1.0.0", description="", active=True))
+        session.add(
+            Firmware(
+                hardware_id=hardware.id,
+                code="TEST01",
+                version="1.0.0",
+                description="",
+                active=True,
+            )
+        )
         device = Device(
             hardware_uid="cat-direct-01",
             name="Direct",

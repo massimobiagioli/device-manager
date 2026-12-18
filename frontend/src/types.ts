@@ -81,6 +81,7 @@ export interface FirmwareItem {
   id: string;
   hardware_id: string;
   hardware_code: string;
+  code: string;
   version: string;
   description: string;
   active: boolean;

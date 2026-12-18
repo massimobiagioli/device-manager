@@ -67,9 +67,17 @@ def test_alembic_upgrade_is_idempotent_on_sqlite(tmp_path) -> None:
         assert {"code", "description", "active"} <= {
             column["name"] for column in inspect(engine).get_columns("hardware")
         }
-        assert {"hardware_id", "version", "description", "active"} <= {
+        assert {"hardware_id", "code", "version", "description", "active"} <= {
             column["name"] for column in inspect(engine).get_columns("firmware")
         }
+        firmware_uniques = {
+            constraint["name"] for constraint in inspect(engine).get_unique_constraints("firmware")
+        }
+        assert "uq_firmware_code" in firmware_uniques
+        firmware_indexes = {
+            index["name"]: index["unique"] for index in inspect(engine).get_indexes("firmware")
+        }
+        assert firmware_indexes.get("ix_firmware_code") in (True, 1)
         assert "compatibility_disabled" in {
             column["name"] for column in inspect(engine).get_columns("devices")
         }
@@ -134,57 +142,30 @@ def test_alembic_seeds_reliable_catalog_fixtures(tmp_path) -> None:
     try:
         with Session(engine) as session:
             hardware = {row.code: row for row in session.scalars(select(Hardware)).all()}
-            assert set(hardware) == {"ESP8266", "RPI_PICO", "ESP32_C3"}
+            assert set(hardware) == {"ESP8266", "RPI_PICO"}
             assert all(row.active for row in hardware.values())
             assert "ESP8266EX" in hardware["ESP8266"].description
             assert "RP2040" in hardware["RPI_PICO"].description
-            assert "RISC-V" in hardware["ESP32_C3"].description
 
-            firmware = {
-                (row.hardware_id, row.version): row
-                for row in session.scalars(select(Firmware)).all()
-            }
-            esp_versions = {
-                version: firmware[(hardware["ESP8266"].id, version)]
-                for version in ("1.0.0", "1.1.0")
-            }
-            pico_versions = {
-                version: firmware[(hardware["RPI_PICO"].id, version)]
-                for version in ("1.0.0", "1.1.0")
-            }
-            esp32_c3_versions = {
-                version: firmware[(hardware["ESP32_C3"].id, version)]
-                for version in ("1.0.0", "1.1.0")
-            }
-            assert all(
-                row.active
-                for row in (
-                    *esp_versions.values(),
-                    *pico_versions.values(),
-                    *esp32_c3_versions.values(),
-                )
-            )
-            assert "2016-06-23" in esp_versions["1.0.0"].description
-            assert "2023-03-20" in esp_versions["1.1.0"].description
-            assert "2021-01-20" in pico_versions["1.0.0"].description
-            assert "2026-09-04" in pico_versions["1.1.0"].description
-            assert "2025-09-01" in esp32_c3_versions["1.0.0"].description
-            assert "2026-11-16" in esp32_c3_versions["1.1.0"].description
-            for hardware_code in ("ESP8266", "RPI_PICO", "ESP32_C3"):
-                versions = sorted(
-                    row.version
-                    for row in firmware.values()
-                    if row.hardware_id == hardware[hardware_code].id
-                )
-                assert versions == ["1.0.0", "1.1.0"]
+            firmware = {row.code: row for row in session.scalars(select(Firmware)).all()}
+            assert set(firmware) == {"ESP826", "RPICO1"}
+            esp = firmware["ESP826"]
+            pico = firmware["RPICO1"]
+            assert esp.hardware_id == hardware["ESP8266"].id
+            assert pico.hardware_id == hardware["RPI_PICO"].id
+            assert esp.version == "1.0.0"
+            assert pico.version == "1.0.0"
+            assert all(row.active for row in (esp, pico))
+            assert "2016-06-23" in esp.description
+            assert "2021-01-20" in pico.description
+            assert len(esp.code) == 6 and esp.code.isalnum()
+            assert len(pico.code) == 6 and pico.code.isalnum()
+            versions = sorted(row.version for row in firmware.values())
+            assert versions == ["1.0.0", "1.0.0"]
 
             for hardware_code, version in (
                 ("ESP8266", "1.0.0"),
-                ("ESP8266", "1.1.0"),
                 ("RPI_PICO", "1.0.0"),
-                ("RPI_PICO", "1.1.0"),
-                ("ESP32_C3", "1.0.0"),
-                ("ESP32_C3", "1.1.0"),
             ):
                 document = (
                     "robotfile: '1'\n"

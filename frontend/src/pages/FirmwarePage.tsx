@@ -9,6 +9,8 @@ const PAGE_SIZE = 10;
 
 function firmwareSortValue(item: FirmwareItem, key: string): TableSortValue {
   switch (key) {
+    case 'code':
+      return item.code;
     case 'version':
       return item.version;
     case 'description':
@@ -27,6 +29,7 @@ export function FirmwarePage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [hardwareId, setHardwareId] = useState('');
+  const [code, setCode] = useState('');
   const [version, setVersion] = useState('');
   const [description, setDescription] = useState('');
   const [active, setActive] = useState(true);
@@ -71,12 +74,14 @@ export function FirmwarePage() {
     try {
       const created = await createFirmware({
         hardware_id: hardwareId,
+        code: code.trim().toUpperCase(),
         version: version.trim(),
         description: description.trim(),
         active,
       });
       setItems((previous) => [...previous, created]);
       setPage(1);
+      setCode('');
       setVersion('');
       setDescription('');
       setActive(true);
@@ -120,7 +125,7 @@ export function FirmwarePage() {
     if (!normalizedQuery) {
       return true;
     }
-    return `${item.hardware_code} ${item.version} ${item.description}`
+    return `${item.hardware_code} ${item.code} ${item.version} ${item.description}`
       .toLowerCase()
       .includes(normalizedQuery);
   });
@@ -153,25 +158,31 @@ export function FirmwarePage() {
     {
       key: 'hardware_code',
       label: 'Hardware',
-      width: '20%',
+      width: '17%',
       render: (item) => <span className="fw-version">{item.hardware_code}</span>,
+    },
+    {
+      key: 'code',
+      label: 'Codice',
+      width: '14%',
+      render: (item) => <span className="fw-version fw-code">{item.code}</span>,
     },
     {
       key: 'version',
       label: 'Versione',
-      width: '14%',
+      width: '12%',
       render: (item) => item.version,
     },
     {
       key: 'description',
       label: 'Descrizione',
-      width: '44%',
+      width: '37%',
       render: (item) => item.description || '—',
     },
     {
       key: 'active',
       label: 'Attivo',
-      width: '22%',
+      width: '20%',
       render: (item) => (
         <button
           type="button"
@@ -193,9 +204,9 @@ export function FirmwarePage() {
           <p className="eyebrow">Catalogo piattaforma</p>
           <h1 id="firmware-heading">Firmware</h1>
           <p className="muted">
-            Versioni firmware accettate per ciascun hardware. Hardware e versione sono immutabili;
-            il flag Attivo è l’unico campo modificabile dalla console e la compatibilità è
-            calcolata dal sistema.
+            Versioni firmware accettate per ciascun hardware. Codice, hardware e versione sono
+            immutabili; il flag Attivo è l’unico campo modificabile dalla console e la compatibilità
+            è calcolata dal sistema. Il Codice è un mnemonico di 6 caratteri alfanumerici.
           </p>
         </div>
       </div>
@@ -218,6 +229,25 @@ export function FirmwarePage() {
                 </option>
               ))}
             </select>
+          </div>
+          <div className="field">
+            <label htmlFor="firmware-code">Codice</label>
+            <input
+              id="firmware-code"
+              value={code}
+              onChange={(event) => setCode(event.target.value.toUpperCase())}
+              placeholder="es. ESP826"
+              required
+              minLength={6}
+              maxLength={6}
+              pattern="[A-Za-z0-9]{6}"
+              title="6 caratteri alfanumerici (A-Z, 0-9)"
+              autoComplete="off"
+              aria-describedby="firmware-code-help"
+            />
+            <small id="firmware-code-help" className="field-help">
+              6 caratteri alfanumerici (A-Z, 0-9)
+            </small>
           </div>
           <div className="field">
             <label htmlFor="firmware-version">Versione</label>

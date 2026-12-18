@@ -956,3 +956,21 @@ validation.
   returns `provider: deepseek`, `model: deepseek-flash`,
   `knowledge_version: 2026-12-18.1`, `ready: false`,
   `api_key_configured: false` (Portainer env still lacks `DEEPSEEK_API_KEY`).
+
+
+## Firmware mnemonic code and two-fixture catalog cleanup (2026-12-18)
+
+- Migration `0010_firmware_code_fixtures` adds `firmware.code` String(6) NOT
+  NULL unique (`uq_firmware_code`, `ix_firmware_code`), trims the catalog to
+  exactly 2 hardware (`ESP8266`, `RPI_PICO`) and 2 firmware (`ESP826` for
+  ESP8266 1.0.0, `RPICO1` for RPI_PICO 1.0.0; removed ESP32_C3, ESP8266 1.1.0
+  and RPI_PICO 1.1.0). Downgrade restores the 0007 fixtures.
+- API validates code on create: exactly 6 alphanumeric characters (A-Z/0-9),
+  uppercased, unique; errors `invalid_firmware_code` (422) and
+  `firmware_code_exists` (409); code immutable on PATCH (422 invalid_request).
+- Frontend `/firmware` table has sortable **Codice** column, search includes
+  code, form includes required Codice field with maxlength 6/uppercase help;
+  responsive 5-column grid; tests cover code column/sorting/search and payload
+  uppercase normalization.
+- Tests: 214 Python / 85 frontend in 10 files green; ruff/ESLint/typecheck/build
+  clean. Live verification recorded after deploy.
