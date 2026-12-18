@@ -974,3 +974,11 @@ validation.
   uppercase normalization.
 - Tests: 214 Python / 85 frontend in 10 files green; ruff/ESLint/typecheck/build
   clean. Live verification recorded after deploy.
+- Live verification (`e4d6114`, bundle `index-j8IklaY2.js`):
+  `/api/v1/hardware` returns 2 active rows (`ESP8266`, `RPI_PICO`);
+  `/api/v1/firmware` returns 2 active rows `ESP826` (`ESP8266`, `1.0.0`) and
+  `RPICO1` (`RPI_PICO`, `1.0.0`); bundle contains `firmware-code`, `Codice`,
+  `6 caratteri alfanumerici`, `fw-code`, `invalid_firmware_code` and
+  `firmware_code_exists`; live POST with bad code → 422 `invalid_firmware_code`;
+  live POST with duplicate code `ESP826` → 409 `firmware_code_exists`; counts
+  remain 2 hardware / 2 firmware.
