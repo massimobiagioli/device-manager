@@ -1185,3 +1185,8 @@ validation.
   il corpo trascina il componente (breadboard invariata).
 - Test: suite **214 Python / 103 frontend in 10 file** verde; ESLint/typecheck/
   build/base-path/ruff puliti. Nessun backend/DB/infra/Gate P toccato.
+- Live verification (`ecad513`, bundle `index-DUuqy0BQ.js`, 452183 bytes):
+  bundle no longer contains `Collega fili` / `Seleziona` mode buttons and
+  includes `sim-port-focus-ring` plus updated direct-pin hint; previous
+  `index-7BE9LJ4U.js` no longer referenced; `/health` 200. No backend/DB/infra
+  changes.
