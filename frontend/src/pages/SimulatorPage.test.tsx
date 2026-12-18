@@ -1128,6 +1128,7 @@ describe('Direct pin wiring without mode switch', () => {
           to: { componentId: string; portId: string };
         }>;
       };
+    await waitFor(() => expect(storedProject().wires?.length || 0).toBeGreaterThan(0));
     const wireCountBefore = storedProject().wires?.length || 0;
     const source = portCentre(container, 'button-1', 'p1');
     const target = portCentre(container, 'led-1', 'a');
@@ -1205,6 +1206,7 @@ describe('Direct pin wiring without mode switch', () => {
           to: { componentId: string; portId: string };
         }>;
       };
+    await waitFor(() => expect(storedProject().wires?.length || 0).toBeGreaterThan(0));
     const before = storedProject().wires?.length || 0;
     const nearPin = portCentre(container, 'resistor-1', 'p1');
     const destination = portCentre(container, 'board-1', 'GND1');
@@ -1262,7 +1264,9 @@ describe('Elastic wire stretching', () => {
       return wires[wires.length - 1];
     };
 
-    // Create a new wire by clicking two ports.
+    // Wait for the async template/device load to persist the starter project,
+    // then add a wire to the loaded circuit (not to the pre-load placeholder).
+    await waitFor(() => expect(storedProject().wires?.length || 0).toBeGreaterThan(0));
     const wireCountBefore = storedProject().wires?.length || 0;
     fireEvent.click(
       container.querySelector('[data-port-component="led-1"][data-port-id="a"]') as Element,
