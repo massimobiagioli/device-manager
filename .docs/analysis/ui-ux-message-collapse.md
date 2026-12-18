@@ -35,3 +35,13 @@ very tall row and made the table hard to scan.
   error text shown on expansion.
 - Frontend suite: **23 tests in 6 files**, eslint/typecheck/build (including
   `VITE_BASE_PATH=/device-manager/`) green. Backend unchanged (162 tests).
+
+## Live verification
+
+- Commit `0a9af26` auto-deployed (Jenkins/Portainer); live console `200`.
+- New bundle `index-CxrzY3yI.js` / `index-DDxcXA_-.css` contains
+  `message-details-summary`, `message-preview`, `Dettagli`, `Payload JSON`,
+  `Oggetto vuoto` and the collapsible detail styles.
+- Live `GET /api/v1/devices/<id>/messages?limit=5` returns 7 messages with
+  payloads (channel_data, command_result, command_ack); payloads stay collapsed
+  per row in the UI and expand on demand.

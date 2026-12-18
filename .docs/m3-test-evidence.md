@@ -253,3 +253,6 @@ the formatted JSON in a labelled scrollable region capped at 280 px and the
 error text when present. Tests in `DevicePage.test.tsx` cover closed default,
 summary previews, expansion and error display. Frontend suite: **23 tests / 6
 files**, lint/typecheck/build green; backend unchanged (162 Python tests).
+Live deploy `0a9af26`: console 200; bundles `index-CxrzY3yI.js` /
+`index-DDxcXA_-.css` contain the message details component and styles; live
+message API returns payloads that render collapsed by default.
