@@ -2087,7 +2087,20 @@ button.refresh-button {
 }
 
 .sim-glyph-resistor {
-  background: #b45309;
+  background: linear-gradient(
+    90deg,
+    #94a3b8 0 12%,
+    #d8b56f 12% 28%,
+    #dc2626 28% 38%,
+    #d8b56f 38% 48%,
+    #dc2626 48% 58%,
+    #d8b56f 58% 68%,
+    #7c4a21 68% 78%,
+    #d8b56f 78% 84%,
+    #d4a017 84% 94%,
+    #94a3b8 94% 100%
+  );
+  border-radius: 3px;
 }
 
 .sim-glyph-pushbutton {
@@ -4069,4 +4082,40 @@ button.secondary-danger:hover:not(:disabled) {
   border-color: #efd48c;
   background: var(--warning-bg);
   color: #92400e;
+}
+
+
+.sim-resistor-code {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+  font-size: 0.75rem;
+}
+
+.sim-resistor-code-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.sim-resistor-code-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.12rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.sim-resistor-code-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.25);
+  flex: 0 0 auto;
 }

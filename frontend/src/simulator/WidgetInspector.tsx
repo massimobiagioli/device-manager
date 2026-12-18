@@ -22,6 +22,7 @@ import {
   defaultWidgetProperties,
   formatResistance,
   formatVoltage,
+  resistorColorBands,
   resolvePortId,
   updateWidgetProperties,
   widgetColorOption,
@@ -102,6 +103,7 @@ export function WidgetInspector({
 
   const componentId = component?.id;
   const resistance = component ? componentProperties(component).resistanceOhm || 220 : 220;
+  const resistorBands = component?.kind === 'resistor' ? resistorColorBands(resistance) : [];
 
   useEffect(() => {
     setResistanceDraft(String(resistance));
@@ -742,6 +744,24 @@ export function WidgetInspector({
               Valore in ohm maggiore di 0 (massimo 1.000.000 Ω). La resistenza limita la corrente
               del LED.
             </p>
+            <div
+              className="sim-resistor-code"
+              aria-label={`Bande colore resistenza ${formatResistance(resistance)}: ${resistorBands.map((band) => band.name).join(', ')}`}
+            >
+              <span className="muted">Bande colore (4 bande, ±5%):</span>
+              <div className="sim-resistor-code-chips">
+                {resistorBands.map((band, index) => (
+                  <span key={`${band.role}-${index}`} className="sim-resistor-code-chip">
+                    <span
+                      className="sim-resistor-code-dot"
+                      style={{ background: band.color }}
+                      aria-hidden="true"
+                    />
+                    {band.name}
+                  </span>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 

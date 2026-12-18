@@ -1156,3 +1156,17 @@ validation.
 - Live verification (`250b833`, bundle `index-DGtdgBMo.js`, 448655 bytes):
   bundle updated and served (previous `index-CkKisy9e.js` no longer referenced);
   `/health` 200. No backend/DB/infra changes.
+
+
+## Resistenza reale con bande colore (2026-12-18)
+
+- Sostituito il simbolo a zigzag con resistore assiale reale: terminali metallici,
+  corpo nocciola con luci/ombre e 4 bande colore calcolate dal valore ohm
+  (`resistorColorBands`: 220 Ω rosso-rosso-marrone-oro; 330 Ω
+  arancione-arancione-marrone-oro; 1 kΩ marrone-nero-rosso-oro). Palette,
+  ispettore (riepilogo bande con pallini) e aria-label aggiornati; bande dinamiche
+  al cambio valore/preset.
+- Test: nuovo unit test codice colori + asserzioni UI su corpo reale, bande,
+  aggiornamento a 330 Ω/1 kΩ e inspector. Suite **214 Python / 101 frontend in
+  10 file** verde; ESLint/typecheck/build/base-path puliti. Nessun backend/DB/
+  infra/Gate P toccato.

@@ -1000,17 +1000,39 @@ describe('Widget properties inspector', () => {
       });
     });
 
-    // Resistor: value input and presets.
+    // Resistor: real axial body with colour bands, value input and presets.
     const resistor = container.querySelector(
       '[data-component-id="resistor-1"]',
     ) as SVGGElement;
+    const resistorBandNames = () =>
+      Array.from(resistor.querySelectorAll('[data-resistor-band]')).map((band) =>
+        band.getAttribute('data-band-name'),
+      );
+    expect(resistor.querySelector('rect[fill="#d8b56f"]')).not.toBeNull();
+    expect(resistor.querySelector('path[stroke="#b45309"]')).toBeNull();
+    expect(resistorBandNames()).toEqual(['rosso', 'rosso', 'marrone', 'oro']);
+    expect(resistor).toHaveAttribute(
+      'aria-label',
+      '220 Ω, bande colore rosso rosso marrone oro',
+    );
     fireEvent.click(resistor);
     const resistanceInput = within(inspector()).getByLabelText('Valore resistenza (Ω)');
     await user.clear(resistanceInput);
     await user.type(resistanceInput, '330');
     expect(within(resistor as unknown as HTMLElement).getByText('330 Ω')).toBeInTheDocument();
+    expect(resistorBandNames()).toEqual(['arancione', 'arancione', 'marrone', 'oro']);
+    expect(
+      within(inspector()).getByLabelText(
+        'Bande colore resistenza 330 Ω: arancione, arancione, marrone, oro',
+      ),
+    ).toBeInTheDocument();
     await user.click(within(inspector()).getByRole('button', { name: '1 kΩ' }));
     expect(within(resistor as unknown as HTMLElement).getByText('1 kΩ')).toBeInTheDocument();
+    expect(resistorBandNames()).toEqual(['marrone', 'nero', 'rosso', 'oro']);
+    expect(resistor).toHaveAttribute(
+      'aria-label',
+      '1 kΩ, bande colore marrone nero rosso oro',
+    );
     expect(resistanceInput).toHaveValue('1000');
 
     // Breadboard and board: visual theme properties.

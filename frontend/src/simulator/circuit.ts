@@ -258,6 +258,66 @@ export function formatResistance(ohms: number): string {
   return `${ohms} Ω`;
 }
 
+export interface ResistorBand {
+  role: 'first' | 'second' | 'multiplier' | 'tolerance';
+  name: string;
+  color: string;
+}
+
+const RESISTOR_DIGIT_BANDS: ResistorBand[] = [
+  { role: 'first', name: 'nero', color: '#111827' },
+  { role: 'first', name: 'marrone', color: '#7c4a21' },
+  { role: 'first', name: 'rosso', color: '#dc2626' },
+  { role: 'first', name: 'arancione', color: '#ea580c' },
+  { role: 'first', name: 'giallo', color: '#facc15' },
+  { role: 'first', name: 'verde', color: '#16a34a' },
+  { role: 'first', name: 'blu', color: '#2563eb' },
+  { role: 'first', name: 'viola', color: '#7c3aed' },
+  { role: 'first', name: 'grigio', color: '#6b7280' },
+  { role: 'first', name: 'bianco', color: '#f8fafc' },
+];
+
+function digitBand(digit: number, role: ResistorBand['role']): ResistorBand {
+  const style = RESISTOR_DIGIT_BANDS[Math.max(0, Math.min(9, digit))];
+  return { role, name: style.name, color: style.color };
+}
+
+function multiplierBand(exponent: number): ResistorBand {
+  if (exponent === -1) {
+    return { role: 'multiplier', name: 'oro', color: '#d4a017' };
+  }
+  if (exponent === -2) {
+    return { role: 'multiplier', name: 'argento', color: '#cbd5e1' };
+  }
+  return digitBand(exponent, 'multiplier');
+}
+
+/**
+ * Four-band colour code for an axial carbon-film resistor (±5%, gold).
+ * Examples: 220 Ω -> rosso rosso marrone oro; 1 kΩ -> marrone nero rosso oro.
+ */
+export function resistorColorBands(ohms: number): ResistorBand[] {
+  const value = Number.isFinite(ohms) && ohms > 0 ? ohms : 220;
+  const magnitude = Math.floor(Math.log10(value));
+  let exponent = magnitude - 1;
+  let digits = Math.round(value / 10 ** exponent);
+  if (digits >= 100) {
+    digits = Math.round(digits / 10);
+    exponent += 1;
+  } else if (digits < 10) {
+    exponent -= 1;
+    digits = Math.round(value / 10 ** exponent);
+  }
+  const first = Math.floor(digits / 10) % 10;
+  const second = digits % 10;
+  return [
+    digitBand(first, 'first'),
+    digitBand(second, 'second'),
+    multiplierBand(exponent),
+    { role: 'tolerance', name: 'oro', color: '#d4a017' },
+  ];
+}
+
 export function formatVoltage(voltage: number): string {
   return `${voltage} V`;
 }
@@ -629,8 +689,8 @@ export function paletteItems(hardwareCodes: string[] = []): PaletteItem[] {
       key: 'resistor',
       kind: 'resistor',
       label: 'Resistenza',
-      description: 'Resistenza con valore in ohm',
-      propertyHint: 'Valore Ω, nome',
+      description: 'Resistenza assiale reale con bande colore',
+      propertyHint: 'Valore Ω, bande colore',
     },
     {
       key: 'pushbutton',

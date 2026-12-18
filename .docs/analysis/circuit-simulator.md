@@ -381,3 +381,22 @@ On Simulator load (`SimulatorPage.loadData`):
   breadboard, resistenza, LED e pulsante, board invariata, piega interna traslata
   e piega esterna invariata. Suite **100 frontend in 10 file** verde;
   lint/typecheck/build/base-path puliti.
+
+
+## Resistenza assiale reale con bande colore (2026-12-18)
+
+- Il widget resistenza non usa più il simbolo schematico a zigzag: viene disegnato
+  un resistore assiale reale con terminali metallici, corpo cilindrico nocciola
+  (`#d8b56f`) con luci/ombre e quattro bande colore verticali.
+- Le bande sono calcolate dal valore in ohm tramite `resistorColorBands` (codice
+  a 4 bande ±5%: due cifre significative, moltiplicatore, tolleranza oro). Esempi:
+  220 Ω → rosso rosso marrone oro; 330 Ω → arancione arancione marrone oro;
+  1 kΩ → marrone nero rosso oro; 4,7 kΩ → giallo viola rosso oro.
+- `.sim-glyph-resistor` nella palette e nell’ispettore mostra una miniatura del
+  resistore con le bande; l’ispettore elenca le bande calcolate con pallini colore
+  e l’`aria-label` del widget include valore e nomi delle bande. Le bande si
+  aggiornano subito quando si modifica il valore o si sceglie un preset.
+- Test: unit test `resistorColorBands` per 220/330/100/1k/4.7k Ω e fallback;
+  test UI aggiornato verifica corpo reale (nessun path zigzag), 4 bande colorate,
+  cambio a 330 Ω e 1 kΩ, aria-label e riepilogo bande nell’ispettore. Suite
+  **101 frontend in 10 file** verde; ESLint/typecheck/build/base-path puliti.

@@ -23,6 +23,7 @@ import {
   paletteItems,
   removeWireBend,
   replaceWireEndpoint,
+  resistorColorBands,
   resolvePortId,
   simulateCircuit,
   snapWirePoint,
@@ -522,6 +523,60 @@ describe('breadboard move group', () => {
     expect(group).not.toContain('board-1');
     expect(breadboardMoveGroupIds(circuit.components, circuit.wires, 'resistor-1')).toEqual([
       'resistor-1',
+    ]);
+  });
+});
+
+
+describe('resistor colour code', () => {
+  it('computes the four colour bands for common resistor values', () => {
+    expect(resistorColorBands(220).map((band) => band.name)).toEqual([
+      'rosso',
+      'rosso',
+      'marrone',
+      'oro',
+    ]);
+    expect(resistorColorBands(330).map((band) => band.name)).toEqual([
+      'arancione',
+      'arancione',
+      'marrone',
+      'oro',
+    ]);
+    expect(resistorColorBands(1000).map((band) => band.name)).toEqual([
+      'marrone',
+      'nero',
+      'rosso',
+      'oro',
+    ]);
+    expect(resistorColorBands(4700).map((band) => band.name)).toEqual([
+      'giallo',
+      'viola',
+      'rosso',
+      'oro',
+    ]);
+    expect(resistorColorBands(100).map((band) => band.name)).toEqual([
+      'marrone',
+      'nero',
+      'marrone',
+      'oro',
+    ]);
+    expect(resistorColorBands(220).map((band) => band.role)).toEqual([
+      'first',
+      'second',
+      'multiplier',
+      'tolerance',
+    ]);
+    expect(resistorColorBands(220).map((band) => band.color)).toEqual([
+      '#dc2626',
+      '#dc2626',
+      '#7c4a21',
+      '#d4a017',
+    ]);
+    expect(resistorColorBands(0).map((band) => band.name)).toEqual([
+      'rosso',
+      'rosso',
+      'marrone',
+      'oro',
     ]);
   });
 });

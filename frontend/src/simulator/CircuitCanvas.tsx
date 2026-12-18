@@ -40,6 +40,7 @@ import {
   portPosition,
   removeWireBend,
   replaceWireEndpoint,
+  resistorColorBands,
   rotateComponent,
   snapWirePoint,
   wireCanAddBend,
@@ -752,6 +753,14 @@ export function CircuitCanvas({
     const breadboardColors = breadboardColorOption(properties.breadboardColor);
     const boardColors = boardColorOption(properties.boardColor);
     const voltage = properties.voltage || 3.3;
+    const resistorOhms =
+      component.kind === 'resistor' &&
+      typeof properties.resistanceOhm === 'number' &&
+      properties.resistanceOhm > 0
+        ? properties.resistanceOhm
+        : 220;
+    const resistorBands =
+      component.kind === 'resistor' ? resistorColorBands(resistorOhms) : [];
     return (
       <g
         key={component.id}
@@ -775,7 +784,7 @@ export function CircuitCanvas({
         aria-label={
           component.kind === 'breadboard'
             ? `Breadboard ${clampBreadboardColumns(properties.columns ?? 30)} colonne per ${clampBreadboardRows(properties.rows ?? 10)} righe, ${(properties.rows ?? 10) * (properties.columns ?? 30) + 100} punti`
-            : `${label}${component.kind === 'pushbutton' ? `${properties.contactType === 'NC' ? ', normalmente chiuso' : ', normalmente aperto'}, ${component.pressed ? 'premuto' : 'non premuto'}` : ''}`
+            : `${label}${component.kind === 'pushbutton' ? `${properties.contactType === 'NC' ? ', normalmente chiuso' : ', normalmente aperto'}, ${component.pressed ? 'premuto' : 'non premuto'}` : ''}${component.kind === 'resistor' ? `, bande colore ${resistorBands.map((band) => band.name).join(' ')}` : ''}`
         }
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
@@ -1073,16 +1082,58 @@ export function CircuitCanvas({
         )}
         {component.kind === 'resistor' && (
           <>
-            <line x1={0} y1={20} x2={22} y2={20} stroke="#64748b" strokeWidth={3} />
-            <line x1={88} y1={20} x2={110} y2={20} stroke="#64748b" strokeWidth={3} />
-            <path
-              d="M 22 20 L 30 7 L 42 33 L 54 7 L 66 33 L 78 7 L 88 20"
-              fill="none"
-              stroke="#b45309"
-              strokeWidth={3}
-              strokeLinejoin="round"
+            <line x1={0} y1={20} x2={25} y2={20} stroke="#94a3b8" strokeWidth={5} />
+            <line x1={85} y1={20} x2={110} y2={20} stroke="#94a3b8" strokeWidth={5} />
+            <line x1={0} y1={20} x2={25} y2={20} stroke="#e2e8f0" strokeWidth={2} />
+            <line x1={85} y1={20} x2={110} y2={20} stroke="#e2e8f0" strokeWidth={2} />
+            <rect
+              x={24}
+              y={6}
+              width={62}
+              height={28}
+              rx={10}
+              fill="#d8b56f"
+              stroke="#7c4a21"
+              strokeWidth={1.5}
             />
-            <text x={55} y={36} textAnchor="middle" className="sim-part-label">
+            <rect
+              x={27}
+              y={8}
+              width={56}
+              height={8}
+              rx={4}
+              fill="#f5e2b8"
+              opacity={0.7}
+            />
+            <rect
+              x={28}
+              y={28}
+              width={54}
+              height={4}
+              rx={2}
+              fill="#a97a3c"
+              opacity={0.45}
+            />
+            {resistorBands.map((band, index) => {
+              const xPositions = [37, 47, 57, 73];
+              return (
+                <rect
+                  key={`${band.role}-${index}`}
+                  x={xPositions[index]}
+                  y={7}
+                  width={index === 3 ? 7 : 5.5}
+                  height={26}
+                  rx={1.2}
+                  fill={band.color}
+                  stroke={band.name === 'bianco' ? '#94a3b8' : 'rgba(15, 23, 42, 0.28)'}
+                  strokeWidth={0.7}
+                  data-resistor-band={band.role}
+                  data-band-name={band.name}
+                  data-band-color={band.color}
+                />
+              );
+            })}
+            <text x={55} y={38} textAnchor="middle" className="sim-part-label">
               {label}
             </text>
           </>
