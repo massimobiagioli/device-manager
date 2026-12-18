@@ -1,26 +1,39 @@
-# Device Manager Grafana dashboards
+# Device Manager Grafana BI dashboards
 
-Three provisioned dashboards:
+All dashboards live in the Grafana namespace/folder **`device-manager`**
+(uid `device-manager`) and use the read-only PostgreSQL datasource
+`device-manager-postgres` (role `dm_grafana_ro`). The folder is provisioned by
+`provisioning/dashboards/device-manager.yaml`; MagicBox mounts the files under
+`/var/lib/grafana/dashboards/device-manager`. Timezone defaults to UTC.
 
-- `overview.json` — fleet counts, online/offline, messages/commands today, fleet trends, registrations, hardware/firmware mix, DLQ/rejected errors.
-- `messages.json` — messages per day/month/year, kind/channel split, top devices, rejected messages (rollups used for long ranges; yearly panel needs 2-year rollup retention).
-- `commands.json` — outcomes, success rate, volume, ack/complete latency p50/p95, failing commands, backlog.
+| Dashboard | UID | Purpose |
+|-----------|-----|---------|
+| Global Overview | `dm-overview` | Fleet counts, online/offline, disabled/incompatible, messages and error rate, command success, worker heartbeat, DLQ, traffic/outcome trends, distributions, top devices, recent rejections and device table. |
+| Device BI | `dm-device` | Per-device drilldown with a `device` selector: status/online, heartbeat/last-seen age, message and command counts, success rate, p95 latency, profile, traffic/outcome charts, recent messages, command history and errors. |
+| Messages | `dm-messages` | Message BI: KPIs, volume by outcome, kind and channel, top topics/devices, rejections and long-range rollup panels (retention 730 days). |
+| Commands | `dm-commands` | Command BI: outcomes, success rate, volume, latency p50/p95, failing commands, stale backlog and recent command log. |
+| Errors & Health | `dm-errors` | Rejected messages/error codes, error rate, failed commands, DLQ and rejected/minute trends, worker heartbeat, offline/stale devices and failed-command details. |
 
-## Provisioning wiring (Neeskens / infra owner)
+Dashboard links dropdown (`Device Manager BI`) lets you jump between all five
+cruscotti while keeping the time range and template variables.
 
-1. Copy `dashboards/provisioning/datasources/device-manager.yaml` into Grafana's
-   provisioning datasources directory and set `DM_DB_HOST`, `DM_DB_PORT`,
-   `DM_DB_NAME`, `DM_DB_READER_USER`, `DM_DB_READER_PASSWORD` in the Grafana
-   environment from the vault. Use a read-only PostgreSQL role for dashboards
-   (least privilege); no credentials live in this repository.
-2. Copy `dashboards/*.json` to `/var/lib/grafana/dashboards/device-manager/`
-   and `dashboards/provisioning/dashboards/device-manager.yaml` into Grafana's
-   dashboards provisioning directory (or mount the `dashboards/` folder).
-3. Restart/reload Grafana and verify panels show "No data" cleanly before the
-   first messages, then seeded data yields expected counts (see
-   `.docs/m3-test-evidence.md`).
+## Provisioning wiring
 
-Timezone defaults to UTC (Q7 default); change the dashboard timezone if the
-operator prefers local time. Day/month/year panels use `message_rollup_hourly`
-and fleet trends use `fleet_samples_minute` or `fleet_rollup_hourly`, never raw
-`messages` for 30-day/yearly volume.
+1. MagicBox copies `dashboards/provisioning/datasources/device-manager.yaml`
+   into Grafana's datasources provisioning directory and sets `DM_DB_HOST`,
+   `DM_DB_PORT`, `DM_DB_NAME`, `DM_DB_READER_USER`, `DM_DB_READER_PASSWORD`
+   from the vault. The reader role is read-only (`SELECT` only); no credentials
+   live in this repository.
+2. MagicBox copies `dashboards/*.json` to
+   `/opt/magicbox/stacks/observability/grafana-dashboards/` and the dashboard
+   provider to `grafana-dashboards-provider/device-manager.yaml`, mounted at
+   `/var/lib/grafana/dashboards/device-manager`. The source of truth is
+   `roles/stacks/files/observability/dashboards/` in the MagicBox repo
+   (`make deploy` refreshes Grafana; UI edits are not persisted).
+3. Verify all panels return data (or a clean "No data") with the live
+   read-only datasource, and keep everything inside the `device-manager`
+   namespace/folder.
+
+The dashboards query raw `messages`/`commands` for recent operational data
+(raw message retention 30 days) and `message_rollup_hourly` / `fleet_samples_minute`
+for long-range trends; no secrets or credentials are embedded in any JSON.

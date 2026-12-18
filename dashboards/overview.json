@@ -6,7 +6,41 @@
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "device-manager"
+      ],
+      "targetBlank": false,
+      "title": "Device Manager BI",
+      "tooltip": "Tutti i cruscotti Device Manager",
+      "type": "dashboards",
+      "url": ""
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": [
+    "device-manager",
+    "bi",
+    "overview"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "utc",
+  "title": "Device Manager — Global Overview",
+  "uid": "dm-overview",
+  "version": 1,
   "panels": [
     {
       "id": 1,
@@ -31,7 +65,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT count(*) AS \"Registered\" FROM devices;",
+          "rawSql": "SELECT count(*)::int AS \"devices\" FROM devices;",
           "refId": "A"
         }
       ],
@@ -44,10 +78,15 @@
           "values": false
         },
         "orientation": "auto",
-        "textMode": "auto"
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
       },
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "decimals": 0
+        },
         "overrides": []
       }
     },
@@ -74,7 +113,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT count(*) FILTER (WHERE d.status = 'active' AND s.online) AS \"Online\" FROM devices d LEFT JOIN device_state s ON s.device_id = d.id;",
+          "rawSql": "SELECT count(*)::int AS \"online\"\nFROM devices d LEFT JOIN device_state s ON s.device_id = d.id\nWHERE d.status = 'active' AND NOT d.compatibility_disabled AND COALESCE(s.online, false);",
           "refId": "A"
         }
       ],
@@ -87,16 +126,21 @@
           "values": false
         },
         "orientation": "auto",
-        "textMode": "auto"
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
       },
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "decimals": 0
+        },
         "overrides": []
       }
     },
     {
       "id": 3,
-      "title": "Offline devices",
+      "title": "Offline active devices",
       "type": "stat",
       "datasource": {
         "type": "postgres",
@@ -117,7 +161,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT count(*) FILTER (WHERE d.status = 'active' AND NOT COALESCE(s.online, false)) AS \"Offline\" FROM devices d LEFT JOIN device_state s ON s.device_id = d.id;",
+          "rawSql": "SELECT count(*)::int AS \"offline\"\nFROM devices d LEFT JOIN device_state s ON s.device_id = d.id\nWHERE d.status = 'active' AND NOT COALESCE(s.online, false);",
           "refId": "A"
         }
       ],
@@ -130,16 +174,21 @@
           "values": false
         },
         "orientation": "auto",
-        "textMode": "auto"
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
       },
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "decimals": 0
+        },
         "overrides": []
       }
     },
     {
       "id": 4,
-      "title": "Messages today",
+      "title": "Disabled / incompatible",
       "type": "stat",
       "datasource": {
         "type": "postgres",
@@ -160,7 +209,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COALESCE(sum(count), 0) AS \"Messages today\" FROM message_rollup_hourly WHERE bucket >= date_trunc('day', now());",
+          "rawSql": "SELECT count(*)::int AS \"disabled\"\nFROM devices WHERE status <> 'active' OR compatibility_disabled;",
           "refId": "A"
         }
       ],
@@ -173,16 +222,21 @@
           "values": false
         },
         "orientation": "auto",
-        "textMode": "auto"
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
       },
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "decimals": 0
+        },
         "overrides": []
       }
     },
     {
       "id": 5,
-      "title": "Commands today / success ratio",
+      "title": "Messages (range)",
       "type": "stat",
       "datasource": {
         "type": "postgres",
@@ -203,7 +257,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT round(100.0 * count(*) FILTER (WHERE status = 'succeeded') / NULLIF(count(*), 0), 1) AS \"Success %\" FROM commands WHERE issued_at >= date_trunc('day', now());",
+          "rawSql": "SELECT count(*)::int AS \"messages\" FROM messages WHERE $__timeFilter(received_at);",
           "refId": "A"
         }
       ],
@@ -216,26 +270,95 @@
           "values": false
         },
         "orientation": "auto",
-        "textMode": "auto"
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "percent"
+          "decimals": 0
         },
         "overrides": []
       }
     },
     {
       "id": 6,
-      "title": "Online devices trend",
-      "type": "timeseries",
+      "title": "Message error rate",
+      "type": "stat",
       "datasource": {
         "type": "postgres",
         "uid": "device-manager-postgres"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(round(100.0 * count(*) FILTER (WHERE outcome = 'rejected') / NULLIF(count(*), 0), 1), 0)::numeric AS \"error_rate\"\nFROM messages WHERE $__timeFilter(received_at);",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 10
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "title": "Commands (range)",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
         "x": 0,
         "y": 4
       },
@@ -248,37 +371,169 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(sampled_at, '5m'), max(online) AS \"online\" FROM fleet_samples_minute WHERE $__timeFilter(sampled_at) GROUP BY 1 ORDER BY 1;",
+          "rawSql": "SELECT count(*)::int AS \"commands\" FROM commands WHERE $__timeFilter(issued_at);",
           "refId": "A"
         }
       ],
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
       }
     },
     {
-      "id": 7,
-      "title": "Fleet trend hourly (long range)",
-      "type": "timeseries",
+      "id": 8,
+      "title": "Command success rate",
+      "type": "stat",
       "datasource": {
         "type": "postgres",
         "uid": "device-manager-postgres"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(round(100.0 * count(*) FILTER (WHERE status = 'succeeded') / NULLIF(count(*) FILTER (WHERE status IN ('succeeded','failed','timeout')), 0), 1), 0)::numeric AS \"success_rate\"\nFROM commands WHERE $__timeFilter(issued_at);",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 90
+              },
+              {
+                "color": "green",
+                "value": 99
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "title": "Rejected messages (range)",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*)::int AS \"rejected\"\nFROM messages WHERE outcome = 'rejected' AND $__timeFilter(received_at);",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "title": "Failed commands (range)",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
         "x": 12,
         "y": 4
       },
@@ -291,7 +546,199 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(bucket, '1h'), avg(avg_online) AS \"avg_online\", max(max_online) AS \"max_online\" FROM fleet_rollup_hourly WHERE $__timeFilter(bucket) GROUP BY 1 ORDER BY 1;",
+          "rawSql": "SELECT count(*)::int AS \"failed_commands\"\nFROM commands WHERE status IN ('failed','timeout') AND $__timeFilter(issued_at);",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 11,
+      "title": "Worker heartbeat age",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(round(extract(epoch from (now() - max(last_seen_at)))), 0)::int AS \"heartbeat_age_s\"\nFROM worker_heartbeats;",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 60
+              },
+              {
+                "color": "red",
+                "value": 180
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 12,
+      "title": "DLQ depth (latest)",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE((SELECT dlq_depth::int FROM fleet_samples_minute ORDER BY sampled_at DESC LIMIT 1), 0) AS \"dlq_depth\";",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 10
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 13,
+      "title": "Messages over time by outcome",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(received_at, '5m'),\n  count(*) FILTER (WHERE outcome = 'ok') AS \"ok\",\n  count(*) FILTER (WHERE outcome = 'rejected') AS \"rejected\",\n  count(*) FILTER (WHERE outcome NOT IN ('ok', 'rejected')) AS \"other\"\nFROM messages WHERE $__timeFilter(received_at) GROUP BY 1 ORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -312,18 +759,18 @@
       }
     },
     {
-      "id": 8,
-      "title": "Registrations per day",
-      "type": "barchart",
+      "id": 14,
+      "title": "Fleet online trend",
+      "type": "timeseries",
       "datasource": {
         "type": "postgres",
         "uid": "device-manager-postgres"
       },
       "gridPos": {
-        "h": 7,
+        "h": 8,
         "w": 12,
-        "x": 0,
-        "y": 12
+        "x": 12,
+        "y": 8
       },
       "targets": [
         {
@@ -334,7 +781,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(enrolled_at, '1d'), count(*) AS \"registrations\" FROM devices WHERE $__timeFilter(enrolled_at) GROUP BY 1 ORDER BY 1;",
+          "rawSql": "SELECT $__timeGroupAlias(sampled_at, '5m'),\n  max(online) AS \"online\", max(offline) AS \"offline\", max(disabled) AS \"disabled\"\nFROM fleet_samples_minute WHERE $__timeFilter(sampled_at) GROUP BY 1 ORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -348,13 +795,15 @@
           "placement": "bottom",
           "showLegend": true
         },
-        "orientation": "auto",
-        "xTickLabelRotation": 0
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
       }
     },
     {
-      "id": 9,
-      "title": "Fleet by hardware",
+      "id": 15,
+      "title": "Messages by kind",
       "type": "piechart",
       "datasource": {
         "type": "postgres",
@@ -363,8 +812,8 @@
       "gridPos": {
         "h": 7,
         "w": 6,
-        "x": 12,
-        "y": 12
+        "x": 0,
+        "y": 16
       },
       "targets": [
         {
@@ -375,7 +824,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT hardware AS metric, count(*) AS value FROM devices GROUP BY hardware ORDER BY 2 DESC;",
+          "rawSql": "SELECT kind AS metric, count(*)::int AS value\nFROM messages WHERE $__timeFilter(received_at) GROUP BY kind ORDER BY value DESC;",
           "refId": "A"
         }
       ],
@@ -400,9 +849,103 @@
       }
     },
     {
-      "id": 10,
-      "title": "Fleet by firmware",
-      "type": "table",
+      "id": 16,
+      "title": "Messages by outcome",
+      "type": "piechart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 6,
+        "y": 16
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT outcome AS metric, count(*)::int AS value\nFROM messages WHERE $__timeFilter(received_at) GROUP BY outcome ORDER BY value DESC;",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 17,
+      "title": "Devices by hardware",
+      "type": "piechart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 12,
+        "y": 16
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(NULLIF(hardware, ''), 'unknown') AS metric, count(*)::int AS value\nFROM devices GROUP BY 1 ORDER BY value DESC;",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 18,
+      "title": "Devices by firmware",
+      "type": "piechart",
       "datasource": {
         "type": "postgres",
         "uid": "device-manager-postgres"
@@ -411,7 +954,7 @@
         "h": 7,
         "w": 6,
         "x": 18,
-        "y": 12
+        "y": 16
       },
       "targets": [
         {
@@ -422,7 +965,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT firmware_version, count(*) AS devices, count(*) FILTER (WHERE online) AS online FROM devices d LEFT JOIN device_state s ON s.device_id = d.id WHERE d.status = 'active' GROUP BY firmware_version ORDER BY devices DESC;",
+          "rawSql": "SELECT COALESCE(hardware, 'unknown') || ' / ' || COALESCE(firmware_version, 'unknown') AS metric, count(*)::int AS value\nFROM devices GROUP BY 1 ORDER BY value DESC;",
           "refId": "A"
         }
       ],
@@ -431,69 +974,176 @@
         "overrides": []
       },
       "options": {
-        "showHeader": true
-      }
-    },
-    {
-      "id": 11,
-      "title": "Recent errors / DLQ",
-      "type": "stat",
-      "datasource": {
-        "type": "postgres",
-        "uid": "device-manager-postgres"
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 8,
-        "x": 0,
-        "y": 19
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "postgres",
-            "uid": "device-manager-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT dlq_depth AS \"DLQ depth\", rejected_count AS \"rejected last minute\" FROM fleet_samples_minute ORDER BY sampled_at DESC LIMIT 1;",
-          "refId": "A"
-        }
-      ],
-      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true
+        },
+        "pieType": "donut",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
           ],
           "fields": "",
           "values": false
-        },
-        "orientation": "auto",
-        "textMode": "auto"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "title": "Command outcomes over time",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
       },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 23
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(issued_at, '1h'),\n  count(*) FILTER (WHERE status = 'succeeded') AS \"succeeded\",\n  count(*) FILTER (WHERE status IN ('failed', 'timeout')) AS \"failed\",\n  count(*) FILTER (WHERE status IN ('pending', 'sent', 'acked')) AS \"in_progress\"\nFROM commands WHERE $__timeFilter(issued_at) GROUP BY 1 ORDER BY 1;",
+          "refId": "A"
+        }
+      ],
       "fieldConfig": {
         "defaults": {},
         "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "title": "Top devices by messages",
+      "type": "barchart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 23
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(d.name, d.hardware_uid, 'unknown') AS device, count(*)::int AS messages\nFROM messages m LEFT JOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.received_at) GROUP BY 1 ORDER BY messages DESC LIMIT 10;",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "orientation": "auto",
+        "xTickLabelRotation": 0
+      }
+    },
+    {
+      "id": 21,
+      "title": "Recent rejected messages",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 31
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT m.received_at AS \"time\",\n  COALESCE(d.name, d.hardware_uid, 'unknown') AS \"device\",\n  COALESCE(NULLIF(m.channel, ''), '—') AS \"channel\",\n  m.kind, m.outcome, left(COALESCE(m.error, ''), 180) AS \"error\"\nFROM messages m LEFT JOIN devices d ON d.id = m.device_id\nWHERE m.outcome <> 'ok' AND $__timeFilter(m.received_at)\nORDER BY m.received_at DESC LIMIT 20;",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 22,
+      "title": "Devices status",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 39
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT d.name, d.hardware_uid, d.hardware, d.firmware_version, d.status,\n  COALESCE(s.online, false) AS online, d.compatibility_disabled,\n  d.enrolled_at, d.last_seen_at\nFROM devices d LEFT JOIN device_state s ON s.device_id = d.id\nORDER BY d.name NULLS LAST, d.hardware_uid;",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
       }
     }
-  ],
-  "refresh": "30s",
-  "schemaVersion": 39,
-  "tags": [
-    "device-manager",
-    "overview"
-  ],
-  "templating": {
-    "list": []
-  },
-  "time": {
-    "from": "now-24h",
-    "to": "now"
-  },
-  "timepicker": {},
-  "timezone": "utc",
-  "title": "Device Manager \u2014 Overview",
-  "uid": "dm-overview",
-  "version": 1
+  ]
 }

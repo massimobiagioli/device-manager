@@ -6,7 +6,41 @@
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "device-manager"
+      ],
+      "targetBlank": false,
+      "title": "Device Manager BI",
+      "tooltip": "Tutti i cruscotti Device Manager",
+      "type": "dashboards",
+      "url": ""
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": [
+    "device-manager",
+    "bi",
+    "commands"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "utc",
+  "title": "Device Manager — Commands",
+  "uid": "dm-commands",
+  "version": 1,
   "panels": [
     {
       "id": 1,
@@ -31,7 +65,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT status, count(*) AS commands FROM commands WHERE $__timeFilter(issued_at) GROUP BY status ORDER BY commands DESC;",
+          "rawSql": "SELECT status, count(*)::int AS commands\nFROM commands WHERE $__timeFilter(issued_at) GROUP BY status ORDER BY commands DESC;",
           "refId": "A"
         }
       ],
@@ -43,7 +77,7 @@
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
-          "showLegend": true
+          "showLegend": false
         },
         "orientation": "auto",
         "xTickLabelRotation": 0
@@ -72,7 +106,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT round(100.0 * count(*) FILTER (WHERE status = 'succeeded') / NULLIF(count(*) FILTER (WHERE status IN ('succeeded','failed','timeout')), 0), 1) AS \"success_rate\" FROM commands WHERE $__timeFilter(issued_at);",
+          "rawSql": "SELECT COALESCE(round(100.0 * count(*) FILTER (WHERE status = 'succeeded') / NULLIF(count(*) FILTER (WHERE status IN ('succeeded','failed','timeout')), 0), 1), 0)::numeric AS \"success_rate\"\nFROM commands WHERE $__timeFilter(issued_at);",
           "refId": "A"
         }
       ],
@@ -91,7 +125,24 @@
         "defaults": {
           "unit": "percent",
           "min": 0,
-          "max": 100
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 90
+              },
+              {
+                "color": "green",
+                "value": 99
+              }
+            ]
+          }
         },
         "overrides": []
       }
@@ -119,7 +170,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(issued_at, '1h'), count(*) AS \"commands\", status FROM commands WHERE $__timeFilter(issued_at) GROUP BY 1, status ORDER BY 1;",
+          "rawSql": "SELECT $__timeGroupAlias(issued_at, '1h'),\n  count(*) FILTER (WHERE status = 'succeeded') AS \"succeeded\",\n  count(*) FILTER (WHERE status IN ('failed', 'timeout')) AS \"failed\",\n  count(*) FILTER (WHERE status IN ('pending', 'sent', 'acked')) AS \"in_progress\"\nFROM commands WHERE $__timeFilter(issued_at) GROUP BY 1 ORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -162,12 +213,14 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(issued_at, '1h'), percentile_cont(0.50) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (acked_at - sent_at))) AS \"ack_p50_s\", percentile_cont(0.95) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (acked_at - sent_at))) AS \"ack_p95_s\", percentile_cont(0.95) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (completed_at - sent_at))) AS \"complete_p95_s\" FROM commands WHERE $__timeFilter(issued_at) AND sent_at IS NOT NULL AND acked_at IS NOT NULL GROUP BY 1 ORDER BY 1;",
+          "rawSql": "SELECT $__timeGroupAlias(issued_at, '1h'),\n  percentile_cont(0.50) WITHIN GROUP (ORDER BY extract(epoch from (acked_at - sent_at))) AS \"ack_p50_s\",\n  percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch from (acked_at - sent_at))) AS \"ack_p95_s\",\n  percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch from (completed_at - sent_at))) AS \"complete_p95_s\"\nFROM commands\nWHERE $__timeFilter(issued_at) AND sent_at IS NOT NULL AND acked_at IS NOT NULL\nGROUP BY 1 ORDER BY 1;",
           "refId": "A"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "unit": "s"
+        },
         "overrides": []
       },
       "options": {
@@ -205,7 +258,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT name, count(*) FILTER (WHERE status = 'failed') AS failed, count(*) FILTER (WHERE status = 'timeout') AS timeout FROM commands WHERE $__timeFilter(issued_at) AND status IN ('failed','timeout') GROUP BY name ORDER BY failed DESC, timeout DESC;",
+          "rawSql": "SELECT name,\n  count(*) FILTER (WHERE status = 'failed')::int AS failed,\n  count(*) FILTER (WHERE status = 'timeout')::int AS timeout,\n  count(*) FILTER (WHERE status = 'succeeded')::int AS succeeded\nFROM commands WHERE $__timeFilter(issued_at) GROUP BY name\nORDER BY failed DESC, timeout DESC, succeeded DESC LIMIT 15;",
           "refId": "A"
         }
       ],
@@ -214,12 +267,13 @@
         "overrides": []
       },
       "options": {
-        "showHeader": true
+        "showHeader": true,
+        "cellHeight": "sm"
       }
     },
     {
       "id": 6,
-      "title": "Pending/sent backlog",
+      "title": "Stale pending/sent/acked (>5m)",
       "type": "stat",
       "datasource": {
         "type": "postgres",
@@ -240,7 +294,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT count(*) AS backlog FROM commands WHERE status IN ('pending','sent','acked') AND issued_at < now() - interval '5 minutes';",
+          "rawSql": "SELECT count(*)::int AS \"backlog\"\nFROM commands WHERE status IN ('pending', 'sent', 'acked') AND issued_at < now() - interval '5 minutes';",
           "refId": "A"
         }
       ],
@@ -253,30 +307,51 @@
           "values": false
         },
         "orientation": "auto",
-        "textMode": "auto"
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
       },
       "fieldConfig": {
         "defaults": {},
         "overrides": []
       }
+    },
+    {
+      "id": 7,
+      "title": "Recent commands",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "device-manager-postgres"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 31
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "postgres",
+            "uid": "device-manager-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT c.issued_at AS \"time\",\n  COALESCE(d.name, d.hardware_uid, 'unknown') AS \"device\",\n  c.name, c.status, c.issued_by,\n  round(extract(epoch from (c.completed_at - c.sent_at))::numeric, 3) AS \"complete_s\",\n  left(COALESCE(c.error, ''), 160) AS \"error\"\nFROM commands c LEFT JOIN devices d ON d.id = c.device_id\nWHERE $__timeFilter(c.issued_at) ORDER BY c.issued_at DESC LIMIT 30;",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
     }
-  ],
-  "refresh": "30s",
-  "schemaVersion": 39,
-  "tags": [
-    "device-manager",
-    "commands"
-  ],
-  "templating": {
-    "list": []
-  },
-  "time": {
-    "from": "now-24h",
-    "to": "now"
-  },
-  "timepicker": {},
-  "timezone": "utc",
-  "title": "Device Manager \u2014 Commands",
-  "uid": "dm-commands",
-  "version": 1
+  ]
 }
