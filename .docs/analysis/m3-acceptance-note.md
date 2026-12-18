@@ -4,12 +4,18 @@
 |------|-------|
 | Project | `device-manager` |
 | Document | M3 acceptance note and explicit residual-risk decision |
-| Version | 1.0 |
-| Date | 2026-12-17 |
+| Version | 1.1 |
+| Date | 2026-12-18 |
 | Author | Krol (Software Analyst) |
 | Recipients | Cruyff, Neeskens, Rep, Suurbier, Jongbloed, Michels |
-| Code under acceptance | `0c45516` plus deploy/CI/docs `eae9736`, `c807127`, `a23dfd1`, `fb5e02d` |
+| Code under acceptance | `0c45516` base plus hardening/auth-removal and current deployment evidence through `20e24ee`/`d21cc8a` |
 | Status | **Krol accepts M3 application scope for test-broker/test-lab only; Cruyff co-acceptance and closure checklist required; NOT production-ready** |
+
+> Addendum (v1.1, 2026-12-18): updated after the owner directive removed HTTP
+> Basic from the console and after header/body-cap/audit hardening was deployed
+> and verified. The acceptance decision and test-lab-only scope are unchanged;
+> M3-SEC-01, M3-SEC-04 and M3-SEC-06 are now fixed and deployed, and the
+> remaining production blockers stay tracked in the closure checklist.
 
 ## 1. Decision
 
@@ -25,34 +31,42 @@ The acceptance follows Suurbier's M3 security review
 
 ## 2. Verified controls
 
-Independently checked by Krol on 2026-12-17 against the repository and live
-service:
+Checked by Krol on 2026-12-17 against the repository and live service, and
+updated on 2026-12-18 with deployed/CI evidence recorded by the team:
 
-- **Tests/lint:** 155 Python tests green, `ruff check`/`format` clean; 9
-  frontend tests green, lint/typecheck green. Evidence:
-  [`.docs/m3-test-evidence.md`](../m3-test-evidence.md).
-- **Authentication (F-10/M2-SEC-01 closed):** unauthenticated `/`,
-  `/api/v1/**`, `/docs`, `/redoc`, `/openapi.json`, `/api/v1/ops/dlq` return
-  `401` RFC 7807 with `WWW-Authenticate`; `/health*` remain public; `/health`
-  reports `auth.enabled: true`; authenticated requests return `200`.
-- **Operator identity:** `issued_by` comes from the Basic principal; spoofed
-  `X-Operator-Id` is ignored. Single shared Basic user `operator` is a label,
-  not per-user identity (RBAC out of v1).
+- **Tests/lint:** 218 Python tests green, `ruff check`/`format` clean; 113
+  frontend tests green, lint/typecheck/build green. Evidence:
+  [`.docs/m3-test-evidence.md`](../m3-test-evidence.md) and deployment evidence
+  in the closure checklist.
+- **Console access / zero-login console:** HTTP Basic is removed and banned per
+  owner directive; `/`, `/api/v1/**`, `/docs`, `/redoc`, `/openapi.json` and
+  `/api/v1/ops/dlq` return `200` without `WWW-Authenticate` or a login
+  challenge; stale Authorization headers are ignored; `/health*` remain public.
+  The zero-login console risk remains a production sign-off condition (explicit
+  risk acceptance or edge allowlist), not an accepted production control.
+- **Operator identity:** single shared operator label (`operator`), not per-user
+  identity (RBAC out of v1); spoofed `X-Operator-Id` is ignored. M3-SEC-06
+  actor is logged for command create/retry, disable/enable, token rotation and
+  DLQ requeue.
 - **Device token and rotation:** SHA-256 storage, constant-time verification on
   non-enroll uplinks, plaintext returned once at rotation with
   `Cache-Control: no-store`, old token invalidated immediately; tokens absent
   from logs/API/DB.
 - **Limits and headers:** CSP/nosniff/frame-deny/referrer/permissions headers
-  live; 64 KiB write-body cap rejects declared oversized bodies with `413
-  payload_too_large`; per-device ingest rate limit, bounded prefetch, 16 KiB
-  normal / 64 KiB enrollment payload limits; bounded command dispatcher retry
-  (M2-SEC-04 mitigated).
-- **Operations:** authenticated DLQ inspect/requeue (no bodies, capped batch)
-  and explicit command retry with `retry_of_id`; structured logs/health/runbook.
-- **Deployment/evidence:** Jenkins builds #20–#22 SUCCESS; deployed image
-  behind Kong healthy; migration `0003_m3_ops` applied; live smoke, token
-  rotation, DLQ/retry and 50-device soak recorded in M3 evidence and summarized
-  in the closure checklist.
+  live; 64 KiB write-body cap rejects declared and chunked oversized bodies
+  with `413 payload_too_large`; per-device ingest rate limit, bounded prefetch,
+  16 KiB normal / 64 KiB enrollment payload limits; bounded command dispatcher
+  retry (M2-SEC-04 mitigated). Same-origin `Origin`/`Sec-Fetch-Site` checks and
+  the `X-Device-Manager-CSRF` header are always active on unsafe methods
+  (missing header or cross-origin writes return `403`).
+- **Operations:** DLQ inspect/requeue (no bodies, capped batch) and explicit
+  command retry with `retry_of_id`, protected by the same-origin/CSRF checks;
+  structured logs/health/runbook.
+- **Deployment/evidence:** Jenkins pipeline green and current image behind Kong
+  healthy; bundle `index-CAEaRSed.js`, `/health` 200, migrations applied through
+  `0011`; live smoke, token rotation, DLQ/retry, CRUD smoke, chunked-body and
+  CSRF checks and the 50-device soak are recorded in M3 evidence and the
+  closure checklist.
 
 ## 3. Gate P remains open (M3-SEC-03)
 
@@ -73,13 +87,13 @@ Accepted **only** for the trusted single-operator LAN test lab, time-bound until
 the first real device or production exposure. Fixes remain tracked for closure
 before production:
 
-| Finding | Temporary test-lab decision | Production requirement |
-|---------|-----------------------------|------------------------|
-| M3-SEC-01 (CSRF on bodyless POST with Basic browser cache) | Accepted for trusted LAN test operator; no untrusted web origins used against the console | Same-origin `Origin`/`Sec-Fetch-Site` validation and/or CSRF token/header on unsafe methods, tested |
-| M3-SEC-02 (all MagicBox apps share origin) | Accepted while all apps are trusted lab apps and operator uses a dedicated browser context | Dedicated origin/subdomain or gateway isolation before real devices/production |
-| M3-SEC-04 (body cap only checks `Content-Length`) | Accepted for lab; declared oversized bodies pass 413, chunked bypass remains known | Streaming/ASGI or Kong body limit including chunked requests, with test |
-| M3-SEC-05 (rate limit ordering and enrollment flood) | Accepted for test broker; shared credential attack surface is part of Gate P | Per-device broker ACL + enrollment/per-identity limits |
-| M3-SEC-06 (no actor in rotate/disable/DLQ audit logs) | Accepted for single-operator test lab | Principal in audit logs for all mutations; per-user/RBAC later |
+| Finding | Test-lab decision / current status | Production requirement |
+|---------|----------------------------------|------------------------|
+| M3-SEC-01 (CSRF on unsafe writes) | **Fixed and deployed:** same-origin `Origin`/`Sec-Fetch-Site` plus required `X-Device-Manager-CSRF` header always active; missing header 403 and cross-origin 403 verified live; tests cover cross-site/missing/wrong header and bodyless mutations | Keep regression tests and verify after origin/gateway changes |
+| M3-SEC-02 (all MagicBox apps share origin) | Accepted while all apps are trusted lab apps | Dedicated origin/subdomain or gateway isolation before real devices/production |
+| M3-SEC-04 (body cap only checks `Content-Length`) | **Fixed and deployed:** ASGI body-limit middleware buffers at most 64 KiB for declared and chunked requests; live chunked 70 KB POST returns 413, small chunked POST returns 200 | Keep regression tests and verify gateway limits if Kong adds one |
+| M3-SEC-05 (rate limit ordering and enrollment flood) | Partially mitigated and deployed; residual **M3-SEC-08** invalid/missing-token flood can still write rejected rows before DB persistence; accepted only for trusted test lab | Per-device broker ACL (Gate P) + bounded bad-token/global limiter before DB persistence with flood test |
+| M3-SEC-06 (no actor in rotate/disable/DLQ audit logs) | **Fixed and deployed:** actor logged for command create/retry, disable/enable, token rotation and DLQ requeue (authenticated/gateway modes covered by tests) | Per-user/RBAC identity later; single shared operator limitation remains documented |
 | M3-SEC-07 (Grafana PostgreSQL `sslmode: disable` inside Docker network) | Accepted on host-local Docker network; read-only role verified live (`ReadOnlySqlTransaction` on write) | PostgreSQL TLS if separated; keep read-only role verified |
 
 This note does not accept any risk for real devices, actuators, real telemetry
@@ -96,13 +110,14 @@ Krol's acceptance becomes M3 closure only when the checklist records:
 3. Jongbloed M3 QA PASS/FAIL verdict recorded against the deployed commit.
 4. F-03 test MQTT/management credential rotation performed at M3 start or
    explicitly tracked with an owner and date; no production credential reuse.
-5. `.docs/m3-test-evidence.md` and `.docs/analysis/implementation-plan.md` updated with final
-   deployed commit/build, QA/security/acceptance outcomes and cleanup status.
+5. `.docs/m3-test-evidence.md` and `.docs/analysis/implementation-plan.md`
+   updated with final deployed commit/build, QA/security/acceptance outcomes and
+   cleanup status.
 
 ## 6. Sign-off
 
 | Role | Name | Decision |
 |------|------|----------|
-| Software Analyst | Krol | Accepted M3 application scope for test-lab only, conditions in sections 3–5 |
+| Software Analyst | Krol | Accepted M3 application scope v1.1 for test-lab only, conditions in sections 3–5 |
 | MagicBox Owner | Cruyff | Co-acceptance required (test-broker/test-lab only; pending/recorded in channel) |
 | Security Expert | Suurbier | Application controls verified; not signed for production while Gate P open (per M3 security review) |

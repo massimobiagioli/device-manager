@@ -39,14 +39,15 @@ AGENTS / analysis references point to the `.docs/analysis/` copy.
   `dm-messages`, `dm-commands`), no leftover API-created duplicates; read-only
   role write rejected (`ReadOnlySqlTransaction`).
 - [ ] **M3 QA verdict (owner: Jongbloed).** Run/report PASS/FAIL per M3 exit
-  criteria on the final deployed commit: auth 401/200, health, token
-  missing/invalid/rotation, rate/body limits, headers, DLQ/requeue, explicit
-  retry, rollups/retention, 50-device soak, dashboards, cleanup; record verdict
-  in M3 evidence.
+  criteria on the final deployed commit: no HTTP Basic/login challenge, CSRF and
+  same-origin checks, health, token missing/invalid/rotation, rate/body limits,
+  headers, DLQ/requeue, explicit retry, rollups/retention, 50-device soak,
+  dashboards, cleanup; record verdict in M3 evidence.
 - [ ] **Cruyff M3 co-acceptance (owner: Cruyff).** Co-sign
-  `.docs/analysis/m3-acceptance-note.md` v1.0 for test-broker/test-lab scope
-  (Gate P open, NO-GO real devices/production, M3-SEC-01/02/04/05/06/07
-  accepted time-bound; LAN-only condition and router forwarding check).
+  `.docs/analysis/m3-acceptance-note.md` v1.1 for test-broker/test-lab scope
+  (Gate P open, NO-GO real devices/production; M3-SEC-01/04/06 fixed and
+  deployed; remaining time-bound test-lab acceptance for M3-SEC-02/05/07 and
+  residual M3-SEC-08; LAN-only condition and router forwarding check).
 - [x] **Credential rotation F-03 (owner: Neeskens/Cruyff).** Done 2026-12-17
   by Neeskens: rotated all six test broker/management users (`magicbox`,
   `dm-enroll`, `dm-test-device`, `dm-smoke`, `dm-server`, `dm-worker`);
@@ -91,7 +92,8 @@ AGENTS / analysis references point to the `.docs/analysis/` copy.
   isolation is tracked separately in M3-SEC-02.
 - [ ] **M3-SEC-02 origin isolation (owners: Neeskens/Cruyff).** Dedicated
   origin/subdomain or gateway isolation for Device Manager before production, or
-  explicitly accepted trusted-origin separation; test Basic credential scope.
+  explicitly accepted trusted-origin separation; verify the trusted-origin
+  assumption and same-origin app isolation before real devices/production.
 - [x] **M3-SEC-04 chunked body cap (owner: Rep, optionally Kong).** Done and
   live verified 2026-12-18: ASGI `RequestBodyLimitMiddleware` buffers at most
   64 KiB for declared and chunked requests before replaying; live chunked
@@ -152,11 +154,11 @@ AGENTS / analysis references point to the `.docs/analysis/` copy.
   test-lab-scope acceptance and conditions; Cruyff co-signature tracked above.
 - [x] Updated `.docs/analysis/performance-report.md` with the deployed 50-device
   soak numbers and honest remaining NFR measurement gaps.
-- [x] Updated `.docs/analysis/implementation-plan.md` (v1.5, moved from the
-  repository root) per-story checkboxes for stories whose deliverables/evidence
-  are complete now; M1-US-01..10 checked, M2 complete, remaining M3 stories
-  stay open with explicit Gate P / M3-SEC-08 / final sign-off notes per
-  section 4.
+- [x] Updated `.docs/analysis/implementation-plan.md` (moved from the
+  repository root in v1.5; current v1.6) per-story checkboxes for stories whose
+  deliverables/evidence are complete now; M1-US-01..10 checked, M2 complete,
+  remaining M3 stories stay open with explicit Gate P / M3-SEC-08 / final
+  sign-off notes per section 4.
 
 No application code, infrastructure, secrets or production scope were changed
 by Krol.
