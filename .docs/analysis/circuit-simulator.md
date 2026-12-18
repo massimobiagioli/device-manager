@@ -152,7 +152,7 @@ and owner/security sign-off.
   incoming command ack/result, Flash wizard full walk; App route/menu test.
   Backend `tests/test_simulator.py` verifies widget properties survive
   promotion and Flash.
-- Totals: **192 Python tests**, **67 frontend tests in 10 files**;
+- Totals: **199 Python tests**, **71 frontend tests in 10 files**;
   ruff/ESLint/typecheck/`npm run build` and `VITE_BASE_PATH=/device-manager/`
   build green.
 - Live verification fili elastici (commit `3d85fd7`, bundle

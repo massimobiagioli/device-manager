@@ -83,6 +83,16 @@ def _payload_too_large(max_bytes: int, path: str) -> JSONResponse:
     return response
 
 
+ASSISTANT_PROPOSE_PATH = "/api/v1/simulator/assistant/propose"
+
+
+def request_body_limit(settings: Settings, path: str) -> int:
+    """Return the body-size limit; the assistant upload route allows one bounded file."""
+    if path == ASSISTANT_PROPOSE_PATH:
+        return settings.max_request_body_bytes + settings.assistant_max_upload_bytes
+    return settings.max_request_body_bytes
+
+
 class RequestBodyLimitMiddleware:
     """Enforce the write-body limit for both declared and chunked requests.
 
@@ -91,15 +101,30 @@ class RequestBodyLimitMiddleware:
     the limit.
     """
 
-    def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        max_bytes: int,
+        path_limits: dict[str, int] | None = None,
+    ) -> None:
         self.app = app
         self.max_bytes = max(0, int(max_bytes))
+        self.path_limits = {path: max(0, int(limit)) for path, limit in (path_limits or {}).items()}
+
+    def limit_for(self, path: str) -> int:
+        for prefix in sorted(self.path_limits, key=len, reverse=True):
+            if path == prefix or path.startswith(prefix.rstrip("/") + "/"):
+                return self.path_limits[prefix]
+        return self.max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope.get("type") != "http" or scope.get("method") not in _UNSAFE_METHODS:
             await self.app(scope, receive, send)
             return
 
+        path = str(scope.get("path", ""))
+        max_bytes = self.limit_for(path)
         headers = Headers(scope=scope)
         raw_length = headers.get("content-length")
         if raw_length is not None:
@@ -107,8 +132,8 @@ class RequestBodyLimitMiddleware:
                 declared = int(raw_length)
             except ValueError:
                 declared = -1
-            if declared > self.max_bytes:
-                response = _payload_too_large(self.max_bytes, str(scope.get("path", "")))
+            if declared > max_bytes:
+                response = _payload_too_large(max_bytes, path)
                 await response(scope, receive, send)
                 return
 
@@ -119,8 +144,8 @@ class RequestBodyLimitMiddleware:
             if message["type"] == "http.disconnect":
                 return
             chunk = message.get("body", b"")
-            if len(body) + len(chunk) > self.max_bytes:
-                response = _payload_too_large(self.max_bytes, str(scope.get("path", "")))
+            if len(body) + len(chunk) > max_bytes:
+                response = _payload_too_large(max_bytes, path)
                 await response(scope, receive, send)
                 return
             body.extend(chunk)
@@ -142,7 +167,11 @@ def install_security_middleware(app: FastAPI, settings: Settings) -> None:
     """Add CSRF/same-origin checks, body limits and security headers."""
     # Added first so the CSRF/headers BaseHTTP middleware below wraps it and
     # rejects unsafe cross-site requests before body inspection.
-    app.add_middleware(RequestBodyLimitMiddleware, max_bytes=settings.max_request_body_bytes)
+    app.add_middleware(
+        RequestBodyLimitMiddleware,
+        max_bytes=settings.max_request_body_bytes,
+        path_limits={ASSISTANT_PROPOSE_PATH: request_body_limit(settings, ASSISTANT_PROPOSE_PATH)},
+    )
 
     @app.middleware("http")
     async def security_middleware(request: Request, call_next):
@@ -178,8 +207,9 @@ def install_security_middleware(app: FastAPI, settings: Settings) -> None:
                     content_length = int(raw_length)
                 except ValueError:
                     content_length = 0
-                if content_length > settings.max_request_body_bytes:
-                    response = _payload_too_large(settings.max_request_body_bytes, request.url.path)
+                allowed = request_body_limit(settings, request.url.path)
+                if content_length > allowed:
+                    response = _payload_too_large(allowed, request.url.path)
                     return response
 
         response = await call_next(request)

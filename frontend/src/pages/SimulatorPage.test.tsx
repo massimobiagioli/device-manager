@@ -111,6 +111,90 @@ interface MockOptions {
   compile?: 'ok' | 'error' | 'fail-second';
   commands?: Array<Record<string, unknown>>;
   createDevice?: boolean;
+  assistantReady?: boolean;
+  assistantResponse?: Record<string, unknown>;
+  assistantFailure?: { status: number; code: string; detail: string };
+}
+
+function assistantProposal(project: Record<string, unknown>) {
+  const hardware = String(project.hardware || 'ESP8266');
+  const firmwareVersion = String(project.firmwareVersion || '1.0.0');
+  const language = project.language === 'python' ? 'python' : 'cpp';
+  return {
+    provider: 'deepseek',
+    model: 'deepseek-chat',
+    summary: 'Ho aggiunto un LED blu con resistenza da 330 Ω e aggiornato il firmware.',
+    notes: ['La resistenza limita la corrente del LED.'],
+    proposal: {
+      name: 'Progetto assistito',
+      hardware,
+      firmware_version: firmwareVersion,
+      language,
+      code:
+        language === 'python'
+          ? 'from machine import Pin\nled = Pin(2, Pin.OUT)\nled.value(1)\n'
+          : 'void setup() {\n  pinMode(D1, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(D1, HIGH);\n}\n',
+      circuit: {
+        components: [
+          {
+            id: 'board-1',
+            kind: 'board',
+            x: 70,
+            y: 90,
+            rotation: 0,
+            label: hardware,
+            hardware,
+            properties: { boardColor: 'blue' },
+          },
+          {
+            id: 'resistor-1',
+            kind: 'resistor',
+            x: 360,
+            y: 120,
+            rotation: 0,
+            properties: { resistanceOhm: 330 },
+          },
+          {
+            id: 'led-1',
+            kind: 'led',
+            x: 560,
+            y: 100,
+            rotation: 0,
+            properties: { color: 'blue' },
+          },
+        ],
+        wires: [
+          {
+            id: 'wire-1',
+            from: { componentId: 'board-1', portId: '3V3' },
+            to: { componentId: 'resistor-1', portId: 'p1' },
+            color: '#dc2626',
+          },
+          {
+            id: 'wire-2',
+            from: { componentId: 'resistor-1', portId: 'p2' },
+            to: { componentId: 'led-1', portId: 'a' },
+            color: '#f59e0b',
+          },
+          {
+            id: 'wire-3',
+            from: { componentId: 'led-1', portId: 'k' },
+            to: { componentId: 'board-1', portId: 'GND' },
+            color: '#16a34a',
+          },
+        ],
+      },
+    },
+    compile: {
+      success: true,
+      language,
+      artifact_id: 'simfw-test-abcdef123456',
+      checksum: 'f'.repeat(64),
+      size_bytes: 64,
+      compiler: 'device-manager-simc-1',
+      simulated: true,
+    },
+  };
 }
 
 function makeFetch(options: MockOptions = {}) {
@@ -118,11 +202,63 @@ function makeFetch(options: MockOptions = {}) {
   let simDevices = options.createDevice ? [simDevice()] : [];
   let commands = options.commands || [];
   const ingestCalls: Array<Record<string, unknown>> = [];
+  const assistantRequests: FormData[] = [];
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method || 'GET';
     if (url.endsWith('/api/v1/simulator/templates')) {
       return Promise.resolve(jsonResponse(TEMPLATES));
+    }
+    if (url.endsWith('/api/v1/simulator/assistant/status')) {
+      return Promise.resolve(
+        jsonResponse(
+          options.assistantReady === false
+            ? {
+                provider: 'deepseek',
+                model: 'deepseek-chat',
+                base_url: 'https://api.deepseek.com',
+                ready: false,
+                api_key_configured: false,
+                error:
+                  'Chiave API DeepSeek non configurata: imposta DEEPSEEK_API_KEY nel file .env del servizio e riavvia l’applicazione.',
+              }
+            : {
+                provider: 'deepseek',
+                model: 'deepseek-chat',
+                base_url: 'https://api.deepseek.com',
+                ready: true,
+                api_key_configured: true,
+                error: null,
+              },
+        ),
+      );
+    }
+    if (url.endsWith('/api/v1/simulator/assistant/propose') && method === 'POST') {
+      const form = init?.body as FormData;
+      assistantRequests.push(form);
+      if (options.assistantFailure) {
+        return Promise.resolve(
+          jsonResponse(
+            {
+              title: 'Assistente non disponibile',
+              status: options.assistantFailure.status,
+              detail: options.assistantFailure.detail,
+              code: options.assistantFailure.code,
+            },
+            options.assistantFailure.status,
+          ),
+        );
+      }
+      const project = JSON.parse(String(form.get('project') || '{}')) as Record<
+        string,
+        unknown
+      >;
+      return Promise.resolve(
+        jsonResponse(
+          options.assistantResponse || assistantProposal(project),
+          200,
+        ),
+      );
     }
     if (url.endsWith('/api/v1/simulator/devices') && method === 'GET') {
       return Promise.resolve(jsonResponse({ items: simDevices, total: simDevices.length }));
@@ -228,7 +364,7 @@ function makeFetch(options: MockOptions = {}) {
     return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
   });
   vi.stubGlobal('fetch', fetchMock);
-  return { fetchMock, ingestCalls };
+  return { fetchMock, ingestCalls, assistantRequests };
 }
 
 function renderSimulator() {
@@ -693,5 +829,95 @@ describe('Elastic wire stretching', () => {
     await user.click(within(inspector).getByRole('button', { name: 'Raddrizza filo' }));
     await waitFor(() => expect(lastWire().bends || []).toHaveLength(0));
     expect(container.querySelector('.sim-wire-bend-handle')).toBeNull();
+  });
+});
+
+
+describe('Assistente AI', () => {
+  it('mostra modello e stato, invia prompt e allegato e applica la proposta', async () => {
+    const { assistantRequests } = makeFetch();
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    expect(screen.getByRole('heading', { name: 'Assistente AI' })).toBeInTheDocument();
+    expect(screen.getByText('DeepSeek · deepseek-chat')).toBeInTheDocument();
+    expect(screen.getByText(/Modello configurato in/)).toBeInTheDocument();
+
+    const prompt = screen.getByLabelText('Richiesta all’assistente');
+    await user.type(prompt, 'Aggiungi un LED blu con resistenza da 330 Ω');
+    const file = new File(['Usa un LED blu'], 'nota.txt', { type: 'text/plain' });
+    await user.upload(screen.getByLabelText('Allega file (opzionale)'), file);
+    expect(screen.getByText(/Allegato:/)).toHaveTextContent('nota.txt');
+
+    await user.click(screen.getByRole('button', { name: 'Chiedi proposta' }));
+    const result = await screen.findByRole('region', { name: 'Proposta dell’assistente' });
+    expect(within(result).getByText('Proposta pronta')).toBeInTheDocument();
+    expect(within(result).getByText(/Ho aggiunto un LED blu/)).toBeInTheDocument();
+    expect(within(result).getByText(/La resistenza limita la corrente/)).toBeInTheDocument();
+    expect(within(result).getByText('Compilazione verificata')).toBeInTheDocument();
+
+    expect(assistantRequests).toHaveLength(1);
+    const form = assistantRequests[0];
+    expect(form.get('prompt')).toBe('Aggiungi un LED blu con resistenza da 330 Ω');
+    const sentProject = JSON.parse(String(form.get('project'))) as Record<string, unknown>;
+    expect(sentProject).toMatchObject({
+      hardware: 'ESP8266',
+      firmwareVersion: '1.0.0',
+      language: 'cpp',
+    });
+    expect((form.get('file') as File).name).toBe('nota.txt');
+    await user.click(within(result).getByRole('button', { name: 'Applica proposta' }));
+    expect(screen.getByRole('textbox', { name: 'Nome progetto' })).toHaveValue(
+      'Progetto assistito',
+    );
+    expect(screen.getByText(/Proposta applicata al progetto/)).toBeInTheDocument();
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as {
+        name?: string;
+        code?: string;
+        components?: Array<{ id: string; properties?: Record<string, unknown> }>;
+      };
+      expect(stored.name).toBe('Progetto assistito');
+      expect(stored.code).toContain('pinMode(D1, OUTPUT)');
+      expect(stored.components?.find((item) => item.id === 'led-1')?.properties).toMatchObject({
+        color: 'blue',
+      });
+    });
+  });
+
+  it('mostra l’errore italiano quando l’assistente non è configurato', async () => {
+    makeFetch({ assistantReady: false });
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    expect(screen.getByText(/Chiave API DeepSeek non configurata/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Richiesta all’assistente')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Chiedi proposta' })).toBeDisabled();
+    expect(screen.getByLabelText('Allega file (opzionale)')).toBeDisabled();
+  });
+
+  it('mostra l’errore del server e permette di scartare la proposta', async () => {
+    makeFetch({
+      assistantFailure: {
+        status: 503,
+        code: 'assistant_api_key_missing',
+        detail: 'Chiave API mancante',
+      },
+    });
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    await user.type(
+      screen.getByLabelText('Richiesta all’assistente'),
+      'Crea un circuito con un LED',
+    );
+    await user.click(screen.getByRole('button', { name: 'Chiedi proposta' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Chiave API DeepSeek non configurata/,
+    );
+    expect(
+      screen.queryByRole('region', { name: 'Proposta dell’assistente' }),
+    ).not.toBeInTheDocument();
   });
 });

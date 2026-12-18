@@ -151,3 +151,41 @@ export interface SimulatorIngestResponse {
   late?: boolean;
   error?: Record<string, unknown> | null;
 }
+
+
+export interface SimulatorAssistantStatus {
+  provider: string;
+  model: string | null;
+  base_url?: string | null;
+  ready: boolean;
+  api_key_configured: boolean;
+  error: string | null;
+}
+
+export interface SimulatorAssistantCompile {
+  success: boolean;
+  language: string;
+  artifact_id: string | null;
+  checksum: string | null;
+  size_bytes: number;
+  compiler: string;
+  simulated: boolean;
+}
+
+export interface SimulatorAssistantProject {
+  name: string;
+  hardware: string;
+  firmware_version: string;
+  language: SimulatorLanguage;
+  code: string;
+  circuit: CircuitState;
+}
+
+export interface SimulatorAssistantResponse {
+  provider: string;
+  model: string;
+  summary: string;
+  notes: string[];
+  proposal: SimulatorAssistantProject;
+  compile: SimulatorAssistantCompile;
+}

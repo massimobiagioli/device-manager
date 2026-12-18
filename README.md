@@ -72,6 +72,8 @@ app/
   celery_app.py Celery app: AMQPS broker, durable `dm.celery`, Beat schedule
   tasks.py      Celery tasks: ingest, command dispatch, heartbeat/sweeps/rollups/retention
   simulator/    circuit simulator templates, virtual compiler, virtual device service
+  assistant/    PydanticAI + DeepSeek circuit assistant, config loader, validation, attachments
+config/         non-secret assistant model configuration (assistant.yaml)
   ingest_gateway.py raw ingress relay (`python -m app.ingest_gateway`) -> Celery tasks
   worker.py     legacy single-process worker fallback (`python -m app.worker`)
 frontend/       React + TypeScript + Vite operator console
@@ -142,6 +144,17 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   `description`, `active`; `hardware_id` and `version` are immutable after
   creation, PATCH accepts `description` and `active`; list responses include
   `hardware_code` and natural version order; unique per hardware/version.
+- `GET /api/v1/simulator/assistant/status`,
+  `POST /api/v1/simulator/assistant/propose` — embedded AI circuit assistant
+  (PydanticAI, DeepSeek-only provider). Model and base URL come from
+  `config/assistant.yaml`; `DEEPSEEK_API_KEY` lives only in the git-ignored
+  `.env`/runtime environment. The assistant returns a structured, server-side
+  validated proposal (active catalog hardware/firmware, board match, widget
+  kinds/properties, wire ports, virtual compiler check); nothing is persisted
+  until the operator clicks **Applica proposta**. Optional attachment uploads
+  (txt, md, PDF, images via OCR when `tesseract` is available) are in-memory
+  only, bounded and treated as untrusted data. See
+  `.docs/analysis/circuit-assistant.md`.
 - `GET /api/v1/simulator/templates`, `POST /api/v1/simulator/compile`,
   `GET/POST /api/v1/simulator/devices`, `GET /api/v1/simulator/devices/{id}`,
   `POST /api/v1/simulator/devices/{id}/ingest`, `POST /api/v1/simulator/devices/{id}/flash`

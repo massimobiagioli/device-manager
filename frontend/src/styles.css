@@ -2619,6 +2619,117 @@ button.secondary-danger:hover:not(:disabled) {
   font-size: 0.78rem;
 }
 
+.sim-assistant-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.sim-assistant-config-note {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.sim-assistant-textarea {
+  width: 100%;
+  min-height: 92px;
+  resize: vertical;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.sim-assistant-textarea:focus {
+  outline: 2px solid rgba(11, 92, 173, 0.25);
+  outline-offset: 1px;
+  border-color: var(--primary);
+}
+
+.sim-assistant-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.sim-assistant-tools input[type='file'] {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.35rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.sim-assistant-file-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding-top: 1.55rem;
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.sim-assistant-actions {
+  margin-top: 0.05rem;
+}
+
+.sim-assistant-result {
+  border: 1px solid #a7dfc0;
+  background: #f2fbf6;
+  border-radius: 12px;
+  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.25rem;
+}
+
+.sim-assistant-result h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.sim-assistant-result-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.sim-assistant-result-head p {
+  margin: 0.2rem 0 0;
+}
+
+.sim-assistant-result > p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.sim-assistant-notes {
+  margin: 0;
+  padding-left: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.82rem;
+}
+
+.sim-assistant-stats {
+  font-size: 0.76rem;
+}
+
 .sim-lower-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
@@ -2992,6 +3103,14 @@ button.secondary-danger:hover:not(:disabled) {
 
   .sim-telemetry-grid {
     grid-template-columns: 1fr;
+  }
+
+  .sim-assistant-tools {
+    grid-template-columns: 1fr;
+  }
+
+  .sim-assistant-file-info {
+    padding-top: 0;
   }
 
   .sim-canvas-surface {

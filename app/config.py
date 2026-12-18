@@ -60,6 +60,14 @@ class Settings(BaseSettings):
     # and issued_by falls back to the fixed "operator" label.
     authenticated_operator_header: str = ""
 
+    # Embedded AI circuit assistant (PydanticAI + DeepSeek).
+    # Model/provider are read from the dedicated YAML config file; the key
+    # comes only from DEEPSEEK_API_KEY in the git-ignored .env / runtime env.
+    assistant_config_path: str = "config/assistant.yaml"
+    deepseek_api_key: SecretStr = SecretStr("")
+    assistant_max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
+    assistant_max_extracted_chars: int = Field(default=20_000, ge=500, le=200_000)
+
     # Built React frontend (copied into the runtime image by the Dockerfile)
     frontend_dist_dir: str = "frontend/dist"
 

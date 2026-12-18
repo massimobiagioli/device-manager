@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.api.assistant import router as assistant_router
 from app.api.catalog import router as catalog_router
 from app.api.commands import router as commands_router
 from app.api.devices import router as devices_router
@@ -38,6 +39,7 @@ def create_app(
     dlq_store=None,
     clock: Clock = utcnow,
     run_startup_migrations: bool | None = None,
+    assistant_model=None,
 ) -> FastAPI:
     settings = settings or get_settings()
     if session_factory is not None:
@@ -92,6 +94,7 @@ def create_app(
     application.state.command_publisher = resolved_command_publisher
     application.state.dlq_store = dlq_store or RabbitDLQStore(settings)
     application.state.clock = clock
+    application.state.assistant_model = assistant_model
 
     install_error_handlers(application)
     install_security_middleware(application, settings)
@@ -100,6 +103,7 @@ def create_app(
     application.include_router(commands_router)
     application.include_router(ops_router)
     application.include_router(simulator_router)
+    application.include_router(assistant_router)
 
     @application.get("/health", tags=["health"])
     def health(request: Request) -> JSONResponse:

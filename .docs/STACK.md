@@ -20,7 +20,11 @@ Change them deliberately and re-run the pipeline.
 | Kombu / py-amqp | `5.7.0` / `5.4.2` | `uv.lock` (Celery transitive) | Celery AMQP(S) transport |
 | paho-mqtt | `2.2.0` | `pyproject.toml` | MQTT client (`app/messaging/mqtt.py`, fake-device transport) |
 | pydantic-settings | `2.16.4` | `pyproject.toml` | Typed settings from environment (`app/config.py`) |
-| PyYAML | `6.0.5` | `pyproject.toml` | Safe RobotFile YAML parsing (`app/descriptor/parser.py`) |
+| PyYAML | `6.0.5` | `pyproject.toml` | Safe RobotFile YAML parsing (`app/descriptor/parser.py`) and assistant config (`config/assistant.yaml`) |
+| PydanticAI | `2.82.0` | `pyproject.toml` | Embedded circuit assistant agent, structured output + validation (`app/assistant/service.py`) |
+| openai | `3.73.0` | `pyproject.toml` | DeepSeek OpenAI-compatible provider client used by PydanticAI |
+| pypdf | `7.4.1` | `pyproject.toml` | Server-side text extraction from optional PDF attachments |
+| python-multipart | `0.0.36` | `pyproject.toml` | Multipart form/file parsing for assistant prompt + attachment endpoint |
 | ruff | `0.17.3` | `pyproject.toml` (dev) | Lint + format (`E F I UP B`, line-length 100) |
 | pytest | `9.2.0` | `pyproject.toml` (dev) | Unit and integration tests |
 | httpx | `0.28.1` | `pyproject.toml` (dev) | Test client / HTTP calls |

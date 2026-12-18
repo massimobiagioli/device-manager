@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiUrl, createCommand, getCommand, listDevices, retryCommand } from './api';
+import {
+  ApiError,
+  apiUrl,
+  createCommand,
+  getCommand,
+  getSimulatorAssistantStatus,
+  listDevices,
+  proposeSimulatorAssistant,
+  retryCommand,
+} from './api';
 
 describe('api client', () => {
   afterEach(() => {
@@ -109,5 +118,71 @@ describe('api client', () => {
     });
     const postHeaders = (fetchMock.mock.calls[1][1] as RequestInit).headers as Headers;
     expect(postHeaders.get('X-Device-Manager-CSRF')).toBe('1');
+  });
+});
+
+
+describe('simulator assistant api', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('reads status and posts multipart proposals with CSRF but no JSON content type', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.endsWith('/status')) {
+        return new Response(
+          JSON.stringify({
+            provider: 'deepseek',
+            model: 'deepseek-chat',
+            ready: true,
+            api_key_configured: true,
+            error: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          provider: 'deepseek',
+          model: 'deepseek-chat',
+          summary: 'ok',
+          notes: [],
+          proposal: {
+            name: 'p',
+            hardware: 'ESP8266',
+            firmware_version: '1.0.0',
+            language: 'cpp',
+            code: 'void setup() {} void loop() {}',
+            circuit: { components: [], wires: [] },
+          },
+          compile: {
+            success: true,
+            language: 'cpp',
+            artifact_id: 'a',
+            checksum: 'b'.repeat(64),
+            size_bytes: 1,
+            compiler: 'simc',
+            simulated: true,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const status = await getSimulatorAssistantStatus();
+    expect(status.model).toBe('deepseek-chat');
+    const form = new FormData();
+    form.append('prompt', 'Crea un LED');
+    form.append('project', '{}');
+    const response = await proposeSimulatorAssistant(form);
+    expect(response.summary).toBe('ok');
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe('/api/v1/simulator/assistant/propose');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe(form);
+    const headers = init.headers as Headers;
+    expect(headers.get('X-Device-Manager-CSRF')).toBe('1');
+    expect(headers.get('Content-Type')).toBeNull();
   });
 });

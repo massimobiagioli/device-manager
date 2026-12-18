@@ -1,5 +1,7 @@
 import type {
   CircuitState,
+  SimulatorAssistantResponse,
+  SimulatorAssistantStatus,
   SimulatorCompileResult,
   SimulatorDevice,
   SimulatorDeviceListResponse,
@@ -83,6 +85,38 @@ const ITALIAN_ERROR_MESSAGES: Record<string, string> = {
   invalid_circuit: 'Circuito non valido o troppo grande.',
   invalid_language: 'Linguaggio firmware non supportato.',
   promotion_failed: 'Promozione a virtual device non riuscita.',
+  invalid_assistant_prompt: 'Scrivi una richiesta valida per l’assistente (massimo 4000 caratteri).',
+  invalid_assistant_project:
+    'Il progetto corrente non è valido per l’assistente: correggi i dati e riprova.',
+  assistant_api_key_missing:
+    'Chiave API DeepSeek non configurata: imposta DEEPSEEK_API_KEY nel file .env del servizio.',
+  assistant_config_invalid:
+    'Configurazione dell’assistente non valida: controlla config/assistant.yaml.',
+  assistant_config_missing:
+    'File di configurazione dell’assistente mancante: controlla config/assistant.yaml.',
+  assistant_unavailable: 'Assistente AI non disponibile in questo momento. Riprova tra poco.',
+  assistant_provider_error: 'DeepSeek ha restituito un errore. Riprova tra poco.',
+  assistant_provider_bad_request:
+    'DeepSeek ha rifiutato la richiesta: prova a riformularla o a ridurre il contesto.',
+  assistant_provider_auth_error:
+    'DeepSeek ha rifiutato la chiave API o il credito non è sufficiente. Verifica DEEPSEEK_API_KEY.',
+  assistant_provider_unavailable:
+    'Impossibile raggiungere DeepSeek in questo momento. Riprova tra poco.',
+  assistant_rate_limited: 'DeepSeek ha limitato le richieste: riprova tra poco.',
+  assistant_timeout: 'L’assistente non ha risposto in tempo: riprova con una richiesta più breve.',
+  assistant_request_too_large:
+    'Il contesto inviato è troppo grande: riduci progetto o allegato e riprova.',
+  assistant_invalid_proposal:
+    'L’assistente non ha prodotto una proposta valida per il simulatore. Riprova con una richiesta più specifica.',
+  assistant_catalog_empty:
+    'Nessun template hardware/firmware attivo disponibile per l’assistente.',
+  attachment_type_not_allowed:
+    'Formato allegato non supportato. Sono ammessi: .txt, .md, .pdf, .png, .jpg, .jpeg, .webp.',
+  attachment_too_large: 'L’allegato supera la dimensione massima consentita (5 MB).',
+  attachment_invalid: 'L’allegato non è valido o non contiene testo leggibile.',
+  attachment_ocr_unavailable:
+    'OCR immagini non disponibile su questo server. Carica un file di testo, Markdown o PDF.',
+  attachment_ocr_failed: 'Impossibile estrarre il testo dall’immagine allegata.',
 };
 
 export function apiErrorMessage(error: unknown, fallback: string): string {
@@ -97,7 +131,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set('Accept', 'application/json');
-  if (init?.body && !headers.has('Content-Type')) {
+  if (init?.body && !headers.has('Content-Type') && !(init.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
   const method = (init?.method || 'GET').toUpperCase();
@@ -391,4 +425,18 @@ export function flashSimulatorDevice(
       body: JSON.stringify(payload),
     },
   );
+}
+
+
+export function getSimulatorAssistantStatus(): Promise<SimulatorAssistantStatus> {
+  return request<SimulatorAssistantStatus>('/api/v1/simulator/assistant/status');
+}
+
+export function proposeSimulatorAssistant(
+  formData: FormData,
+): Promise<SimulatorAssistantResponse> {
+  return request<SimulatorAssistantResponse>('/api/v1/simulator/assistant/propose', {
+    method: 'POST',
+    body: formData,
+  });
 }

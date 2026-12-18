@@ -2,8 +2,8 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **192 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **67 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
+- **199 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **71 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -492,7 +492,7 @@ compatibility.
   forward/ack/nack and reconnect loop, ingest enrollment/permanent errors,
   retry headers/DLQ mapping, command wrapper/retry mapping, eager task
   entrypoint, periodic wrappers and unique MQTT client id. Full suites:
-  **192 Python tests**, **46 frontend tests / 8 files**; ruff clean.
+  **199 Python tests**, **46 frontend tests / 8 files**; ruff clean.
 - Portainer/ACL activation (`worker`, `beat`, `gateway` services, `dm.celery`
   queue permission) belongs to Neeskens/Cruyff; `deploy/stack.yml` was not
   edited by Rep. Deployment/live verification recorded after infra activation.
@@ -548,7 +548,7 @@ defects. Findings fixed:
    Descriptor field types in the console are localized (`Stringa`, `Intero`,
    `Numero`, `Booleano`, `Elenco`).
 
-Verification: **192 Python tests** (3 new: immutable catalog PATCH, natural
+Verification: **199 Python tests** (3 new: immutable catalog PATCH, natural
 firmware order, observed legacy hardware filter, dispatcher incompatibility and
 incompatible command reason checks included in updated catalog/command tests;
 `test_catalog.py` existing assertions extended) and **46 frontend tests in 8
@@ -578,6 +578,14 @@ simulator and firmware RAD/IDE:
   wiring with orthogonal curve wires; solver computes power/ground continuity,
   LED lit state, pushbutton behavior, short-circuit and LED-without-resistor
   warnings; starter example circuit lights an LED through a resistor.
+- **Embedded AI circuit assistant**: PydanticAI Agent + DeepSeek provider
+  configured in `config/assistant.yaml` (model settable by owner, no secrets);
+  `DEEPSEEK_API_KEY` from `.env`; prompt + current project + optional file
+  upload; typed structured proposal validated server-side (active catalog,
+  board match, ports, widget properties, virtual compiler) with PydanticAI
+  `ModelRetry`; proposal-only with explicit `Applica proposta`; Italian error
+  mapping; txt/md/PDF extraction and bounded in-memory uploads; image OCR via
+  optional server tesseract with explicit unavailable error.
 - **Widget palette with properties**: every palette item is a widget with a
   persisted `properties` object and a dedicated **Proprietà widget** inspector
   (LED colour with live rendered state/glow, resistor value with presets and
@@ -622,7 +630,7 @@ simulator and firmware RAD/IDE:
   `src/pages/SimulatorPage.test.tsx` (4 workspace/virtual/Flash tests) plus
   App route/menu test; widget inspector editing and persisted properties across
   all palette widgets; elastic wire paths/bends/UI and persistence; total
-  **192 Python tests** and **67 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
+  **199 Python tests** and **71 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
 - Elastic wires live evidence (commit `3d85fd7`, bundle `index-BVJh8NKp.js` /
   `index-CGavskRm.css`): wire inspector/bend/handle/straighten strings and
   classes present; `/health` ok; 6 templates, 0 simulator devices, 2 devices

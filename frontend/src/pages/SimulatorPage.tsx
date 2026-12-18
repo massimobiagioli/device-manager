@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   apiErrorMessage,
   compileSimulatorFirmware,
   flashSimulatorDevice,
   getDevice,
+  getSimulatorAssistantStatus,
   getSimulatorTemplates,
   listCommands,
   listMessages,
   listSimulatorDevices,
   promoteSimulatorDevice,
+  proposeSimulatorAssistant,
   simulatorIngest,
 } from '../api';
 import { CommandStatusBadge } from '../components/Badges';
@@ -27,6 +29,8 @@ import {
   validateProjectShape,
 } from '../simulator/circuit';
 import type {
+  SimulatorAssistantResponse,
+  SimulatorAssistantStatus,
   SimulatorCompileResult,
   SimulatorDevice,
   SimulatorFlashResponse,
@@ -79,6 +83,17 @@ export function SimulatorPage() {
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [temperature, setTemperature] = useState('24.5');
   const [relayOn, setRelayOn] = useState(false);
+  const [assistantStatus, setAssistantStatus] = useState<SimulatorAssistantStatus | null>(
+    null,
+  );
+  const [assistantPrompt, setAssistantPrompt] = useState('');
+  const [assistantFile, setAssistantFile] = useState<File | null>(null);
+  const [assistantBusy, setAssistantBusy] = useState(false);
+  const [assistantError, setAssistantError] = useState<string | null>(null);
+  const [assistantResult, setAssistantResult] =
+    useState<SimulatorAssistantResponse | null>(null);
+  const [assistantApplied, setAssistantApplied] = useState<string | null>(null);
+  const assistantFileRef = useRef<HTMLInputElement>(null);
 
   const selectedTemplate = templates.find(
     (item) =>
@@ -96,12 +111,14 @@ export function SimulatorPage() {
     setLoading(true);
     setError(null);
     try {
-      const [templateResponse, deviceResponse] = await Promise.all([
+      const [templateResponse, deviceResponse, statusResponse] = await Promise.all([
         getSimulatorTemplates(),
         listSimulatorDevices(),
+        getSimulatorAssistantStatus().catch(() => null),
       ]);
       setTemplates(templateResponse.items);
       setSimDevices(deviceResponse.items);
+      setAssistantStatus(statusResponse);
       const stored = readStoredProject();
       let next = stored || createDefaultProject();
       if (next.virtualDeviceId && !deviceResponse.items.some((d) => d.id === next.virtualDeviceId)) {
@@ -181,6 +198,84 @@ export function SimulatorPage() {
       code: template.code,
       components: syncBoardComponent(previous, template.hardware).components,
     }));
+  }
+
+  async function handleAssistantSubmit() {
+    const text = assistantPrompt.trim();
+    if (!text || assistantBusy) {
+      setAssistantError('Scrivi una richiesta per l’assistente.');
+      return;
+    }
+    if (!assistantStatus?.ready) {
+      return;
+    }
+    setAssistantBusy(true);
+    setAssistantError(null);
+    setAssistantApplied(null);
+    try {
+      const form = new FormData();
+      form.append('prompt', text);
+      form.append(
+        'project',
+        JSON.stringify({
+          name: project.name,
+          hardware: project.hardware,
+          firmwareVersion: project.firmwareVersion,
+          language: project.language,
+          code: project.code,
+          components: project.components,
+          wires: project.wires,
+        }),
+      );
+      if (assistantFile) {
+        form.append('file', assistantFile, assistantFile.name);
+      }
+      const response = await proposeSimulatorAssistant(form);
+      setAssistantResult(response);
+    } catch (err) {
+      setAssistantResult(null);
+      setAssistantError(
+        apiErrorMessage(err, 'Impossibile ottenere una proposta dall’assistente.'),
+      );
+    } finally {
+      setAssistantBusy(false);
+    }
+  }
+
+  function clearAssistantFile() {
+    setAssistantFile(null);
+    if (assistantFileRef.current) {
+      assistantFileRef.current.value = '';
+    }
+  }
+
+  function applyAssistantProposal() {
+    if (!assistantResult) {
+      return;
+    }
+    const proposal = assistantResult.proposal;
+    const normalized = normalizeCircuitState(proposal.circuit);
+    const hadVirtualDevice = Boolean(project.virtualDeviceId);
+    setProject((previous) => ({
+      ...previous,
+      name: proposal.name,
+      hardware: proposal.hardware,
+      firmwareVersion: proposal.firmware_version,
+      language: proposal.language,
+      code: proposal.code,
+      components: normalized.components,
+      wires: normalized.wires,
+      virtualDeviceId: null,
+    }));
+    setCompileResult(null);
+    setCompileError(null);
+    setAssistantResult(null);
+    setAssistantError(null);
+    setAssistantApplied(
+      hadVirtualDevice
+        ? 'Proposta applicata al progetto. Il collegamento al virtual device precedente è stato rimosso: promuovi di nuovo il progetto aggiornato.'
+        : 'Proposta applicata al progetto. Rivedi circuito e firmware, poi compila o promuovi a virtual device.',
+    );
   }
 
   const compileProject = useCallback(async (): Promise<SimulatorCompileResult> => {
@@ -534,6 +629,177 @@ export function SimulatorPage() {
               )}
             </div>
           </div>
+
+          <section
+            className="panel sim-assistant-panel"
+            aria-labelledby="sim-assistant-heading"
+          >
+            <div className="section-header sim-panel-header">
+              <div>
+                <h2 id="sim-assistant-heading">Assistente AI</h2>
+                <p className="muted">
+                  Descrivi il circuito che vuoi o le modifiche da fare: l’assistente propone
+                  circuito e firmware aggiornati, che potrai rivedere e applicare.
+                </p>
+              </div>
+              <span className="badge badge-neutral">
+                {assistantStatus?.model
+                  ? `DeepSeek · ${assistantStatus.model}`
+                  : 'Assistente non disponibile'}
+              </span>
+            </div>
+
+            {assistantStatus && !assistantStatus.ready && (
+              <p className="warning-banner" role="status">
+                {assistantStatus.error ||
+                  'Assistente AI non configurato: imposta DEEPSEEK_API_KEY nel file .env del servizio.'}
+              </p>
+            )}
+            {assistantStatus?.ready && (
+              <p className="muted sim-assistant-config-note">
+                Modello configurato in <code>config/assistant.yaml</code>. La proposta viene
+                validata dal server e applicata solo quando premi <strong>Applica proposta</strong>.
+              </p>
+            )}
+
+            <div className="field">
+              <label htmlFor="sim-assistant-prompt">Richiesta all’assistente</label>
+              <textarea
+                id="sim-assistant-prompt"
+                className="sim-assistant-textarea"
+                rows={3}
+                value={assistantPrompt}
+                onChange={(event) => setAssistantPrompt(event.target.value)}
+                placeholder="Es. Accendi il LED rosso quando premi il pulsante e aggiungi una resistenza da 330 Ω..."
+                disabled={assistantBusy || !assistantStatus?.ready}
+                maxLength={4000}
+              />
+            </div>
+
+            <div className="sim-assistant-tools">
+              <div className="field">
+                <label htmlFor="sim-assistant-file">Allega file (opzionale)</label>
+                <input
+                  ref={assistantFileRef}
+                  id="sim-assistant-file"
+                  type="file"
+                  accept=".txt,.md,.pdf,.png,.jpg,.jpeg,.webp"
+                  onChange={(event) => setAssistantFile(event.target.files?.[0] || null)}
+                  disabled={assistantBusy || !assistantStatus?.ready}
+                />
+                <p className="sim-property-help">
+                  Testo, Markdown, PDF o foto (OCR se disponibile). Massimo 5 MB; il file non
+                  viene salvato.
+                </p>
+              </div>
+              <div className="sim-assistant-file-info">
+                {assistantFile ? (
+                  <>
+                    <span>
+                      Allegato: <strong>{assistantFile.name}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={clearAssistantFile}
+                      disabled={assistantBusy}
+                    >
+                      Rimuovi allegato
+                    </button>
+                  </>
+                ) : (
+                  <span className="muted">Nessun allegato selezionato.</span>
+                )}
+              </div>
+            </div>
+
+            <div className="button-row sim-assistant-actions">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => void handleAssistantSubmit()}
+                disabled={
+                  assistantBusy || !assistantStatus?.ready || !assistantPrompt.trim()
+                }
+              >
+                {assistantBusy ? 'Elaborazione proposta...' : 'Chiedi proposta'}
+              </button>
+              {assistantResult && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setAssistantResult(null)}
+                  disabled={assistantBusy}
+                >
+                  Scarta proposta
+                </button>
+              )}
+            </div>
+
+            {assistantError && (
+              <p className="error-banner" role="alert">
+                {assistantError}
+              </p>
+            )}
+            {assistantApplied && (
+              <p className="success-banner" role="status">
+                {assistantApplied}
+              </p>
+            )}
+
+            {assistantResult && (
+              <div
+                className="sim-assistant-result"
+                role="region"
+                aria-label="Proposta dell’assistente"
+              >
+                <div className="sim-assistant-result-head">
+                  <div>
+                    <h3>Proposta pronta</h3>
+                    <p className="muted">
+                      <strong>{assistantResult.proposal.name}</strong> ·{' '}
+                      {assistantResult.proposal.hardware}{' '}
+                      {assistantResult.proposal.firmware_version} ·{' '}
+                      {assistantResult.proposal.language === 'python' ? 'MicroPython' : 'C++'}
+                    </p>
+                  </div>
+                  <span
+                    className={`badge ${assistantResult.compile.success ? 'badge-online' : 'badge-error'}`}
+                  >
+                    {assistantResult.compile.success
+                      ? 'Compilazione verificata'
+                      : 'Compilazione non valida'}
+                  </span>
+                </div>
+                <p>{assistantResult.summary}</p>
+                {assistantResult.notes.length > 0 && (
+                  <ul className="sim-assistant-notes">
+                    {assistantResult.notes.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                )}
+                <p className="muted sim-assistant-stats">
+                  {assistantResult.proposal.circuit.components.length} widget ·{' '}
+                  {assistantResult.proposal.circuit.wires.length} fili ·{' '}
+                  {assistantResult.proposal.code.length} caratteri di firmware ·{' '}
+                  {assistantResult.compile.size_bytes} byte compilati
+                </p>
+                <div className="button-row">
+                  <button type="button" className="primary" onClick={applyAssistantProposal}>
+                    Applica proposta
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setAssistantResult(null)}
+                  >
+                    Scarta proposta
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
 
           <CircuitCanvas
             circuit={{ components: project.components, wires: project.wires }}

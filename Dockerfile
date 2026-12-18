@@ -24,6 +24,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY app ./app
 COPY alembic.ini ./alembic.ini
 COPY migrations ./migrations
+COPY config ./config
 
 # CI stage (Jenkinsfile): dev dependencies, tests, lint config and the deploy
 # script. Never deployed; the runtime stage below does not depend on it.
