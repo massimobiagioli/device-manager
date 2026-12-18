@@ -1206,3 +1206,43 @@ validation.
   bundle contains breadboard rail endpoints `T-15`, board `GND3` and reset
   tooltip `Ripristina il circuito di esempio`; previous `index-DUuqy0BQ.js` no
   longer referenced; `/health` 200. No backend/DB/infra changes.
+
+
+## Anagrafiche: CRUD completo, codice firmware in prima colonna e ZIP boilerplate (2026-12-18)
+
+- Backend: `DELETE /api/v1/hardware/{id}` e `DELETE /api/v1/firmware/{id}`
+  (204 se non referenziati; 409 `hardware_in_use` / `firmware_in_use` con
+  conteggi e invito a disattivare, nessuna cancellazione a cascata; 404 se
+  assenti). Nuovo `GET /api/v1/firmware/{id}/boilerplate`: ZIP deterministico
+  `application/zip`, `Content-Disposition: attachment; filename="boilerplate-<CODE>-<VERSION>.zip"`,
+  `Cache-Control: no-store`; 19 file con firmware C11 bare-metal (`src/` e
+  `include/`, `ROBOTFILE_YAML` statico generato per hardware/codice/versione),
+  Makefile multi-hardware con `help` predefinito e target `build`/`flash`/`clean`
+  per ESP8266, RPI_PICO e MOCK, `AGENTS.md`, `.agents/skills/`, `.docs/` e
+  `README.md`; nessun placeholder o segreto, solo `magicbox.local`.
+- Frontend: CRUD inline su Hardware e Firmware (creazione, modifica con identità
+  immutabile e guardia modifiche non salvate, eliminazione con alertdialog e
+  focus su Annulla, 409 con azione «Disattiva invece», switch di stato nella
+  riga); Firmware con colonna `Codice` in prima posizione e ordinamento
+  predefinito crescente, poi Hardware/Versione/Descrizione/Attivo/Azioni;
+  azione per riga «Scarica Boilerplate» con stato occupato, download blob,
+  toast di successo e toast di errore con Riprova; form con `Codice` come primo
+  campo e allineamento superiore dei campi (`align-items: start`).
+- Test: **218 Python / 113 frontend in 10 file** verdi; Ruff check/format,
+  ESLint, typecheck, build e build con `VITE_BASE_PATH=/device-manager/`
+  puliti. Test interrogativi resi deterministici attendendo il salvataggio del
+  progetto simulatore dopo il caricamento asincrono (risolve il fallimento
+  CI/Jenkins del test elastic wire sul conteggio fili).
+- Deploy: il primo build Jenkins (#99) è fallito sul test frontend raced;
+  corretto con `20e24ee` e ridistribuito. Live verification: bundle
+  `index-CAEaRSed.js` (473.18 kB) e CSS `index-DKEfA_xF.css` serviti,
+  `/health` 200; bundle contiene «Scarica Boilerplate», «Preparazione»,
+  «Eliminare hardware/firmware», «Disattiva invece», «Modifica firmware»,
+  «Codice immutabile.». Endpoint live `GET .../boilerplate` per ESP826 restituisce
+  19 file, header ZIP corretti, `make help` pulito, `make -n flash
+  HW=ESP8266|RPI_PICO` contiene esptool/write_flash ed elf2uf2/picotool.
+  Smoke CRUD live: creazione/modifica/disattivazione/eliminazione di hardware e
+  firmware temporanei, download ZIP con sostituzioni, cleanup completo; 409
+  senza cascata sui fixture ESP826/ESP8266 verificati, catalogo finale 3
+  hardware e 3 firmware intatto. Nessun backend/DB/infra/Gate P oltre al
+  deploy applicativo; M1/M2 restano test-lab.

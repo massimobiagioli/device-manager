@@ -321,3 +321,13 @@ Implementata la specifica UI/UX `ui-ux-catalog-admin.md` e l'ADR-0011.
   mancante) e **113 frontend in 10 file** (CRUD, guard, 409, download, toast
   errore, prima colonna/azioni non ordinabili) verdi; ruff/format/ESLint/
   typecheck/build/base-path puliti. Nessuna modifica DB/migrazioni/infra/Gate P.
+
+## Live deploy note (2026-12-18)
+
+Deployed bundle `index-CAEaRSed.js` includes the full CRUD UI, `Codice` first
+column, `Scarica Boilerplate` download and aligned catalog form. Live ZIP for
+ESP826 contains 19 files (C11 firmware, static RobotFile, multi-hardware
+Makefile, AGENTS.md, skills, docs); CRUD smoke passed with cleanup and the
+three fixture hardware/firmware rows remain intact. Build #99 failed on a raced
+simulator test, fixed in `20e24ee` by waiting for the async project load before
+reading the wire baseline.
