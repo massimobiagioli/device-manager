@@ -1153,3 +1153,6 @@ validation.
   posizioni di breadboard/resistenza/LED/pulsante, board invariata e pieghe;
   suite **214 Python / 100 frontend in 10 file** verde; ESLint/typecheck/build/
   `VITE_BASE_PATH=/device-manager/` puliti. Nessun backend/DB/infra/Gate P toccato.
+- Live verification (`250b833`, bundle `index-DGtdgBMo.js`, 448655 bytes):
+  bundle updated and served (previous `index-CkKisy9e.js` no longer referenced);
+  `/health` 200. No backend/DB/infra changes.
