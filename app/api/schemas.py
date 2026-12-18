@@ -344,7 +344,7 @@ class SimulatorPlaybookRequest(BaseModel):
         max_length=32,
         validation_alias=AliasChoices("firmware_version", "firmwareVersion"),
     )
-    language: str = Field(default="python", max_length=16)
+    language: str = Field(default="c", max_length=16)
     code: str = Field(min_length=1, max_length=50_000)
     components: list[dict[str, Any]] = Field(default_factory=list, max_length=40)
     wires: list[dict[str, Any]] = Field(default_factory=list, max_length=120)

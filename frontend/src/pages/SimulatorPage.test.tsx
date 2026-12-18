@@ -11,8 +11,10 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-const MP_CODE =
-  'ROBOTFILE_YAML = """\nrobotfile: "1"\nname: sim-esp8266\nhardware: ESP8266\nfirmware_version: "1.0.0"\nheartbeat_interval_s: 30\nchannels:\n  - name: telemetry\n    direction: uplink\n    fields:\n      - key: temperature\n        type: number\n        required: true\ncommands:\n  - name: set_relay\n    params:\n      - name: on\n        type: boolean\n        required: true\n"""\nfrom machine import Pin\nRELAY = Pin(5, Pin.OUT)\nTELEMETRY_CHANNEL = "telemetry"\nCOMMAND_SET_RELAY = "set_relay"\n';
+const C_CODE =
+  '#include <stdint.h>\n#include <stdbool.h>\n#include "bsp.h"\nstatic const char ROBOTFILE_YAML[] = "robotfile: \\"1\\"\\nname: sim-esp8266\\nhardware: ESP8266\\nfirmware_version: \\"1.0.0\\"\\n";\nstatic const char TELEMETRY_CHANNEL[] = "telemetry";\nstatic const char COMMAND_SET_RELAY[] = "set_relay";\nint main(void) { for (;;) { } return 0; }\n';
+const PICO_C_CODE =
+  '#include <stdint.h>\n#include "bsp.h"\nstatic const char ROBOTFILE_YAML[] = "robotfile: \\"1\\"\\nname: sim-rpi-pico\\n";\nint main(void) { for (;;) { } return 0; }\n';
 
 const TEMPLATES = {
   items: [
@@ -20,9 +22,9 @@ const TEMPLATES = {
       id: 'ESP8266:1.0.0',
       hardware: 'ESP8266',
       firmware_version: '1.0.0',
-      language: 'python',
-      code: MP_CODE,
-      description: 'Template MicroPython per ESP8266 1.0.0',
+      language: 'c',
+      code: C_CODE,
+      description: 'Template C bare-metal per ESP8266 1.0.0',
       robotfile_name: 'sim-esp8266',
       hardware_description: 'ESP8266 test board',
       firmware_description: 'firmware 1.0.0',
@@ -31,9 +33,9 @@ const TEMPLATES = {
       id: 'RPI_PICO:1.0.0',
       hardware: 'RPI_PICO',
       firmware_version: '1.0.0',
-      language: 'python',
-      code: 'ROBOTFILE_YAML = """\nrobotfile: "1"\nname: sim-rpi-pico\n"""\nfrom machine import Pin\nprint("ok")\n',
-      description: 'Template MicroPython per RPI_PICO 1.0.0',
+      language: 'c',
+      code: PICO_C_CODE,
+      description: 'Template C bare-metal per RPI_PICO 1.0.0',
       robotfile_name: 'sim-rpi-pico',
       hardware_description: 'Pico board',
       firmware_description: 'firmware 1.0.0',
@@ -44,7 +46,7 @@ const TEMPLATES = {
 
 const COMPILE_OK = {
   success: true,
-  language: 'python',
+  language: 'c',
   diagnostics: [],
   artifact_id: 'simfw-esp8266-1.0.0-abcdef123456',
   checksum: 'a'.repeat(64),
@@ -73,8 +75,8 @@ function simDevice(overrides: Record<string, unknown> = {}) {
     hardware_uid: 'sim-abc123',
     hardware: 'ESP8266',
     firmware_version: '1.0.0',
-    language: 'python',
-    code: MP_CODE,
+    language: 'c',
+    code: C_CODE,
     circuit: { components: [], wires: [] },
     compiled_checksum: 'a'.repeat(64),
     compiled_size_bytes: 42,
@@ -123,7 +125,7 @@ interface MockOptions {
 function assistantProposal(project: Record<string, unknown>) {
   const hardware = String(project.hardware || 'ESP8266');
   const firmwareVersion = String(project.firmwareVersion || '1.0.0');
-  const language = 'python';
+  const language = 'c';
   return {
     provider: 'deepseek',
     model: 'deepseek-flash',
@@ -135,11 +137,11 @@ function assistantProposal(project: Record<string, unknown>) {
       firmware_version: firmwareVersion,
       language,
       code:
-        'ROBOTFILE_YAML = """\nrobotfile: "1"\nname: sim-assistito\nhardware: ' +
+        'static const char ROBOTFILE_YAML[] = "robotfile: \\"1\\"\\nname: sim-assistito\\nhardware: ' +
         hardware +
-        '\nfirmware_version: "' +
+        '\\nfirmware_version: \\"' +
         firmwareVersion +
-        '"\n"""\nfrom machine import Pin\nled = Pin(2, Pin.OUT)\nled.value(1)\n',
+        '\\"\\n";\n#include "bsp.h"\nint main(void) { for (;;) { bsp_gpio_write(RELAY_PIN, true); } }\n',
       circuit: {
         components: [
           {
@@ -215,7 +217,7 @@ function playbookResponse(body: Record<string, unknown>) {
     hardware: body.hardware || 'ESP8266',
     hardware_label: 'ESP8266',
     firmware_version: body.firmware_version || '1.0.0',
-    language: 'python',
+    language: 'c',
     difficulty: 'Facile',
     difficulty_level: 1,
     estimated_minutes: 25,
@@ -569,7 +571,7 @@ describe('SimulatorPage workspace', () => {
     expect(screen.getByRole('status', { name: 'Livello zoom' })).toHaveTextContent('100%');
   });
 
-  it('blocks a legacy C++ project and regenerates it from a MicroPython template', async () => {
+  it('blocks a legacy C++ project and regenerates it from a C bare-metal template', async () => {
     window.localStorage.setItem(
       'device-manager.simulator.project.v1',
       JSON.stringify({
@@ -587,7 +589,7 @@ describe('SimulatorPage workspace', () => {
     const user = userEvent.setup();
     renderSimulator();
     await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
-    expect(screen.getByRole('alert')).toHaveTextContent(/non più supportato \(cpp\)/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/non supportato \(cpp\)/);
     expect(
       screen.getAllByRole('button', { name: 'Compila' }).every((button) => button.hasAttribute('disabled')),
     ).toBe(true);
@@ -595,7 +597,7 @@ describe('SimulatorPage workspace', () => {
       'ROBOTFILE_YAML',
     );
     await user.click(
-      screen.getByRole('button', { name: 'Rigenera dal template MicroPython' }),
+      screen.getByRole('button', { name: 'Rigenera dal template C bare-metal' }),
     );
     expect(
       screen.queryByText(/non più supportato/),
@@ -603,6 +605,39 @@ describe('SimulatorPage workspace', () => {
     expect(
       screen.getAllByRole('button', { name: 'Compila' }).some((button) => !button.hasAttribute('disabled')),
     ).toBe(true);
+  });
+
+  it('blocks a legacy MicroPython project and regenerates it from a C bare-metal template', async () => {
+    window.localStorage.setItem(
+      'device-manager.simulator.project.v1',
+      JSON.stringify({
+        name: 'Progetto MicroPython legacy',
+        hardware: 'ESP8266',
+        firmwareVersion: '1.0.0',
+        language: 'python',
+        code: 'from machine import Pin\nROBOTFILE_YAML = """robotfile: \\"1\\""""\n',
+        components: [],
+        wires: [],
+        virtualDeviceId: null,
+      }),
+    );
+    makeFetch();
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    expect(screen.getByRole('alert')).toHaveTextContent(/non supportato \(python\)/);
+    expect(
+      screen.getAllByRole('button', { name: 'Compila' }).every((button) => button.hasAttribute('disabled')),
+    ).toBe(true);
+    await user.click(
+      screen.getByRole('button', { name: 'Rigenera dal template C bare-metal' }),
+    );
+    expect(
+      screen.queryByText(/non supportato/),
+    ).not.toBeInTheDocument();
+    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+      'int main(void)',
+    );
   });
 
   it('compiles firmware, shows diagnostics and loads the other template', async () => {
@@ -613,7 +648,7 @@ describe('SimulatorPage workspace', () => {
     const compileButtons = screen.getAllByRole('button', { name: 'Compila' });
     await user.click(compileButtons[compileButtons.length - 1]);
     expect(await screen.findByText(/Compilazione riuscita/)).toBeInTheDocument();
-    expect(screen.getByText(/simfw-python-abcdef123456/)).toBeInTheDocument();
+    expect(screen.getByText(/simfw-c-abcdef123456/)).toBeInTheDocument();
     expect(screen.getByText(/RobotFile statico/)).toBeInTheDocument();
 
     const editor = screen.getByLabelText('Codice firmware');
@@ -626,21 +661,21 @@ describe('SimulatorPage workspace', () => {
 
     await user.selectOptions(screen.getByLabelText('Template firmware'), 'RPI_PICO:1.0.0');
     expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
-      'machine',
+      'int main(void)',
     );
-    expect(screen.getAllByText(/MicroPython/).length).toBeGreaterThan(0);
-    const compilePython = screen.getAllByRole('button', { name: 'Compila' });
-    await user.click(compilePython[compilePython.length - 1]);
-    expect(await screen.findByText(/simfw-python-abcdef123456/)).toBeInTheDocument();
+    expect(screen.getAllByText(/C bare-metal/).length).toBeGreaterThan(0);
+    const compileC = screen.getAllByRole('button', { name: 'Compila' });
+    await user.click(compileC[compileC.length - 1]);
+    expect(await screen.findByText(/simfw-c-abcdef123456/)).toBeInTheDocument();
     const compileCalls = fetchMock.mock.calls.filter(
       (call) =>
         String(call[0]).endsWith('/api/v1/simulator/compile') &&
-        String(call[1]?.body).includes('"language":"python"'),
+        String(call[1]?.body).includes('"language":"c"'),
     );
     expect(compileCalls.length).toBeGreaterThan(0);
     expect(JSON.parse(String(compileCalls[compileCalls.length - 1]?.[1]?.body))).toMatchObject({
       hardware: 'RPI_PICO',
-      language: 'python',
+      language: 'c',
       circuit: { components: expect.any(Array), wires: expect.any(Array) },
     });
   });
@@ -685,7 +720,7 @@ describe('SimulatorPage virtual device', () => {
       name: 'Progetto simulatore',
       hardware: 'ESP8266',
       firmware_version: '1.0.0',
-      language: 'python',
+      language: 'c',
     });
 
     await user.click(within(devicePanel).getByRole('button', { name: 'Invia heartbeat' }));
@@ -1036,7 +1071,7 @@ describe('Assistente AI', () => {
     expect(sentProject).toMatchObject({
       hardware: 'ESP8266',
       firmwareVersion: '1.0.0',
-      language: 'python',
+      language: 'c',
     });
     expect(form.getAll('file').map((item) => (item as File).name)).toEqual([
       'nota.txt',
@@ -1056,8 +1091,8 @@ describe('Assistente AI', () => {
         components?: Array<{ id: string; properties?: Record<string, unknown> }>;
       };
       expect(stored.name).toBe('Progetto assistito');
-      expect(stored.code).toContain('ROBOTFILE_YAML = """');
-      expect(stored.code).toContain('led = Pin(2, Pin.OUT)');
+      expect(stored.code).toContain('static const char ROBOTFILE_YAML[] = "');
+      expect(stored.code).toContain('bsp_gpio_write');
       expect(stored.components?.find((item) => item.id === 'led-1')?.properties).toMatchObject({
         color: 'blue',
       });
@@ -1120,7 +1155,7 @@ describe('Playbook del circuito', () => {
       name: 'Progetto simulatore',
       hardware: 'ESP8266',
       firmware_version: '1.0.0',
-      language: 'python',
+      language: 'c',
       simulator_device_id: null,
     });
     expect(Array.isArray(playbookRequests[0].components)).toBe(true);

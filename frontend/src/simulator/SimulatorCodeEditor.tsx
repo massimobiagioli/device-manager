@@ -73,7 +73,7 @@ export function SimulatorCodeEditor({
         onKeyDown={handleKeyDown}
       />
       <span id="sim-code-hint" className="sr-only">
-        Editor codice firmware {language === 'python' ? 'MicroPython' : language}. Ctrl+Invio compila. Tab inserisce due spazi.
+        Editor codice firmware {language === 'c' ? 'C bare-metal' : language}. Ctrl+Invio compila. Tab inserisce due spazi.
       </span>
     </div>
   );

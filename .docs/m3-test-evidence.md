@@ -2,8 +2,8 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **209 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **74 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
+- **211 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **75 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -754,7 +754,7 @@ simulator and firmware RAD/IDE:
   `src/pages/SimulatorPage.test.tsx` (4 workspace/virtual/Flash tests) plus
   App route/menu test; widget inspector editing and persisted properties across
   all palette widgets; elastic wire paths/bends/UI and persistence; total
-  **209 Python tests** and **74 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
+  **211 Python tests** and **75 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
 - Embedded assistant live evidence (commit `f4369ae`, bundle
   `index-CpLoxQdQ.js` / `index-CNd7xoWc.css`): assistant panel/upload/apply/
   error strings live; status endpoint returns deepseek/deepseek-chat with
@@ -772,8 +772,8 @@ simulator and firmware RAD/IDE:
   PydanticAI `BinaryContent` image parts to the vision model; PDFs still use
   pypdf extraction; no tesseract/OCR dependency. Backend 8 tests in
   `test_assistant.py` (real/mock image part captured, multi-file, count limit,
-  signature validation, status model deepseek-flash), 209 Python tests total,
-  74 frontend tests; local real DeepSeek vision call with a generated red
+  signature validation, status model deepseek-flash), 211 Python tests total,
+  75 frontend tests; local real DeepSeek vision call with a generated red
   square returned `Rosso` and a valid proposal (board + LED rosso + 220 Ω,
   static ROBOTFILE_YAML), validation `valid`. Live deploy (commit `86c4e82`,
   bundle `index-DXukTxFO.js` / `index-BG1RuItq.css`): status returns
@@ -796,3 +796,74 @@ simulator and firmware RAD/IDE:
   1.0.0 success 501 bytes `simulated: true`, broken C++ returns diagnostic line
   1 col 14; simulator devices total 0; 2 devices, 3 hardware, 6 firmware and
   `/health` unchanged ok.
+
+
+## C11 bare-metal firmware migration (2026-12-18)
+
+Owner direction: **all simulator firmware must be written in C** (no Arduino,
+no C++, no MicroPython), with Krol's binding bare-metal C specification
+(seq3553/seq3566). This supersedes the earlier MicroPython-only templates and
+validation.
+
+- `app/simulator/templates.py`: every active catalog hardware/firmware template
+  (ESP8266, RPI_PICO, ESP32_C3 plus dynamically created boards) is now C11
+  bare-metal: `#include <stdint.h>`, `<stdbool.h>`, `<string.h>`, `"bsp.h"`,
+  static `static const char ROBOTFILE_YAML[] = "...";` module-level literal,
+  channel/command string constants, `#define` pin macros, `int main(void)`
+  with BSP init, `for (;;)` superloop, timer telemetry send, command polling/
+  ack/result, watchdog kick, static allocation and `volatile` relay state.
+  Template language is `"c"`, description says **Template C bare-metal**.
+- `app/simulator/c_source.py`: deterministic C11 lexer/subset validator with
+  Italian line/column diagnostics: rejects MicroPython (`def`, `import`,
+  `from ... import`, `Pin(...)`, `print(...)`, triple quotes), Arduino
+  (`Arduino.h`, `setup/loop`, `pinMode`, `digitalWrite/Read`, `analog*`,
+  `delay/millis`, `Serial`, `String`), C++ (`class`, `namespace`, `template`,
+  `new/delete`, `try/catch/throw`, `using`, `::`, `std::`, etc.), non-allowed
+  headers, unbalanced delimiters, missing `int main(void)` or superloop/ISR,
+  unknown/invented calls outside the documented BSP/libc whitelist, unsafe
+  printf/string functions and dynamic heap allocation; resolves `#define`
+  numeric/string constants for pins and RobotFile coherence.
+- `app/simulator/robotfile.py`: lexer-based extractor for exactly one
+  top-level `static const char ROBOTFILE_YAML[] = "..."` C string literal
+  (YAML v1; rejects missing, macro/variable/call, pointer, non-static/non-const,
+  nested, duplicated, JSON and invalid descriptors).
+- `app/simulator/compiler.py`: `LANGUAGES = {"c"}`; any other language fails
+  with «Tutti i progetti devono essere C11 bare-metal (`c`)»; C subset
+  diagnostics line/column; checksum/size/artifact id for virtual Flash.
+- `app/simulator/compatibility.py`: language `"c"`, C static RobotFile
+  coherence, C string references for channels/commands, pin validation through
+  `bsp_gpio_init/write/read/toggle` numeric/string/`#define` constants against
+  board pinout; shared by compile, Playbook, promotion, Flash and assistant.
+- `app/simulator/service.py`: C language errors/messages; promotion enrolls
+  extracted static YAML; Flash re-extracts and rejects changed descriptor
+  (`robotfile_mismatch`). BSP boundary documented: minimal `bsp.h` for GPIO/
+  timer/UART/watchdog/transport; ESP Wi-Fi/TLS vendor/ROM and Pico W CYW43
+  driver remain outside own bare-metal application; virtual Flash only until
+  Gate P/pinned toolchain.
+- `app/assistant/{schemas,validation,service}.py`: `language: Literal["c"]`;
+  system prompt rewritten as electronics/IoT/C11 bare-metal expert with explicit
+  BSP API whitelist, ban on Arduino/C++/MicroPython/heap/unsafe printf, C
+  RobotFile form, conversion guidance for legacy projects and `notes` rules.
+- Frontend: `SimulatorLanguage = 'c'`; template/editor/assistant/Flash labels
+  **C bare-metal**; editor note documents `static const char ROBOTFILE_YAML[]`;
+  legacy `cpp`/`python` localStorage projects blocked with Italian banner and
+  **Rigenera dal template C bare-metal** action; no MicroPython/C++ template
+  strings.
+- Tests: `tests/test_simulator.py` (6 tests) covers all templates C, compile
+  success, Arduino/C++/MicroPython/invented-call/heap/missing-main rejection,
+  static RobotFile variants, pins/coherence, promotion/ingest/Flash mismatch,
+  ESP32_C3/RPI_PICO and dynamic catalog; added
+  `test_c_bare_metal_rejects_arduino_cpp_micropython_and_unlisted_calls`.
+  `tests/test_assistant.py` (9 tests) adds rejection of Arduino/C++/
+  MicroPython proposals and non-`c` schema languages; `tests/test_playbook.py`
+  (7 tests) runs C projects through validation/kit/HTML/PDF/storage.
+  Frontend `SimulatorPage.test.tsx` 13 tests including legacy C++ and legacy
+  MicroPython banners/regeneration from C template. Totals: **211 Python
+  tests**, **75 frontend tests in 10 files**; ruff/ESLint/typecheck/build and
+  `VITE_BASE_PATH=/device-manager/` build green.
+- Docs updated and synced in `Shared/device-manager/`:
+  `.docs/analysis/simulator-compatibility-robotfile.md`,
+  `.docs/analysis/circuit-simulator.md`, `.docs/analysis/circuit-assistant.md`,
+  `.docs/analysis/circuit-playbook.md`,
+  `.docs/adr/adr-0010-ai-circuit-assistant.md`, README, this evidence file.
+  Live deploy/verification of the C migration is recorded below after deploy.

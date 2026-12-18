@@ -19,10 +19,11 @@ and owner/security sign-off.
 
 - New sidebar entry **Simulatore** under `Operatività` (`/simulator`).
 - Project bar: project name and firmware template selector. Selecting a
-  template (catalog hardware/firmware version) preloads its MicroPython source
-  code containing the static `ROBOTFILE_YAML` literal and synchronizes the
-  board label on the canvas. Legacy C++ projects are blocked with a clear
-  Italian banner and **Rigenera dal template MicroPython** action.
+  template (catalog hardware/firmware version) preloads its C11 bare-metal
+  source code containing the static `static const char ROBOTFILE_YAML[]`
+  literal and synchronizes the board label on the canvas. Legacy C++/Arduino/
+  MicroPython projects are blocked with a clear Italian banner and **Rigenera
+  dal template C bare-metal** action.
 - Circuit workspace:
   - Palette (drag & drop onto canvas, or click to add): Breadboard, hardware
     boards from active catalog templates (ESP8266, RPI_PICO, ESP32_C3), LED,
@@ -107,16 +108,27 @@ and owner/security sign-off.
 - Migration `0008_simulator_devices` adds `simulator_devices` linked 1:1 to
   `devices` (project code, circuit JSON, language, compiled/flashed checksums,
   flashed_at, timestamps).
-- `app/simulator/templates.py`: deterministic MicroPython project templates per
-  active catalog hardware/firmware with embedded static `ROBOTFILE_YAML`.
-- `app/simulator/robotfile.py`: AST extractor enforcing exactly one top-level
-  literal `ROBOTFILE_YAML` (YAML v1, no JSON/dynamic/nested/duplicate).
+- `app/simulator/templates.py`: deterministic C11 bare-metal project templates
+  per active catalog hardware/firmware with embedded static
+  `static const char ROBOTFILE_YAML[] = "..."`, `int main(void)` superloop,
+  minimal `bsp.h` GPIO/timer/transport calls and watchdog.
+- `app/simulator/c_source.py`: deterministic C11 subset lexer/validator
+  (rejects Arduino, C++ and MicroPython; validates headers, delimiters, main
+  loop, allowed BSP/libc calls, no heap/unsafe printf, resolves pin defines).
+- `app/simulator/robotfile.py`: lexer extractor enforcing exactly one top-level
+  static C literal `static const char ROBOTFILE_YAML[] = "..."` (YAML v1, no
+  JSON/dynamic/nested/duplicate).
+- BSP/hardware boundary: `bsp.h` exposes only GPIO/timer/UART/watchdog/Device
+  Manager transport; ESP8266/ESP32-C3 Wi-Fi/TLS remain vendor/ROM and Pico W
+  CYW43 needs its dedicated driver. Real `.bin`/`.uf2` cross toolchain is out of
+  scope; Flash remains virtual until Gate P/toolchain approval.
 - `app/simulator/boards.py`: board pinout aliases and component ports.
 - `app/simulator/compatibility.py`: catalog/board/pin/firmware/descriptor
   coherence validation shared by compile, promotion, Flash and assistant.
-- `app/simulator/compiler.py`: virtual MicroPython compiler
-  (`device-manager-simc-1`): Python `ast.parse`; C++ unsupported; diagnostics
-  with line/column; checksum/size/artifact id.
+- `app/simulator/compiler.py`: virtual C11 bare-metal compiler
+  (`device-manager-simc-1`): accepts only `language: "c"`; Arduino/C++/
+  MicroPython rejected with Italian diagnostics including line/column;
+  checksum/size/artifact id for the virtual Flash artifact.
 - `app/simulator/service.py`: template lookup, compile, promote (existing
   `enroll` service with source-constructed envelope; internal token hash kept,
   plaintext never returned), trusted heartbeat/ingest, Flash update, listing
@@ -140,9 +152,10 @@ and owner/security sign-off.
 
 ## Verification
 
-- `tests/test_simulator.py`: templates (language/template content), compiler
-  success/diagnostics (C++ missing brace/functions, Python syntax, missing
-  template), promotion creates device+credential+descriptor, heartbeat/
+- `tests/test_simulator.py`: templates (C11 bare-metal content/static
+  RobotFile), compiler success/diagnostics (Arduino/C++/MicroPython rejected,
+  unlisted BSP calls/heap/missing main, syntax errors, missing template),
+  promotion creates device+credential+descriptor, heartbeat/
   telemetry/invalid telemetry, command ack/result lifecycle, Flash success and
   failure/unknown device, inactive catalog rejection.
 - `tests/test_migrations.py`: `simulator_devices` table and columns.
@@ -160,7 +173,7 @@ and owner/security sign-off.
   incoming command ack/result, Flash wizard full walk; App route/menu test.
   Backend `tests/test_simulator.py` verifies widget properties survive
   promotion and Flash.
-- Totals: **209 Python tests**, **74 frontend tests in 10 files**;
+- Totals: **211 Python tests**, **75 frontend tests in 10 files**;
   ruff/ESLint/typecheck/`npm run build` and `VITE_BASE_PATH=/device-manager/`
   build green.
 - Live verification fili elastici (commit `3d85fd7`, bundle
@@ -182,9 +195,7 @@ and owner/security sign-off.
   firmware`, `Promuovi a virtual device`, `Template firmware`, `Collega fili`,
   `sim-canvas-surface`, `flash-overlay` and the `Simulatore` menu entry;
   `GET /api/v1/simulator/templates` returns 6 active templates
-  (ESP32_C3/ESP8266 C++, RPI_PICO MicroPython, versions 1.0.0/1.1.0); live
-  compile of the ESP8266 1.0.0 template succeeds (`simfw-esp8266-1.0.0-...`,
-  501 bytes, `simulated: true`) and broken C++ returns success false with
-  diagnostic `(1, 14, Parentesi \`{\` non chiusa)`; migration `0008` applied
+  (historical mixed C++/MicroPython templates, later migrated to C11
+  bare-metal); migration `0008` applied
   (`GET /api/v1/simulator/devices` total 0); 2 existing devices, 3 hardware,
   6 firmware and `/health` remain intact.

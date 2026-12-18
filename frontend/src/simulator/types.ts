@@ -1,4 +1,4 @@
-export type SimulatorLanguage = 'python';
+export type SimulatorLanguage = 'c';
 
 export type ComponentKind =
   | 'breadboard'

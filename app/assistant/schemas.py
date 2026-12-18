@@ -82,7 +82,7 @@ class AssistantProposal(BaseModel):
     summary: str = Field(min_length=1, max_length=1500)
     hardware: str = Field(min_length=1, max_length=64)
     firmware_version: str = Field(min_length=1, max_length=32)
-    language: Literal["python"]
+    language: Literal["c"]
     code: str = Field(min_length=1, max_length=50_000)
     components: list[AssistantComponent] = Field(min_length=1, max_length=40)
     wires: list[AssistantWire] = Field(default_factory=list, max_length=120)
@@ -97,7 +97,7 @@ class AssistantProjectInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     hardware: str = Field(min_length=1, max_length=64)
     firmwareVersion: str = Field(min_length=1, max_length=32)
-    language: Literal["python"]
+    language: Literal["c"]
     code: str = Field(max_length=50_000)
     components: list[AssistantComponent] = Field(default_factory=list, max_length=40)
     wires: list[AssistantWire] = Field(default_factory=list, max_length=120)

@@ -58,7 +58,7 @@ function readStoredProject(): {
         typeof record.hardware === 'string' &&
         typeof record.firmwareVersion === 'string' &&
         typeof record.language === 'string' &&
-        record.language !== 'python' &&
+        record.language !== 'c' &&
         typeof record.code === 'string' &&
         Array.isArray(record.components) &&
         Array.isArray(record.wires)
@@ -426,7 +426,7 @@ export function SimulatorPage() {
     }
     setCompileResult(null);
     setCompileError(null);
-    const isLegacy = (found.language as string) !== 'python';
+    const isLegacy = (found.language as string) !== 'c';
     setLegacyLanguage(isLegacy ? String(found.language) : null);
     setProject({
       name: found.name,
@@ -641,8 +641,8 @@ export function SimulatorPage() {
       {legacyLanguage && (
         <div className="error-banner sim-legacy-banner" role="alert">
           <p>
-            Il progetto usa un linguaggio non più supportato ({legacyLanguage}). I firmware
-            del simulatore devono essere progetti MicroPython con RobotFile statico
+            Il progetto usa un linguaggio non supportato ({legacyLanguage}). I firmware
+            del simulatore devono essere progetti C11 bare-metal con RobotFile statico
             <code> ROBOTFILE_YAML</code> nel sorgente.
           </p>
           <button
@@ -656,7 +656,7 @@ export function SimulatorPage() {
               setLegacyLanguage(null);
             }}
           >
-            Rigenera dal template MicroPython
+            Rigenera dal template C bare-metal
           </button>
         </div>
       )}
@@ -687,7 +687,7 @@ export function SimulatorPage() {
                 {!selectedTemplate && <option value="">Seleziona template...</option>}
                 {templates.map((template) => (
                   <option key={template.id} value={template.id}>
-                    {template.hardware} · {template.firmware_version} · MicroPython
+                    {template.hardware} · {template.firmware_version} · C bare-metal
                   </option>
                 ))}
               </select>
@@ -864,7 +864,7 @@ export function SimulatorPage() {
                     <p className="muted">
                       <strong>{assistantResult.proposal.name}</strong> ·{' '}
                       {assistantResult.proposal.hardware}{' '}
-                      {assistantResult.proposal.firmware_version} · MicroPython
+                      {assistantResult.proposal.firmware_version} · C bare-metal
                     </p>
                   </div>
                   <span
@@ -917,7 +917,7 @@ export function SimulatorPage() {
                 <div>
                   <h2 id="sim-code-heading">Editor firmware</h2>
                   <p className="muted">
-                    MicroPython · {project.hardware} {project.firmwareVersion} · Ctrl+Invio
+                    C bare-metal · {project.hardware} {project.firmwareVersion} · Ctrl+Invio
                     per compilare
                   </p>
                 </div>
@@ -931,9 +931,10 @@ export function SimulatorPage() {
                 </button>
               </div>
               <p className="muted sim-robotfile-note" role="note">
-                <strong>RobotFile statico.</strong> È definito nel progetto MicroPython come
-                costante <code>ROBOTFILE_YAML</code> (YAML v1): il server lo estrae via AST e
-                verifica hardware, firmware, board, pin e coerenza con il firmware.
+                <strong>RobotFile statico.</strong> È definito nel progetto C bare-metal come
+                costante <code>static const char ROBOTFILE_YAML[]</code> (YAML v1): il server
+                la estrae dal sorgente e verifica hardware, firmware, board, pin e coerenza
+                con il firmware.
               </p>
               <SimulatorCodeEditor
                 code={project.code}

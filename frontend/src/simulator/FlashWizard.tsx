@@ -226,7 +226,7 @@ export function FlashWizard({
                 </div>
                 <div>
                   <dt>Linguaggio</dt>
-                  <dd>MicroPython</dd>
+                  <dd>C bare-metal</dd>
                 </div>
                 <div>
                   <dt>Circuito</dt>
@@ -248,7 +248,7 @@ export function FlashWizard({
               )}
               <p className="muted">
                 RobotFile statico: deve essere definito in <code>ROBOTFILE_YAML</code> dentro
-                il progetto MicroPython e superare la verifica di compatibilità con hardware,
+                il progetto C bare-metal e superare la verifica di compatibilità con hardware,
                 firmware, board e pin.
               </p>
               <p className="warning-banner" role="note">
@@ -264,7 +264,7 @@ export function FlashWizard({
               <h3 id="flash-step2-title">Compila il firmware</h3>
               <p className="muted">
                 Precompilazione di {project.hardware} {project.firmwareVersion} (
-                MicroPython).
+                C bare-metal).
               </p>
               <div className="button-row">
                 <button

@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-import ast
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.simulator.boards import COMPONENT_PORTS, component_ports, pin_exists
+from app.simulator.c_source import CSourceError, extract_pin_uses, tokenize_c
 from app.simulator.robotfile import (
     RobotFileExtractionError,
     StaticRobotFile,
     extract_static_robotfile,
 )
 
-SUPPORTED_LANGUAGE = "python"
+SUPPORTED_LANGUAGE = "c"
 ALLOWED_COMPONENT_KINDS = frozenset(
     {"breadboard", "board", "led", "resistor", "pushbutton", "power"}
 )
@@ -128,56 +128,23 @@ def _circuit_errors(circuit: dict[str, Any], hardware: str) -> list[str]:
 def _firmware_pin_errors(code: str, hardware: str) -> list[str]:
     errors: list[str] = []
     try:
-        tree = ast.parse(code)
-    except SyntaxError:
-        return errors
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        name = (
-            func.id
-            if isinstance(func, ast.Name)
-            else func.attr
-            if isinstance(func, ast.Attribute)
-            else None
-        )
-        if name != "Pin":
-            continue
-        argument: ast.expr | None = node.args[0] if node.args else None
-        if argument is None:
-            for keyword in node.keywords:
-                if keyword.arg in {"id", "pin"}:
-                    argument = keyword.value
-                    break
-        if argument is None:
-            continue
-        value: object
-        if isinstance(argument, ast.Constant) and isinstance(argument.value, (str, int)):
-            value = argument.value
-        else:
+        uses, _defines = extract_pin_uses(code)
+    except CSourceError as exc:
+        return [f"Riga {exc.line}: {exc.message}"]
+    for use in uses:
+        if not pin_exists(hardware, use.value):
             errors.append(
-                f"Riga {node.lineno}: il pin usato da `Pin(...)` non è una costante "
-                f"verificabile sul pinout di `{hardware}`."
-            )
-            continue
-        if not pin_exists(hardware, value):  # type: ignore[arg-type]
-            errors.append(
-                f"Riga {node.lineno}: pin firmware `{value}` inesistente sulla board `{hardware}`."
+                f"Riga {use.line}: pin firmware `{use.value}` inesistente sulla board `{hardware}`."
             )
     return errors
 
 
 def _string_literals(code: str) -> set[str]:
     try:
-        tree = ast.parse(code)
-    except SyntaxError:
+        tokens = tokenize_c(code)
+    except CSourceError:
         return set()
-    return {
-        node.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Constant) and isinstance(node.value, str)
-    }
+    return {token.value for token in tokens if token.kind == "STRING"}
 
 
 def _descriptor_coherence_errors(
@@ -201,13 +168,13 @@ def _descriptor_coherence_errors(
         if channel.name not in literals:
             errors.append(
                 f"Il canale `{channel.name}` dichiarato nel RobotFile statico non è "
-                "referenziato dal firmware MicroPython."
+                "referenziato dal firmware C bare-metal."
             )
     for command in descriptor.commands:
         if command.name not in literals:
             errors.append(
                 f"Il comando `{command.name}` dichiarato nel RobotFile statico non è "
-                "referenziato dal firmware MicroPython."
+                "referenziato dal firmware C bare-metal."
             )
     return errors
 
@@ -227,7 +194,8 @@ def validate_project_compatibility(
     if resolved != SUPPORTED_LANGUAGE:
         result.errors.append(
             f"Linguaggio firmware non supportato `{resolved}`: tutti i progetti devono "
-            "essere MicroPython (`python`). Seleziona un template MicroPython o rigeneralo."
+            "essere C11 bare-metal (`c`), non Arduino/C++ o MicroPython. Seleziona un "
+            "template C bare-metal o rigeneralo."
         )
         return result
 

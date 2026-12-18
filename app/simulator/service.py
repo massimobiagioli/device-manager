@@ -289,8 +289,8 @@ def promote_device(
         raise SimulatorError(
             422,
             "Linguaggio firmware non supportato",
-            "Tutti i progetti devono essere MicroPython (`python`). Seleziona un "
-            "template MicroPython o rigeneralo.",
+            "Tutti i progetti devono essere C11 bare-metal (`c`), non Arduino/C++ o "
+            "MicroPython. Seleziona un template C bare-metal o rigeneralo.",
             "invalid_language",
         )
     clean_circuit = _normalize_circuit(circuit)
@@ -308,7 +308,7 @@ def promote_device(
         raise SimulatorError(
             422,
             "RobotFile statico mancante",
-            "Il progetto MicroPython deve definire ROBOTFILE_YAML statico.",
+            "Il progetto C bare-metal deve definire la costante statica ROBOTFILE_YAML.",
             "compile_failed",
         )
     hardware_uid = f"sim-{uuid.uuid4().hex[:12]}"
@@ -399,8 +399,8 @@ def flash_device(
         raise SimulatorError(
             422,
             "Linguaggio firmware non supportato",
-            "Tutti i progetti devono essere MicroPython (`python`). Seleziona un "
-            "template MicroPython o rigeneralo.",
+            "Tutti i progetti devono essere C11 bare-metal (`c`), non Arduino/C++ o "
+            "MicroPython. Seleziona un template C bare-metal o rigeneralo.",
             "invalid_language",
         )
     effective_circuit = _normalize_circuit(circuit if circuit is not None else row.circuit)
@@ -418,7 +418,7 @@ def flash_device(
         raise SimulatorError(
             422,
             "RobotFile statico mancante",
-            "Il progetto MicroPython deve definire ROBOTFILE_YAML statico.",
+            "Il progetto C bare-metal deve definire la costante statica ROBOTFILE_YAML.",
             "compile_failed",
         )
     device = session.get(Device, row.device_id)

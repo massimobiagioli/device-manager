@@ -157,7 +157,7 @@ on the virtual workbench.
   invalid board/RobotFile/language/shape/hardware rejections create nothing;
   storage failure 503; retention keeps latest 2 revisions/removes old files;
   missing Playbook 404. `tests/test_migrations.py` verifies the new table and
-  columns. Total **209 Python tests**; ruff check/format green.
+  columns. Total **211 Python tests**; ruff check/format green.
 - Frontend `SimulatorPage.test.tsx` adds Playbook panel generation/kit/
   warnings/links/download/close and Italian error/Riprova tests; total
   **74 frontend tests in 10 files**; ESLint, typecheck, build and
@@ -183,7 +183,9 @@ on the virtual workbench.
   keys (vault + Portainer only, never chat/repo/logs) and the compose mapping
   (`a223ffa`) passes them to the container; all 4 stack services healthy.
   Live API calls against `https://magicbox.local/device-manager`:
-  - ESP8266 1.0.0 Python project `Serra intelligente S3`: `POST
+  - ESP8266 1.0.0 project `Serra intelligente S3` (then MicroPython before
+    the C11 bare-metal migration; Playbook validates current C projects the
+    same way): `POST
     /api/v1/simulator/playbook` → **201**, revision 1,
     `storage: {backend: "s3", path:
     "s3://device-manager-playbooks/device-manager/playbooks/project-serra-intelligente-s3/0001-b9aba75e9913"}`;

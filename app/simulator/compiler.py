@@ -7,15 +7,15 @@ identity (checksum + size) used by the virtual Flash wizard.
 
 from __future__ import annotations
 
-import ast
 import hashlib
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.clock import ensure_utc, iso_utc, utcnow
+from app.simulator.c_source import CSourceError, analyze_c_source
 
-LANGUAGES = {"python"}
+LANGUAGES = {"c"}
 MAX_FIRMWARE_LENGTH = 50_000
 COMPILER_NAME = "device-manager-simc-1"
 
@@ -68,22 +68,11 @@ def _diagnostic(line: int, column: int, message: str, severity: str = "error") -
     )
 
 
-def _check_python_syntax(code: str) -> list[CompileDiagnostic]:
+def _check_c_bare_metal(code: str) -> list[CompileDiagnostic]:
     try:
-        tree = ast.parse(code)
-    except SyntaxError as exc:
-        message = exc.msg or "Errore di sintassi Python"
-        return [
-            _diagnostic(
-                int(exc.lineno or 1),
-                int(exc.offset or 1),
-                f"Errore di sintassi Python: {message}",
-            )
-        ]
-    except ValueError as exc:
-        return [_diagnostic(1, 1, f"Errore di sintassi Python: {exc}")]
-    if not tree.body:
-        return [_diagnostic(1, 1, "Il firmware Python è vuoto")]
+        analyze_c_source(code)
+    except CSourceError as exc:
+        return [_diagnostic(exc.line, exc.column, exc.message)]
     return []
 
 
@@ -111,7 +100,7 @@ def compile_firmware(
                     1,
                     1,
                     f"Linguaggio firmware non supportato `{language}`. Tutti i progetti "
-                    "devono essere MicroPython (`python`).",
+                    "devono essere C11 bare-metal (`c`).",
                 )
             ],
             compiled_at=current,
@@ -121,7 +110,7 @@ def compile_firmware(
         return CompileResult(
             success=False,
             language=resolved_language,
-            diagnostics=[_diagnostic(1, 1, "Il codice firmware è vuoto")],
+            diagnostics=[_diagnostic(1, 1, "Il codice firmware C è vuoto")],
             size_bytes=len(encoded),
             compiled_at=current,
         )
@@ -149,7 +138,7 @@ def compile_firmware(
             size_bytes=len(encoded),
             compiled_at=current,
         )
-    diagnostics = _check_python_syntax(code)
+    diagnostics = _check_c_bare_metal(code)
     if any(item.severity == "error" for item in diagnostics):
         return CompileResult(
             success=False,

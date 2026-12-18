@@ -118,7 +118,7 @@ def _payload_by_client(client, **overrides) -> dict:
         "name": "Serra intelligente",
         "hardware": "esp32",
         "firmware_version": "1.0.0",
-        "language": "python",
+        "language": "c",
         "code": template["code"],
         "components": _circuit()["components"],
         "wires": _circuit()["wires"],
@@ -140,7 +140,7 @@ def test_playbook_generates_dynamic_kit_steps_html_pdf_and_reuses_snapshot(
     assert body["project_name"] == "Serra intelligente"
     assert body["hardware"] == "esp32"
     assert body["firmware_version"] == "1.0.0"
-    assert body["language"] == "python"
+    assert body["language"] == "c"
     assert len(body["content_hash"]) == 64
     assert body["kit_count"] == 5 + 6
     assert body["steps_count"] >= 10
@@ -291,7 +291,12 @@ def test_playbook_rejects_incompatible_projects_and_storage_failures(
     assert response.json()["code"] == "playbook_invalid_project"
     assert any("Board `board-1` incompatibile" in err for err in response.json()["errors"])
 
-    missing_rf = template["code"][template["code"].index("from machine") :]
+    robotfile_line = next(
+        line
+        for line in template["code"].splitlines(keepends=True)
+        if line.startswith("static const char ROBOTFILE_YAML")
+    )
+    missing_rf = template["code"].replace(robotfile_line, "", 1)
     response = client.post(
         "/api/v1/simulator/playbook", json=_payload_by_client(client, code=missing_rf)
     )

@@ -13,7 +13,7 @@ from app.descriptor.parser import canonical_yaml
 from app.persistence.models import Firmware, Hardware
 from app.simulator.robotfile import extract_static_robotfile
 
-PYTHON_LANGUAGE = "python"
+C_LANGUAGE = "c"
 
 
 @dataclass(frozen=True)
@@ -43,8 +43,8 @@ class FirmwareTemplate:
 
 
 def language_for_hardware(hardware_code: str) -> str:
-    """All simulator firmware projects are MicroPython."""
-    return PYTHON_LANGUAGE
+    """All simulator firmware projects are C11 bare-metal."""
+    return C_LANGUAGE
 
 
 def robotfile_name_for_hardware(hardware_code: str) -> str:
@@ -53,53 +53,96 @@ def robotfile_name_for_hardware(hardware_code: str) -> str:
     return name[:63].rstrip("-") or "sim-board"
 
 
+def _c_string_literal(text: str) -> str:
+    escaped = (
+        text.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
 def _recipe_code(hardware_code: str, firmware_version: str) -> str:
     from app.simulator.boards import firmware_pins
 
     relay_pin, sensor_pin = firmware_pins(hardware_code)
     return (
-        f"# Device Manager Firmware Template - {hardware_code} {firmware_version}\n"
-        "# Progetto MicroPython con RobotFile statico (YAML v1) incorporato.\n"
-        "from machine import Pin\n"
-        "import time\n"
+        f"/* Device Manager Firmware Template - {hardware_code} {firmware_version}\n"
+        " * C11 bare-metal project with static RobotFile (YAML v1).\n"
+        " * BSP boundary: startup, superloop and GPIO logic are ours; bsp.h wraps the\n"
+        " * minimal GPIO/timer/transport layer, while Wi-Fi/TLS stay in vendor/ROM.\n"
+        " */\n"
+        "#include <stdint.h>\n"
+        "#include <stdbool.h>\n"
+        "#include <string.h>\n"
+        '#include "bsp.h"\n'
         "\n"
-        f'TELEMETRY_CHANNEL = "telemetry"\n'
-        f'COMMAND_SET_RELAY = "set_relay"\n'
-        f'COMMAND_READ_SENSOR = "read_sensor"\n'
+        'static const char TELEMETRY_CHANNEL[] = "telemetry";\n'
+        'static const char COMMAND_SET_RELAY[] = "set_relay";\n'
+        'static const char COMMAND_READ_SENSOR[] = "read_sensor";\n'
+        f"#define RELAY_PIN {relay_pin}u\n"
+        f"#define SENSOR_PIN {sensor_pin}u\n"
         "\n"
-        f"RELAY = Pin({relay_pin}, Pin.OUT)\n"
-        f"SENSOR_PIN = {sensor_pin}\n"
+        "{robotfile_declaration}"
         "\n"
+        "static volatile bool g_relay_on = false;\n"
         "\n"
-        "def read_temperature():\n"
-        "    return 24.5\n"
+        "static int32_t read_temperature(void) {\n"
+        "    (void)SENSOR_PIN;\n"
+        "    return 245; /* 24.5 degC in tenths */\n"
+        "}\n"
         "\n"
+        "static void handle_command(const char *name, bool relay_on) {\n"
+        "    if (strcmp(name, COMMAND_SET_RELAY) == 0) {\n"
+        "        g_relay_on = relay_on;\n"
+        "        bsp_gpio_write(RELAY_PIN, relay_on ? BSP_GPIO_HIGH : BSP_GPIO_LOW);\n"
+        "        bsp_transport_command_result(name, true);\n"
+        "        return;\n"
+        "    }\n"
+        "    if (strcmp(name, COMMAND_READ_SENSOR) == 0) {\n"
+        "        bsp_telemetry_send(TELEMETRY_CHANNEL, read_temperature(), g_relay_on);\n"
+        "        bsp_transport_command_result(name, true);\n"
+        "        return;\n"
+        "    }\n"
+        "    bsp_transport_command_result(name, false);\n"
+        "}\n"
         "\n"
-        "def handle_command(name, params):\n"
-        "    if name == COMMAND_SET_RELAY:\n"
-        '        RELAY.value(1 if params.get("on") else 0)\n'
-        "        return True\n"
-        "    if name == COMMAND_READ_SENSOR:\n"
-        "        return read_temperature()\n"
-        "    return False\n"
+        "int main(void) {\n"
+        "    uint32_t last_telemetry = 0u;\n"
+        "    char command[24];\n"
         "\n"
+        "    bsp_init();\n"
+        "    bsp_gpio_init(RELAY_PIN, BSP_GPIO_MODE_OUTPUT);\n"
+        "    bsp_gpio_init(SENSOR_PIN, BSP_GPIO_MODE_INPUT);\n"
+        "    bsp_gpio_write(RELAY_PIN, BSP_GPIO_LOW);\n"
         "\n"
-        "def main():\n"
-        "    while True:\n"
-        "        relay_on = RELAY.value() == 1\n"
-        "        print(TELEMETRY_CHANNEL, read_temperature(), relay_on)\n"
-        "        time.sleep(1)\n"
-        "\n"
-        "\n"
-        'if __name__ == "__main__":\n'
-        "    main()\n"
+        "    for (;;) {\n"
+        "        if (bsp_transport_poll_command(command, sizeof(command))) {\n"
+        "            bool relay_on = g_relay_on;\n"
+        "            handle_command(command, relay_on);\n"
+        "            bsp_transport_command_ack(command, true);\n"
+        "        }\n"
+        "        uint32_t now = bsp_timer_ticks();\n"
+        "        if ((uint32_t)(now - last_telemetry) >= 1000u) {\n"
+        "            last_telemetry = now;\n"
+        "            g_relay_on = bsp_gpio_read(RELAY_PIN) != BSP_GPIO_LOW;\n"
+        "            bsp_telemetry_send(TELEMETRY_CHANNEL, read_temperature(), g_relay_on);\n"
+        "        }\n"
+        "        bsp_watchdog_kick();\n"
+        "        bsp_timer_delay_ms(10u);\n"
+        "    }\n"
+        "    return 0;\n"
+        "}\n"
     )
 
 
 def firmware_code(hardware_code: str, firmware_version: str) -> str:
     yaml_source = canonical_yaml(robotfile_document(hardware_code, firmware_version))
-    return f'ROBOTFILE_YAML = """\n{yaml_source}"""\n\n' + _recipe_code(
-        hardware_code, firmware_version
+    declaration = f"static const char ROBOTFILE_YAML[] = {_c_string_literal(yaml_source)};\n"
+    return _recipe_code(hardware_code, firmware_version).replace(
+        "{robotfile_declaration}", declaration
     )
 
 
@@ -119,7 +162,7 @@ def build_template(
         firmware_version=firmware_version,
         language=language,
         code=code,
-        description=f"Template MicroPython per {hardware_code} {firmware_version}",
+        description=f"Template C bare-metal per {hardware_code} {firmware_version}",
         robotfile_name=static_robotfile.name,
         hardware_description=hardware_description,
         firmware_description=firmware_description,

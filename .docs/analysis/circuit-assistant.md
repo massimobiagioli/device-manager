@@ -55,17 +55,18 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
   with explicit component/property/port schemas, current-project input model,
   response/status models.
 - `app/assistant/validation.py`: server-side authoritative validation (all
-  firmware proposals are MicroPython-only with a static top-level
-  `ROBOTFILE_YAML` YAML v1 constant extracted via AST; the full simulator
-  compatibility validator is shared and enforced in the PydanticAI output
-  validator and again in the endpoint):
+  firmware proposals are C11 bare-metal-only with a static top-level
+  `static const char ROBOTFILE_YAML[] = "..."` YAML v1 constant extracted by
+  the C lexer; the full simulator compatibility validator is shared and
+  enforced in the PydanticAI output validator and again in the endpoint):
   - active catalog hardware/firmware pair and template language match;
   - exactly one board widget matching the selected hardware;
   - unique component/wire/bend IDs and supported widget kinds;
   - widget properties restricted per kind, bounded coordinates/values;
   - wire endpoints reference existing components and valid board/widget ports;
     hex colours; max 6 bends per wire;
-  - virtual compiler (`compile_firmware`) must pass for proposed code.
+  - virtual C11 bare-metal compiler (`compile_firmware`) must pass for proposed
+    code; Arduino/C++/MicroPython proposals are rejected even when requested.
   `normalize_proposal` fills defaults (LED red, resistor 220 Ω, button NO, power
   3.3 V, breadboard white, board blue, labels) and keeps wire aliases (`from`/`to`).
 - `app/assistant/service.py`: builds a PydanticAI `Agent` with DeepSeek model
@@ -111,21 +112,21 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
 
 ## Verification
 
-- Backend `tests/test_assistant.py` (8 tests): config file/model override/
+- Backend `tests/test_assistant.py` (9 tests): config file/model override/
   validation errors (default `deepseek-flash`, image-capable profile),
   proposal validation (board, catalog, language, ports, duplicates, properties,
-  compiler), normalization, attachment extraction (md, PDF, truncation,
-  size/type/MIME, valid PNG/JPEG/WebP signatures, invalid images), status and
-  missing-key 503, injected-model proposal endpoint (alias serialization, no
-  device persisted, invalid project 422), untrusted text attachment context +
-  80 KB upload allowed/truncated + bad file rejected, image + multiple files
-  sent to the model as `BinaryContent` with untrusted context and count limit,
-  output validator retry then success and persistent-invalid 422. Total
-  **209 Python tests**.
+  compiler; Arduino/C++/MicroPython proposals rejected), normalization,
+  attachment extraction (md, PDF, truncation, size/type/MIME, valid PNG/JPEG/WebP
+  signatures, invalid images), status and missing-key 503, injected-model
+  proposal endpoint (alias serialization, no device persisted, invalid project
+  422), untrusted text attachment context + 80 KB upload allowed/truncated + bad
+  file rejected, image + multiple files sent to the model as `BinaryContent`
+  with untrusted context and count limit, output validator retry then success
+  and persistent-invalid 422. Total **211 Python tests**.
 - Frontend tests: `SimulatorPage.test.tsx` assistant status/model/file+photo
   selection (multiple, list, remove)/prompt submission/apply proposal/
   missing-key disabled/error handling; `api.test.ts` multipart CSRF/
-  no-JSON-content-type/status. Total **74 frontend tests in 10 files**; lint,
+  no-JSON-content-type/status. Total **75 frontend tests in 10 files**; lint,
   typecheck, build and `VITE_BASE_PATH=/device-manager/` build green.
 - Live verification (commit `f4369ae`, bundle `index-CpLoxQdQ.js` /
   `index-CNd7xoWc.css`): bundle/CSS contain `Assistente AI`, `Chiedi proposta`,
@@ -143,14 +144,16 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
   `Shared/device-manager/.env.app.local`, permissions 600), a real
   `run_assistant_proposal` call against the live configured `deepseek-chat`
   returned a valid structured proposal. After the MicroPython/static-RobotFile
-  update the run returned a MicroPython project with static `ROBOTFILE_YAML`,
-  board + 220 Ω resistor + red LED on D1→resistor→LED→GND, compile success
-  (1559 bytes) and valid compatibility. No secret was printed or committed.
+  update (later superseded by C11 bare-metal) the run returned MicroPython with
+  static `ROBOTFILE_YAML` and valid compatibility; no secret was printed or
+  committed.
 - Real vision verification (local, 2026-12-18, `deepseek-flash`): direct
   DeepSeek API check with a generated red square returned `Rosso`; full
   PydanticAI `run_assistant_proposal`-equivalent run with the image attached
   returned a valid proposal (summary explicitly identified the red square,
-  board + LED + 220 Ω resistor, static `ROBOTFILE_YAML`, validation `valid`).
+  board + LED + 220 Ω resistor, static `ROBOTFILE_YAML`, validation `valid`
+  with the then-current MicroPython template; the assistant is now C11
+  bare-metal-only).
   Earlier `deepseek-chat` runs failed with truncated reasoning under the old
   4096-token output budget; `deepseek-flash` needs the raised 32768 limit.
 - Live verification after the photo/vision update (commit `86c4e82`, bundle

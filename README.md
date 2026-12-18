@@ -71,7 +71,7 @@ app/
   main.py       API app factory (`uvicorn app.main:app`)
   celery_app.py Celery app: AMQPS broker, durable `dm.celery`, Beat schedule
   tasks.py      Celery tasks: ingest, command dispatch, heartbeat/sweeps/rollups/retention
-  simulator/    MicroPython templates with static ROBOTFILE_YAML, compatibility, virtual compiler, virtual device service, Playbook generator/HTML/PDF
+  simulator/    C11 bare-metal templates with static ROBOTFILE_YAML, compatibility, virtual compiler, virtual device service, Playbook generator/HTML/PDF
   assistant/    PydanticAI + DeepSeek circuit assistant, config loader, validation, attachments
 config/         non-secret assistant model configuration (assistant.yaml)
   ingest_gateway.py raw ingress relay (`python -m app.ingest_gateway`) -> Celery tasks
@@ -175,12 +175,15 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
 - `GET /api/v1/simulator/templates`, `POST /api/v1/simulator/compile` (requires `circuit`),
   `GET/POST /api/v1/simulator/devices`, `GET /api/v1/simulator/devices/{id}`,
   `POST /api/v1/simulator/devices/{id}/ingest`, `POST /api/v1/simulator/devices/{id}/flash`
-  — MicroPython circuit simulator projects with static `ROBOTFILE_YAML` in the source,
-  server-side hardware/firmware/board/pin/RobotFile compatibility validation,
-  deterministic virtual compiler, virtual device promotion (real registry device
-  with the extracted static descriptor + trusted simulator ingress for
-  heartbeat/channel_data/command_ack/command_result), and the virtual Flash
-  wizard endpoint. No physical hardware is flashed; test-lab only. See
+  — C11 bare-metal circuit simulator projects (`language: "c"`) with static
+  `static const char ROBOTFILE_YAML[] = "..."` in the source, server-side
+  hardware/firmware/board/pin/RobotFile compatibility validation, deterministic
+  virtual C11 subset compiler (rejects Arduino/C++ and MicroPython), virtual
+  device promotion (real registry device with the extracted static descriptor +
+  trusted simulator ingress for heartbeat/channel_data/command_ack/
+  command_result), and the virtual Flash wizard endpoint. BSP boundary: minimal
+  `bsp.h` wraps GPIO/timer/transport while ESP Wi-Fi/TLS and Pico W CYW43 stay
+  vendor/driver code; no physical hardware is flashed; test-lab only. See
   `.docs/analysis/circuit-simulator.md` and `.docs/analysis/simulator-compatibility-robotfile.md`.
 - `GET /api/v1/devices` — filters `status`, `online`, `hardware` (catalog code
   or hardware code observed on a device), `firmware_version`, `compatible`

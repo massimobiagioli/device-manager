@@ -5,6 +5,7 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from pydantic_ai.messages import BinaryContent, ToolCallPart
 from pydantic_ai.models import ModelResponse
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -31,7 +32,7 @@ def _proposal_dict(**overrides) -> dict:
         "summary": "Ho aggiunto un LED verde con resistenza da 330 ohm collegato a D3.",
         "hardware": "esp32",
         "firmware_version": "1.0.0",
-        "language": "python",
+        "language": "c",
         "code": firmware_code("esp32", "1.0.0"),
         "components": [
             {
@@ -100,7 +101,7 @@ def _project_input_dict() -> dict:
         "name": "Progetto corrente",
         "hardware": "esp32",
         "firmwareVersion": "1.0.0",
-        "language": "python",
+        "language": "c",
         "code": firmware_code("esp32", "1.0.0"),
         "components": [
             {
@@ -123,14 +124,14 @@ def _template_infos() -> list[AssistantTemplateInfo]:
         AssistantTemplateInfo(
             hardware="esp32",
             firmware_version="1.0.0",
-            language="python",
-            description="Template MicroPython per esp32 1.0.0",
+            language="c",
+            description="Template C bare-metal per esp32 1.0.0",
         ),
         AssistantTemplateInfo(
             hardware="rpi_pico",
             firmware_version="1.0.0",
-            language="python",
-            description="Template python per rpi_pico 1.0.0",
+            language="c",
+            description="Template C bare-metal per rpi_pico 1.0.0",
         ),
     ]
 
@@ -270,15 +271,22 @@ def test_validation_rejects_incompatible_catalog_board_ports_and_firmware() -> N
     assert not result.valid
     assert any("Compilazione firmware fallita" in error for error in result.errors)
 
-    missing_robotfile = _proposal_dict(
-        code=_proposal_dict()["code"][_proposal_dict()["code"].index("from machine") :]
+    robotfile_line = next(
+        line
+        for line in _proposal_dict()["code"].splitlines(keepends=True)
+        if line.startswith("static const char ROBOTFILE_YAML")
     )
+    missing_robotfile = _proposal_dict(code=_proposal_dict()["code"].replace(robotfile_line, "", 1))
     result = validate_proposal(AssistantProposal.model_validate(missing_robotfile), templates)
     assert not result.valid
     assert any("RobotFile statico mancante" in error for error in result.errors)
 
     dynamic_robotfile = _proposal_dict(
-        code=_proposal_dict()["code"].replace('ROBOTFILE_YAML = """', 'ROBOTFILE_YAML = f"""', 1)
+        code=_proposal_dict()["code"].replace(
+            'static const char ROBOTFILE_YAML[] = "',
+            "static const char ROBOTFILE_YAML[] = SOME_MACRO; // ",
+            1,
+        )
     )
     result = validate_proposal(AssistantProposal.model_validate(dynamic_robotfile), templates)
     assert not result.valid
@@ -295,7 +303,9 @@ def test_validation_rejects_incompatible_catalog_board_ports_and_firmware() -> N
 
     missing_channel = _proposal_dict(
         code=_proposal_dict()["code"].replace(
-            'TELEMETRY_CHANNEL = "telemetry"', 'TELEMETRY_CHANNEL = "other"', 1
+            'static const char TELEMETRY_CHANNEL[] = "telemetry";',
+            'static const char TELEMETRY_CHANNEL[] = "other";',
+            1,
         )
     )
     result = validate_proposal(AssistantProposal.model_validate(missing_channel), templates)
@@ -303,7 +313,7 @@ def test_validation_rejects_incompatible_catalog_board_ports_and_firmware() -> N
     assert any("canale `telemetry`" in error for error in result.errors)
 
     bad_firmware_pin = _proposal_dict(
-        code=_proposal_dict()["code"].replace("Pin(2, Pin.OUT)", "Pin(99, Pin.OUT)", 1)
+        code=_proposal_dict()["code"].replace("#define RELAY_PIN 2u", "#define RELAY_PIN 99u", 1)
     )
     result = validate_proposal(AssistantProposal.model_validate(bad_firmware_pin), templates)
     assert not result.valid
@@ -335,6 +345,37 @@ def test_validation_rejects_incompatible_catalog_board_ports_and_firmware() -> N
     assert normalized.components[0].label == "esp32"
     assert normalized.components[1].properties.color == "red"
     assert normalized.components[1].label == "LED"
+
+
+def test_validation_rejects_arduino_cpp_and_micropython_proposals() -> None:
+    templates = _template_infos()
+    with pytest.raises(ValidationError):
+        AssistantProposal.model_validate(_proposal_dict(language="python"))
+    with pytest.raises(ValidationError):
+        AssistantProposal.model_validate(_proposal_dict(language="cpp"))
+
+    arduino = _proposal_dict(
+        code="#include <Arduino.h>\nvoid setup() { pinMode(1, OUTPUT); }\n"
+        "void loop() { digitalWrite(1, HIGH); }\n"
+    )
+    result = validate_proposal(AssistantProposal.model_validate(arduino), templates)
+    assert not result.valid
+    assert any("Arduino" in error for error in result.errors)
+
+    cpp = _proposal_dict(
+        code='#include <stdint.h>\nstatic const char ROBOTFILE_YAML[] = "robotfile: \\"1\\"";\n'
+        "class Led { public: int pin; };\nint main(void) { for (;;) {} }\n"
+    )
+    result = validate_proposal(AssistantProposal.model_validate(cpp), templates)
+    assert not result.valid
+    assert any("C++" in error for error in result.errors)
+
+    micropython = _proposal_dict(
+        code='from machine import Pin\nROBOTFILE_YAML = """\nrobotfile: "1"\n"""\n'
+    )
+    result = validate_proposal(AssistantProposal.model_validate(micropython), templates)
+    assert not result.valid
+    assert any("MicroPython" in error for error in result.errors)
 
 
 def _upload(data: bytes, filename: str, content_type: str) -> UploadFile:
@@ -467,14 +508,14 @@ def test_assistant_propose_with_injected_model_returns_validated_proposal(
         assert proposal["name"] == "Serra intelligente"
         assert proposal["hardware"] == "esp32"
         assert proposal["firmware_version"] == "1.0.0"
-        assert proposal["language"] == "python"
+        assert proposal["language"] == "c"
         assert proposal["circuit"]["components"][0]["properties"]["boardColor"] == "blue"
         assert proposal["circuit"]["wires"][0]["from"] == {
             "componentId": "board-1",
             "portId": "3V3",
         }
         assert "from_" not in proposal["circuit"]["wires"][0]
-        assert 'ROBOTFILE_YAML = """' in proposal["code"]
+        assert 'static const char ROBOTFILE_YAML[] = "' in proposal["code"]
         assert proposal["circuit"]["wires"][0]["bends"] == [{"id": "bend-1", "x": 300, "y": 80}]
         # Proposal only: no virtual device or DB row was created.
         assert client.get("/api/v1/simulator/devices").json()["total"] == 0

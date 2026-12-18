@@ -686,7 +686,7 @@ def build_playbook_content(project: dict[str, Any]) -> dict[str, Any]:
     name = str(project["name"]).strip()
     hardware = str(project["hardware"])
     firmware_version = str(project["firmware_version"])
-    language = str(project.get("language") or "python")
+    language = str(project.get("language") or "c")
     kit_data = build_kit(components, wires)
     steps = build_steps(components, wires, hardware=hardware, firmware_version=firmware_version)
     steps_count = len(steps)
@@ -733,7 +733,7 @@ def playbook_content_hash(project: dict[str, Any], robotfile_hash: str | None = 
         "name": project["name"],
         "hardware": project["hardware"],
         "firmware_version": project["firmware_version"],
-        "language": project.get("language", "python"),
+        "language": project.get("language", "c"),
         "code": project.get("code", ""),
         "robotfile_hash": robotfile_hash,
         "components": project.get("components", []),

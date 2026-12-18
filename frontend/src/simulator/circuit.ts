@@ -799,7 +799,7 @@ export function createDefaultProject(template?: SimulatorTemplate): SimulatorPro
     name: 'Progetto simulatore',
     hardware: template?.hardware || 'ESP8266',
     firmwareVersion: template?.firmware_version || '1.0.0',
-    language: template?.language || 'python',
+    language: template?.language || 'c',
     code: template?.code || '',
     virtualDeviceId: null,
     ...defaultStarterCircuit(),
@@ -1056,7 +1056,7 @@ export function validateProjectShape(value: unknown): value is SimulatorProject 
     typeof record.name === 'string' &&
     typeof record.hardware === 'string' &&
     typeof record.firmwareVersion === 'string' &&
-    record.language === 'python' &&
+    record.language === 'c' &&
     typeof record.code === 'string' &&
     Array.isArray(record.components) &&
     Array.isArray(record.wires)
