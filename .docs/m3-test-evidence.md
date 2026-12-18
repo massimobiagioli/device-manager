@@ -952,3 +952,7 @@ validation.
   logic levels, RobotFile, heartbeat, watchdog, volatile, uint32_t, no malloc,
   snprintf, bsp_timer_ticks, rejection of Arduino/MicroPython, no invented
   parts). Suites: 214 Python / 84 frontend green.
+- Live verification (`a2161cc`): `GET /api/v1/simulator/assistant/status`
+  returns `provider: deepseek`, `model: deepseek-flash`,
+  `knowledge_version: 2026-12-18.1`, `ready: false`,
+  `api_key_configured: false` (Portainer env still lacks `DEEPSEEK_API_KEY`).
