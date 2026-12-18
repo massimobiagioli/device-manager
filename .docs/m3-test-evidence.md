@@ -934,3 +934,11 @@ validation.
   dimension bounds, wire bends max 4 and finite coordinates.
 - Tests: 213 Python / 84 frontend in 10 files green; ruff/ESLint/typecheck/build
   and base-path build clean. Docs synced in Shared/device-manager.
+- Live verification (commit `80e8587`, bundle `index-ewvY5f2d.js`): bundle
+  contains `Dimensione (R × C)`, `Righe (R)`, `Colonne (C)`, `ESP8266EX`,
+  `Pin esposti`, `Estremo A`, `Aggiungi piega al segmento`, `sim-wire-snap-ring`
+  and `sim-breadboard-caption`; live compile with ESP8266 full 30-pin board,
+  10×30 breadboard pins (`T+25`, `B-1`, `A1`, `J30`), LED and 4 bends →
+  `200 success:true` with zero diagnostics; live invalid breadboard hole `A99`
+  → `success:false` «foro A99 inesistente sulla breadboard»; 5 bends →
+  «massimo 4 pieghe»; `/health` ok, 6/6 templates `c`.
