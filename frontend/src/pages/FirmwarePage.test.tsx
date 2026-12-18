@@ -65,7 +65,7 @@ describe('FirmwarePage', () => {
     expect(
       within(screen.getByRole('form', { name: 'Nuovo firmware' })).getByLabelText('Hardware'),
     ).toHaveValue(hardware.id);
-    expect(screen.getByText(/la compatibilità è calcolata dal sistema/i)).toBeInTheDocument();
+    expect(screen.getByText(/Scarica il Boilerplate per ottenere il progetto bare-metal C11/i)).toBeInTheDocument();
     expect(screen.queryByLabelText('Compatibile')).not.toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Paginazione firmware' });
     expect(within(nav).getByRole('button', { name: 'Pagina 1' })).toHaveAttribute(
@@ -92,7 +92,7 @@ describe('FirmwarePage', () => {
     expect(screen.getByLabelText('Codice')).toHaveValue('');
 
     await user.click(
-      screen.getByRole('button', { name: 'Disattiva firmware 1.0.0 per ESP32_2018' }),
+      screen.getByRole('switch', { name: 'Disattiva firmware ESP100 1.0.0 per ESP32_2018' }),
     );
     await waitFor(() => {
       const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
@@ -100,7 +100,7 @@ describe('FirmwarePage', () => {
     });
     expect(await screen.findByText(/compatibilità dispositivi ricalcolata/i)).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Attiva firmware 1.0.0 per ESP32_2018' }),
+      screen.getByRole('switch', { name: 'Attiva firmware ESP100 1.0.0 per ESP32_2018' }),
     ).toHaveTextContent('Disattivato');
   });
 });
@@ -216,11 +216,26 @@ describe('FirmwarePage shared table sorting and pagination', () => {
     expect(await screen.findByRole('cell', { name: '1.0.0' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Paginazione firmware' });
     expect(within(nav).getByText(/Mostrando/)).toHaveTextContent('Mostrando 1–10 di 12');
+    expect(screen.getByRole('columnheader', { name: /Codice/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
+    expect(screen.getByRole('columnheader', { name: /Azioni/ })).not.toHaveAttribute('aria-sort');
+
+    await user.click(screen.getByRole('button', { name: 'Ordina per Codice' }));
+    expect(screen.getByRole('columnheader', { name: /Codice/ })).toHaveAttribute(
+      'aria-sort',
+      'descending',
+    );
+    expect(within(screen.getAllByRole('row')[1]).getByText('1.11.0')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ordina per Codice' }));
+
+    await user.click(screen.getByRole('button', { name: 'Ordina per Hardware' }));
     expect(screen.getByRole('columnheader', { name: /Hardware/ })).toHaveAttribute(
       'aria-sort',
       'ascending',
     );
-
+    expect(within(screen.getAllByRole('row')[1]).getByText('ESP8266')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Ordina per Hardware' }));
     expect(screen.getByRole('columnheader', { name: /Hardware/ })).toHaveAttribute(
       'aria-sort',
@@ -434,14 +449,255 @@ describe('FirmwarePage mnemonic code column and sorting', () => {
     render(<FirmwarePage />);
 
     expect(await screen.findByRole('columnheader', { name: /Codice/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Codice/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
     expect(screen.getByRole('cell', { name: 'ESP826' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'RPICO1' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Ordina per Codice' }));
     expect(within(screen.getAllByRole('row')[1]).getByText('ESP826')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Ordina per Codice' }));
+    expect(screen.getByRole('columnheader', { name: /Codice/ })).toHaveAttribute(
+      'aria-sort',
+      'descending',
+    );
     expect(within(screen.getAllByRole('row')[1]).getByText('RPICO1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ordina per Codice' }));
+    expect(within(screen.getAllByRole('row')[1]).getByText('ESP826')).toBeInTheDocument();
     await user.type(screen.getByLabelText('Cerca'), 'rpico1');
     expect(await screen.findByRole('cell', { name: 'Pico firmware' })).toBeInTheDocument();
     expect(screen.queryByRole('cell', { name: 'ESP firmware' })).not.toBeInTheDocument();
+  });
+});
+
+describe('FirmwarePage full CRUD and boilerplate download', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const hardware = {
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    code: 'ESP8266',
+    description: 'ESP8266 board',
+    active: true,
+  };
+  const existing = {
+    id: '11111111-1111-4111-8111-111111111111',
+    hardware_id: hardware.id,
+    hardware_code: 'ESP8266',
+    code: 'ESP826',
+    version: '1.0.0',
+    description: 'stable',
+    active: true,
+  };
+
+  function setupFetch(options?: {
+    deleteResponse?: () => Response;
+    downloadResponse?: () => Response;
+  }) {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/hardware') && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(jsonResponse({ items: [hardware], total: 1 }));
+      }
+      if (url.endsWith('/api/v1/firmware') && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(jsonResponse({ items: [existing], total: 1 }));
+      }
+      if (url.endsWith(`/api/v1/firmware/${existing.id}/boilerplate`) && (!init?.method || init.method === 'GET')) {
+        if (options?.downloadResponse) {
+          return Promise.resolve(options.downloadResponse());
+        }
+        return Promise.resolve(
+          new Response(new Blob([new Uint8Array([80, 75, 3, 4])], { type: 'application/zip' }), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/zip',
+              'Content-Disposition': 'attachment; filename="boilerplate-ESP826-1.0.0.zip"',
+            },
+          }),
+        );
+      }
+      if (url.endsWith(`/api/v1/firmware/${existing.id}`) && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return Promise.resolve(jsonResponse({ ...existing, ...body }));
+      }
+      if (url.endsWith(`/api/v1/firmware/${existing.id}`) && init?.method === 'DELETE') {
+        if (options?.deleteResponse) {
+          return Promise.resolve(options.deleteResponse());
+        }
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  it('shows Codice as first column with non-sortable Azioni and edits only mutable fields', async () => {
+    const fetchMock = setupFetch();
+    const user = userEvent.setup();
+    render(<FirmwarePage />);
+
+    expect(await screen.findByRole('cell', { name: 'ESP826' })).toBeInTheDocument();
+    const headers = screen.getAllByRole('columnheader');
+    expect(headers.map((header) => header.textContent)).toEqual([
+      'Codice',
+      'Hardware',
+      'Versione',
+      'Descrizione',
+      'Attivo',
+      'Azioni',
+    ]);
+    expect(headers[0]).toHaveAttribute('aria-sort', 'ascending');
+    expect(headers[5]).not.toHaveAttribute('aria-sort');
+    expect(screen.queryByRole('button', { name: 'Ordina per Azioni' })).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Modifica firmware ESP826 1.0.0 per ESP8266' }),
+    );
+    const editForm = screen.getByRole('form', {
+      name: 'Modifica firmware ESP826 1.0.0 per ESP8266',
+    });
+    expect(
+      screen.getByRole('heading', { name: 'Modifica firmware · ESP826 · 1.0.0' }),
+    ).toBeInTheDocument();
+    expect(within(editForm).getByLabelText('Codice')).toHaveAttribute('readonly');
+    expect(within(editForm).getByLabelText('Versione')).toHaveAttribute('readonly');
+    expect(within(editForm).getByLabelText('Hardware')).toBeDisabled();
+    expect(screen.getByText('Codice immutabile.')).toBeInTheDocument();
+    expect(screen.getByText('Versione immutabile.')).toBeInTheDocument();
+    const description = screen.getByLabelText('Descrizione');
+    expect(description).toHaveFocus();
+    await user.clear(description);
+    await user.type(description, 'aggiornato');
+    await user.click(screen.getByRole('switch', { name: 'Attivo' }));
+    await user.click(screen.getByRole('button', { name: 'Salva modifiche' }));
+    expect(await screen.findByText('Firmware ESP826 · 1.0.0 aggiornato.')).toBeInTheDocument();
+    const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(JSON.parse(String(patchCall?.[1]?.body))).toEqual({
+      description: 'aggiornato',
+      active: false,
+    });
+    expect(screen.getByRole('form', { name: 'Nuovo firmware' })).toBeInTheDocument();
+  });
+
+  it('deletes an unused firmware row after confirmation', async () => {
+    const fetchMock = setupFetch();
+    const user = userEvent.setup();
+    render(<FirmwarePage />);
+
+    expect(await screen.findByRole('cell', { name: 'ESP826' })).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: 'Elimina firmware ESP826 1.0.0 per ESP8266' }),
+    );
+    const dialog = screen.getByRole('alertdialog');
+    expect(
+      within(dialog).getByRole('heading', {
+        name: 'Eliminare firmware ESP826 · 1.0.0 (ESP8266)?',
+      }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Annulla' })).toHaveFocus();
+    await user.click(within(dialog).getByRole('button', { name: 'Elimina definitivamente' }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
+    });
+    expect(
+      await screen.findByText('Firmware ESP826 · 1.0.0 (ESP8266) eliminato dal catalogo.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'ESP826' })).not.toBeInTheDocument();
+  });
+
+  it('shows 409 firmware_in_use and deactivates instead', async () => {
+    const fetchMock = setupFetch({
+      deleteResponse: () =>
+        jsonResponse(
+          {
+            status: 409,
+            title: 'Firmware in use',
+            detail:
+              'Firmware ESP826 · 1.0.0 è in uso da 1 dispositivo. Disattivalo invece di eliminarlo.',
+            code: 'firmware_in_use',
+          },
+          409,
+        ),
+    });
+    const user = userEvent.setup();
+    render(<FirmwarePage />);
+
+    expect(await screen.findByRole('cell', { name: 'ESP826' })).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: 'Elimina firmware ESP826 1.0.0 per ESP8266' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Elimina definitivamente' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(await within(dialog).findByText(/è in uso da 1 dispositivo/)).toBeInTheDocument();
+    const deactivate = within(dialog).getByRole('button', { name: 'Disattiva invece' });
+    await waitFor(() => expect(deactivate).toHaveFocus());
+    await user.click(deactivate);
+    expect(
+      await screen.findByText(
+        'Firmware ESP826 · 1.0.0 disattivato: compatibilità dispositivi ricalcolata.',
+      ),
+    ).toBeInTheDocument();
+    const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(JSON.parse(String(patchCall?.[1]?.body))).toEqual({ active: false });
+  });
+
+  it('downloads the boilerplate ZIP, uses the attachment filename and shows the success toast', async () => {
+    const createObjectURL = vi.fn(() => 'blob:boilerplate');
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const fetchMock = setupFetch();
+    const user = userEvent.setup();
+    render(<FirmwarePage />);
+
+    expect(await screen.findByRole('cell', { name: 'ESP826' })).toBeInTheDocument();
+    const download = screen.getByRole('button', {
+      name: 'Scarica Boilerplate firmware ESP826 1.0.0 per ESP8266',
+    });
+    expect(download).toHaveTextContent('Scarica Boilerplate');
+    await user.click(download);
+    expect(
+      await screen.findByText('Boilerplate scaricato: boilerplate-ESP826-1.0.0.zip'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Firmware bare-metal C11, Makefile con help e flash, AGENTS\.md/),
+    ).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find(([input]) =>
+      String(input).endsWith('/api/v1/firmware/11111111-1111-4111-8111-111111111111/boilerplate'),
+    );
+    expect(call).toBeTruthy();
+    expect(createObjectURL).toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Scarica Boilerplate firmware ESP826 1.0.0 per ESP8266' })).toHaveTextContent('Scarica Boilerplate');
+  });
+
+  it('shows an Italian error toast with Riprova when boilerplate download fails', async () => {
+    const fetchMock = setupFetch({
+      downloadResponse: () =>
+        jsonResponse(
+          {
+            status: 404,
+            title: 'Firmware not found',
+            detail: 'Firmware non trovato.',
+            code: 'firmware_not_found',
+          },
+          404,
+        ),
+    });
+    const user = userEvent.setup();
+    render(<FirmwarePage />);
+
+    expect(await screen.findByRole('cell', { name: 'ESP826' })).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: 'Scarica Boilerplate firmware ESP826 1.0.0 per ESP8266' }),
+    );
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText(/Firmware non trovato/)).toBeInTheDocument();
+    expect(within(alert).getByRole('button', { name: 'Riprova' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/boilerplate'))).toBe(true);
   });
 });

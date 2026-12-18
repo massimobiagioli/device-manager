@@ -7,7 +7,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.clock import ensure_utc, utcnow
@@ -15,7 +15,14 @@ from app.descriptor.models import RobotFile
 from app.descriptor.parser import HARDWARE_CODE_RE, SEMVER_RE
 from app.identity import sanitize_principal
 from app.logging import get_logger
-from app.persistence.models import Device, DeviceState, Firmware, Hardware
+from app.persistence.models import (
+    Device,
+    DeviceState,
+    Firmware,
+    Hardware,
+    RobotFileVersion,
+    SimulatorDevice,
+)
 
 logger = get_logger(__name__)
 
@@ -312,6 +319,103 @@ def update_firmware(
     firmware.updated_at = current
     session.flush()
     return firmware
+
+
+def _count(session: Session, statement) -> int:
+    return int(session.scalar(statement) or 0)
+
+
+def _plural(count: int, singular: str, plural: str) -> str:
+    return f"{count} {singular if count == 1 else plural}"
+
+
+def delete_hardware(session: Session, hardware: Hardware) -> None:
+    """Delete an unreferenced hardware row; never cascade or orphan references."""
+    firmware_count = _count(
+        session,
+        select(func.count()).select_from(Firmware).where(Firmware.hardware_id == hardware.id),
+    )
+    device_count = _count(
+        session, select(func.count()).select_from(Device).where(Device.hardware == hardware.code)
+    )
+    descriptor_count = _count(
+        session,
+        select(func.count())
+        .select_from(RobotFileVersion)
+        .where(RobotFileVersion.hardware == hardware.code),
+    )
+    simulator_count = _count(
+        session,
+        select(func.count())
+        .select_from(SimulatorDevice)
+        .where(SimulatorDevice.hardware == hardware.code),
+    )
+    if firmware_count or device_count or descriptor_count or simulator_count:
+        parts: list[str] = []
+        if firmware_count:
+            parts.append(_plural(firmware_count, "firmware", "firmware"))
+        if device_count:
+            parts.append(_plural(device_count, "dispositivo", "dispositivi"))
+        elif descriptor_count:
+            parts.append(_plural(descriptor_count, "descrittore", "descrittori"))
+        elif simulator_count:
+            parts.append(_plural(simulator_count, "dispositivo virtuale", "dispositivi virtuali"))
+        suffix = (
+            "Disattivalo invece di eliminarlo."
+            if hardware.active
+            else "È già disattivato: rimuovi prima i riferimenti."
+        )
+        detail = f"Hardware {hardware.code} è in uso da {' e '.join(parts)}. {suffix}"
+        raise CatalogError(409, "Hardware in use", detail, "hardware_in_use")
+    session.delete(hardware)
+    session.flush()
+
+
+def delete_firmware(session: Session, firmware: Firmware, hardware_code: str) -> None:
+    """Delete an unreferenced firmware row; reject if devices/descriptors use it."""
+    device_count = _count(
+        session,
+        select(func.count())
+        .select_from(Device)
+        .where(
+            Device.hardware == hardware_code,
+            Device.firmware_version == firmware.version,
+        ),
+    )
+    descriptor_count = _count(
+        session,
+        select(func.count())
+        .select_from(RobotFileVersion)
+        .where(
+            RobotFileVersion.hardware == hardware_code,
+            RobotFileVersion.firmware_version == firmware.version,
+        ),
+    )
+    simulator_count = _count(
+        session,
+        select(func.count())
+        .select_from(SimulatorDevice)
+        .where(
+            SimulatorDevice.hardware == hardware_code,
+            SimulatorDevice.firmware_version == firmware.version,
+        ),
+    )
+    if device_count or descriptor_count or simulator_count:
+        if device_count:
+            refs = _plural(device_count, "dispositivo", "dispositivi")
+        elif descriptor_count:
+            refs = _plural(descriptor_count, "descrittore", "descrittori")
+        else:
+            refs = _plural(simulator_count, "dispositivo virtuale", "dispositivi virtuali")
+        suffix = (
+            "Disattivalo invece di eliminarlo."
+            if firmware.active
+            else "È già disattivato: rimuovi prima i riferimenti."
+        )
+        detail = f"Firmware {firmware.code} · {firmware.version} è in uso da {refs}. {suffix}"
+        raise CatalogError(409, "Firmware in use", detail, "firmware_in_use")
+    session.delete(firmware)
+    session.flush()
 
 
 def _state_for(session: Session, device: Device, now: datetime) -> DeviceState:

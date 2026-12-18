@@ -71,7 +71,7 @@ const ITALIAN_ERROR_MESSAGES: Record<string, string> = {
   invalid_firmware_code:
     'Codice firmware non valido: usa esattamente 6 caratteri alfanumerici (A-Z, 0-9).',
   hardware_not_found: 'Hardware non trovato.',
-  firmware_not_found: 'Firmware non trovato.',
+  firmware_not_found: 'Firmware non trovato. Aggiorna l’elenco.',
   invalid_code:
     'Codice hardware non valido: usa 2-64 caratteri tra lettere, numeri, underscore o trattino.',
   invalid_version: 'Versione firmware non valida: usa il formato SemVer MAJOR.MINOR.PATCH.',
@@ -125,6 +125,8 @@ const ITALIAN_ERROR_MESSAGES: Record<string, string> = {
     'Impossibile salvare il Playbook nello storage MagicBox. Riprova tra poco.',
   playbook_not_found: 'Playbook non trovato o rimosso.',
   playbook_device_not_found: 'Virtual device del Playbook non trovato.',
+  boilerplate_template_unavailable:
+    'Il template del Boilerplate firmware non è disponibile sul server.',
 };
 
 export function apiErrorMessage(error: unknown, fallback: string): string {
@@ -328,6 +330,10 @@ export function updateHardware(
   });
 }
 
+export function deleteHardware(id: string): Promise<void> {
+  return request<void>(`/api/v1/hardware/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
 export function listFirmware(params: {
   hardware_id?: string;
   active?: boolean;
@@ -356,6 +362,82 @@ export function updateFirmware(
     method: 'PATCH',
     body: JSON.stringify(payload),
   });
+}
+
+export function deleteFirmware(id: string): Promise<void> {
+  return request<void>(`/api/v1/firmware/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+function safeFilename(value: string, fallback: string): string {
+  const cleaned = value.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[._]+/, '');
+  return cleaned || fallback;
+}
+
+function attachmentFilename(header: string | null, fallback: string): string {
+  if (!header) {
+    return fallback;
+  }
+  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utf8?.[1]) {
+    try {
+      return safeFilename(decodeURIComponent(utf8[1].trim().replace(/^"|"$/g, '')), fallback);
+    } catch {
+      return safeFilename(utf8[1], fallback);
+    }
+  }
+  const quoted = /filename="([^"]+)"/i.exec(header);
+  if (quoted?.[1]) {
+    return safeFilename(quoted[1], fallback);
+  }
+  const plain = /filename=([^;]+)/i.exec(header);
+  if (plain?.[1]) {
+    return safeFilename(plain[1].trim(), fallback);
+  }
+  return fallback;
+}
+
+export async function downloadFirmwareBoilerplate(
+  id: string,
+  fallbackFilename: string,
+): Promise<{ blob: Blob; filename: string }> {
+  let response: Response;
+  try {
+    response = await fetch(apiUrl(`/api/v1/firmware/${encodeURIComponent(id)}/boilerplate`), {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/zip' },
+    });
+  } catch {
+    throw new ApiError(0, {
+      title: 'Backend non raggiungibile',
+      detail: 'Impossibile contattare il servizio. Controlla la connessione e riprova.',
+      code: 'network_error',
+    });
+  }
+  if (!response.ok) {
+    let problem: ProblemDetails = {};
+    try {
+      const parsed = (await response.json()) as ProblemDetails;
+      if (parsed && typeof parsed === 'object') {
+        problem = parsed;
+      }
+    } catch {
+      problem = {};
+    }
+    if (!problem.code && !problem.detail) {
+      problem = {
+        title: 'Errore download',
+        detail: 'Errore nel download del Boilerplate firmware. Riprova.',
+        code: `http_${response.status}`,
+      };
+    }
+    throw new ApiError(response.status, problem);
+  }
+  const blob = await response.blob();
+  const filename = attachmentFilename(
+    response.headers.get('Content-Disposition'),
+    safeFilename(fallbackFilename, 'boilerplate.zip'),
+  );
+  return { blob, filename };
 }
 
 

@@ -126,11 +126,13 @@ Routes are served from `/` behind Kong (`https://magicbox.local/device-manager`)
 Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
 `detail`, `code` and optional `errors`.
 
-- `GET/POST /api/v1/hardware`, `PATCH /api/v1/hardware/{id}` — hardware
+- `GET/POST /api/v1/hardware`, `PATCH/DELETE /api/v1/hardware/{id}` — hardware
   catalog loaded by the operator: `code` (e.g. `ESP8266`), `description`,
   `active`. `code` is immutable after creation; PATCH accepts `description`
-  and `active`, and the console exposes only the `Attivo` switch. Compatibility
-  is computed and read-only. Migration `0010_firmware_code_fixtures` trims the
+  and `active`. DELETE returns `204` for an unreferenced row and `409
+  hardware_in_use` (Italian detail with firmware/device counts) without
+  cascading when firmware, devices or descriptors still reference it.
+  Compatibility is computed and read-only. Migration `0010_firmware_code_fixtures` trims the
   starter catalog to two real hardware fixtures (`ESP8266`, the real Espressif
   ESP8266EX part, and `RPI_PICO`, RP2040; "ESP8286" is the owner's accepted
   spelling) with one firmware `1.0.0` each; migration `0011_mock_test_fixture`
@@ -140,15 +142,27 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   and `read_sensor`). Upstream release provenance is mapped in
   `.docs/analysis/hardware-firmware-catalog.md`. ESP8266EX remains Espressif's
   current ESP8266 part (no newer silicon revision).
-- `GET/POST /api/v1/firmware`, `PATCH /api/v1/firmware/{id}` — firmware catalog
-  linked to hardware: `hardware_id`, `code` (required immutable mnemonic of
-  exactly 6 alphanumeric characters A-Z 0-9, normalized uppercase, globally
+- `GET/POST /api/v1/firmware`, `PATCH/DELETE /api/v1/firmware/{id}` — firmware
+  catalog linked to hardware: `hardware_id`, `code` (required immutable mnemonic
+  of exactly 6 alphanumeric characters A-Z 0-9, normalized uppercase, globally
   unique; fixture codes `ESP826`, `RPICO1` and `MOCK01`), `version` (SemVer,
-  e.g. `1.0.0`),
-  `description`, `active`; `code`, `hardware_id` and `version` are immutable
-  after creation, PATCH accepts `description` and `active`; list responses
-  include `hardware_code` and natural version order; unique per hardware/version
-  and unique code.
+  e.g. `1.0.0`), `description`, `active`; `code`, `hardware_id` and `version`
+  are immutable after creation, PATCH accepts `description` and `active`; list
+  responses include `hardware_code` and natural version order; unique per
+  hardware/version and unique code. DELETE returns `204` for unreferenced rows
+  and `409 firmware_in_use` when devices/descriptors use that version.
+- `GET /api/v1/firmware/{id}/boilerplate` — downloads the AI-ready bare-metal
+  C11 firmware boilerplate ZIP for that catalog row as
+  `application/zip` (`Content-Disposition: attachment; filename="boilerplate-
+  <CODICE>-<versione>.zip"`, `Cache-Control: no-store`). The ZIP is rendered
+  from the versioned `templates/firmware-boilerplate/` directory with the row's
+  hardware code, firmware code and version substituted: `AGENTS.md`, two
+  skills under `.agents/skills/`, `.docs/` (MQTT topics, bare-metal C,
+  hardware compatibility), `Makefile` (`help` default, `build`/`flash` per
+  `HW=ESP8266`, `RPI_PICO` or `MOCK`, `clean`), and C11 `src/`/`include/`
+  firmware with the static `ROBOTFILE_YAML` pre-generated in `src/robotfile.h`
+  and a portable BSP boundary (`include/bsp.h`, `src/bsp.c`). No secrets or
+  fixed IPs are included.
 - `GET /api/v1/simulator/assistant/status`,
   `POST /api/v1/simulator/assistant/propose` — embedded AI circuit assistant
   (PydanticAI, DeepSeek-only provider). Model and base URL come from
@@ -393,15 +407,21 @@ FastAPI (built into the image; Node is build-only and not present at runtime):
 - `/devices` — filters (status, online, hardware, firmware, compatibility),
   pagination, online/offline/disabled badges, read-only compatibility label,
   loading/empty/error states.
-- `/hardware` — hardware catalog table with an aligned add form (Codice,
-  Descrizione, Stato switch), filters (Stato, Cerca per codice/descrizione) and
-  active toggle; uses the same shared sortable `DataTable` widget as devices
-  (all columns sortable, block paginator always visible with page size 10).
-- `/firmware` — firmware catalog table (linked to hardware, with a sortable
-  **Codice** mnemonico column) with an aligned add form (Hardware, Codice
-  6 caratteri alfanumerici, Versione, Descrizione, Stato switch), filters
-  (Stato, Hardware, Cerca per codice/versione/descrizione/hardware) and active
-  toggle; same shared sortable `DataTable` and block paginator as devices.
+- `/hardware` — hardware catalog with full inline CRUD: Codice/Descrizione/Stato
+  create form, Modifica (immutable code, editable description/active, unsaved
+  changes guard), Elimina with inline confirmation and safe `409 in uso` path
+  (`Disattiva invece`), filters (Stato, Cerca per codice/descrizione) and active
+  `role="switch"` toggle; shared sortable `DataTable` with non-sortable Azioni
+  column, sticky actions and block paginator (page size 10).
+- `/firmware` — firmware catalog with **Codice** as first sortable column
+  (default ascending), then Hardware, Versione, Descrizione, Attivo and
+  non-sortable Azioni (`Modifica`, **Scarica Boilerplate**, `Elimina`). Full
+  inline CRUD with immutable code/hardware/version, unsaved changes guard,
+  inline delete confirmation with `409 in uso` + `Disattiva invece`; create form
+  order Codice, Hardware, Versione, Descrizione, Stato switch; filters (Stato,
+  Hardware, Cerca per codice/hardware/versione/descrizione); download ZIP with
+  `Preparazione…` state, attachment filename, success toast and Italian error
+  toast with `Riprova`.
 - `/devices/:id` — state, RobotFile view/download panel, active descriptor
   (channels, fields, commands), disable/enable, command form with typed
   validation and simplified confirmation, command history and recent messages

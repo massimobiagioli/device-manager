@@ -281,3 +281,43 @@ test device used to verify the application.
 - Downgrade `0011` removes the seeded device (and its descriptor/state/
   dependent rows), then the `MOCK01` firmware and `MOCK` hardware, returning
   to the 2-hardware/2-firmware catalog of `0010`.
+
+
+## CRUD completo, codice in prima colonna e Scarica Boilerplate (2026-12-18)
+
+Implementata la specifica UI/UX `ui-ux-catalog-admin.md` e l'ADR-0011.
+
+- **Backend CRUD**: `DELETE /api/v1/hardware/{id}` e `DELETE /api/v1/firmware/{id}`
+  restituiscono `204` per righe non referenziate; se esistono firmware figli o
+  dispositivi/descrittori/virtual device collegati rispondono `409
+  hardware_in_use` / `firmware_in_use` con dettaglio italiano e conteggi, senza
+  cancellazioni a cascata. Messaggio per voci già disattivate: `È già
+  disattivato: rimuovi prima i riferimenti.`. `PATCH` resta limitato a
+  `description`/`active`; codice, hardware e versione restano immutabili.
+- **Boilerplate ZIP**: `GET /api/v1/firmware/{id}/boilerplate` genera al volo
+  `application/zip`, `Content-Disposition: attachment;
+  filename="boilerplate-<CODICE>-<versione>.zip"`, `Cache-Control: no-store`,
+  dal template versionato `templates/firmware-boilerplate/` (copiato anche
+  nell'immagine Docker). Contenuto: `AGENTS.md`, skill `.agents/skills/`,
+  documenti `.docs/`, `Makefile` (`help` default, `build`/`flash`/`clean` con
+  rami `ESP8266` esptool, `RPI_PICO` arm-none-eabi + picotool/elf2uf2,
+  `MOCK` host), sorgenti C11 `src/` (`main.c`, `robotfile.h` con
+  `ROBOTFILE_YAML` statico già compilato, `mqtt_client.c`, `telemetry.c`,
+  `commands.c`, `bsp.c`), header `include/` (`bsp.h`, `firmware_config.h`,
+  `mqtt_client.h`, `telemetry.h`, `commands.h`) e `README.md`; nessun segreto,
+  nessun IP fisso, placeholders tutti risolti. Errore template mancante: `500
+  boilerplate_template_unavailable`.
+- **Frontend**: entrambe le pagine hanno CRUD inline completo (creazione,
+  modifica con campi identitari bloccati/lucchetto, guard modifiche non salvate,
+  annullamento con Esc, eliminazione con pannello `role="alertdialog"`, focus
+  iniziale su `Annulla`, errore 409 e azione `Disattiva invece`), switch di
+  riga `role="switch"`, colonna `Azioni` non ordinabile e sticky. Firmware:
+  `Codice` prima colonna e ordinamento predefinito crescente, form con `Codice`
+  per primo, pulsante `Scarica Boilerplate` per riga con stato
+  `Preparazione…`, download blob, toast di successo e toast errore con
+  `Riprova`. API client: `deleteHardware`, `deleteFirmware`,
+  `downloadFirmwareBoilerplate` con parsing sicuro del filename e fallback.
+- **Test**: **218 Python** (inclusi 4 nuovi test delete/409/ZIP/template
+  mancante) e **113 frontend in 10 file** (CRUD, guard, 409, download, toast
+  errore, prima colonna/azioni non ordinabili) verdi; ruff/format/ESLint/
+  typecheck/build/base-path puliti. Nessuna modifica DB/migrazioni/infra/Gate P.

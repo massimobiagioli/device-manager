@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -25,6 +25,8 @@ from app.catalog.service import (
     CatalogError,
     create_firmware,
     create_hardware,
+    delete_firmware,
+    delete_hardware,
     natural_version_key,
     reconcile_device_compatibility,
     update_firmware,
@@ -190,6 +192,42 @@ def patch_hardware(
     return HardwareItem.model_validate(row)
 
 
+@router.delete("/hardware/{hardware_id}", status_code=204)
+def remove_hardware(
+    hardware_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    clock: ClockDep,
+) -> Response:
+    now = ensure_utc(clock())
+    assert now is not None
+    actor = operator_identity(request, settings)
+    row = session.get(Hardware, hardware_id)
+    if row is None:
+        raise ProblemException(
+            404,
+            "Hardware not found",
+            f"Hardware {hardware_id} was not found.",
+            "hardware_not_found",
+        )
+    try:
+        delete_hardware(session, row)
+        session.commit()
+    except CatalogError as exc:
+        session.rollback()
+        _raise_problem(exc)
+    logger.info(
+        "hardware catalog row deleted",
+        extra={
+            "event": "hardware_deleted",
+            "hardware_id": str(hardware_id),
+            "actor": actor,
+        },
+    )
+    return Response(status_code=204)
+
+
 @router.get("/firmware", response_model=FirmwareListResponse)
 def list_firmware(
     session: SessionDep,
@@ -312,3 +350,91 @@ def patch_firmware(
         },
     )
     return _firmware_item(row, hardware.code)
+
+
+@router.delete("/firmware/{firmware_id}", status_code=204)
+def remove_firmware(
+    firmware_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    clock: ClockDep,
+) -> Response:
+    now = ensure_utc(clock())
+    assert now is not None
+    actor = operator_identity(request, settings)
+    row = session.get(Firmware, firmware_id)
+    if row is None:
+        raise ProblemException(
+            404,
+            "Firmware not found",
+            f"Firmware {firmware_id} was not found.",
+            "firmware_not_found",
+        )
+    hardware = session.get(Hardware, row.hardware_id)
+    assert hardware is not None
+    hardware_code = hardware.code
+    firmware_hardware_id = row.hardware_id
+    try:
+        delete_firmware(session, row, hardware_code)
+        session.commit()
+    except CatalogError as exc:
+        session.rollback()
+        _raise_problem(exc)
+    logger.info(
+        "firmware catalog row deleted",
+        extra={
+            "event": "firmware_deleted",
+            "firmware_id": str(firmware_id),
+            "hardware_id": str(firmware_hardware_id),
+            "actor": actor,
+        },
+    )
+    return Response(status_code=204)
+
+
+@router.get("/firmware/{firmware_id}/boilerplate")
+def get_firmware_boilerplate(
+    firmware_id: uuid.UUID,
+    session: SessionDep,
+) -> Response:
+    row = session.get(Firmware, firmware_id)
+    if row is None:
+        raise ProblemException(
+            404,
+            "Firmware not found",
+            f"Firmware {firmware_id} was not found.",
+            "firmware_not_found",
+        )
+    hardware = session.get(Hardware, row.hardware_id)
+    if hardware is None:
+        raise ProblemException(
+            404,
+            "Hardware not found",
+            f"Hardware {row.hardware_id} was not found.",
+            "hardware_not_found",
+        )
+    from app.catalog.boilerplate import BoilerplateTemplateError, build_firmware_boilerplate_zip
+
+    try:
+        archive, filename = build_firmware_boilerplate_zip(
+            hardware_code=hardware.code,
+            firmware_code=row.code,
+            firmware_version=row.version,
+        )
+    except BoilerplateTemplateError as exc:
+        raise ProblemException(
+            500,
+            "Boilerplate template unavailable",
+            "Il template del Boilerplate firmware non è disponibile sul server.",
+            "boilerplate_template_unavailable",
+        ) from exc
+    safe_filename = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in filename)
+    return Response(
+        content=archive,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_filename}"',
+            "Cache-Control": "no-store",
+        },
+    )

@@ -4126,3 +4126,338 @@ button.secondary-danger:hover:not(:disabled) {
   border: 1px solid rgba(15, 23, 42, 0.25);
   flex: 0 0 auto;
 }
+
+/* Hardware/Firmware catalog CRUD, actions, confirmation and download toast */
+.catalog-table {
+  min-width: 860px;
+}
+
+.firmware-catalog-table {
+  min-width: 1120px;
+}
+
+.table-head-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.3rem 0;
+}
+
+.catalog-table .col-actions {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: -1px 0 0 var(--border);
+}
+
+.catalog-table thead th.col-actions {
+  z-index: 3;
+  background: #eef4fa;
+}
+
+.catalog-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.catalog-action {
+  min-height: 44px;
+  padding: 0.35rem 0.5rem;
+  font-size: 0.78rem;
+  line-height: 1.15;
+  gap: 0.28rem;
+  white-space: nowrap;
+}
+
+.catalog-action svg {
+  flex: 0 0 auto;
+}
+
+.catalog-download {
+  background: #eef6ff;
+  color: var(--primary);
+  border-color: #9fc2e6;
+}
+
+.catalog-download:hover:not(:disabled) {
+  background: #dfeefc;
+  border-color: #6fa5d8;
+  color: var(--primary-hover);
+}
+
+.catalog-form.is-editing {
+  border-color: #9fc2e6;
+  box-shadow: 0 0 0 3px rgba(11, 92, 173, 0.1), var(--shadow-sm);
+}
+
+.catalog-form-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.catalog-form-heading h2 {
+  margin: 0;
+}
+
+.mode-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: var(--neutral-bg);
+  color: var(--muted);
+}
+
+.mode-pill.edit {
+  background: #e6f1fc;
+  color: var(--primary);
+}
+
+.dirty-dot {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--warning);
+}
+
+.input-with-icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.input-with-icon input,
+.input-with-icon select {
+  width: 100%;
+  padding-right: 2.4rem;
+}
+
+.input-with-icon input[readonly],
+.input-with-icon select:disabled {
+  background: #f1f5f9;
+  color: #3f556b;
+}
+
+.input-lock,
+.code-counter {
+  position: absolute;
+  right: 0.65rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #66819c;
+  pointer-events: none;
+}
+
+.code-counter {
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.code-input {
+  letter-spacing: 0.04em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.catalog-description {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.catalog-status-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+}
+
+.edit-note {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.confirm-panel.danger {
+  background: #fff7f6;
+  border-color: #f1c3be;
+  border-left-color: #b42318;
+}
+
+.confirm-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.35rem 0;
+  font-size: 0.86rem;
+}
+
+.code-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 0.5rem;
+  border-radius: 7px;
+  border: 1px solid #c1d7ed;
+  background: #f1f7fd;
+  color: #124a82;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 800;
+  font-size: 0.78rem;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.confirm-error {
+  margin-top: 0.55rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 8px;
+  background: var(--error-bg);
+  color: var(--error);
+  border: 1px solid #f3bcbc;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.success-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.success-banner:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.banner-close {
+  flex: 0 0 auto;
+  color: inherit;
+}
+
+.secondary-danger {
+  background: var(--surface);
+  color: #9b1c1c;
+  border-color: #e4b7b3;
+}
+
+.secondary-danger:hover:not(:disabled) {
+  background: #fdecec;
+  border-color: #d9928c;
+  color: #7f1d1d;
+}
+
+.toast-region {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: min(420px, calc(100vw - 32px));
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  background: #102a43;
+  color: #ffffff;
+  border-radius: 11px;
+  padding: 0.75rem 0.8rem;
+  box-shadow: 0 14px 36px rgba(6, 22, 44, 0.32);
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.toast-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 18px;
+  height: 18px;
+  margin-top: 0.05rem;
+  color: #7ee0ad;
+}
+
+.toast-error .toast-icon {
+  color: #ffb4ab;
+}
+
+.toast strong {
+  display: block;
+  font-size: 0.86rem;
+}
+
+.toast small {
+  display: block;
+  margin-top: 0.15rem;
+  color: #c8d7e7;
+  font-size: 0.75rem;
+}
+
+.toast-close {
+  border: 0;
+  background: transparent;
+  color: #c8d7e7;
+  width: 28px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  margin-left: auto;
+}
+
+.toast-close:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.toast-retry {
+  margin-top: 0.45rem;
+  min-height: 34px;
+  padding: 0.25rem 0.6rem;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 0.78rem;
+}
+
+.toast-retry:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+@media (max-width: 560px) {
+  .toast-region {
+    right: 12px;
+    left: 12px;
+    bottom: 12px;
+    max-width: none;
+  }
+
+  .catalog-row-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .catalog-action {
+    justify-content: flex-start;
+  }
+}

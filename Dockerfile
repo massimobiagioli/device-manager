@@ -25,6 +25,7 @@ COPY app ./app
 COPY alembic.ini ./alembic.ini
 COPY migrations ./migrations
 COPY config ./config
+COPY templates ./templates
 
 # CI stage (Jenkinsfile): dev dependencies, tests, lint config and the deploy
 # script. Never deployed; the runtime stage below does not depend on it.

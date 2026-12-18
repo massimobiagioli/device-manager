@@ -7,6 +7,7 @@ export interface DataTableColumn<T> {
   label: string;
   width: string;
   className?: string;
+  sortable?: boolean;
   render: (row: T) => ReactNode;
 }
 
@@ -25,6 +26,7 @@ interface DataTableProps<T> {
   caption: string;
   paginationLabel: string;
   loading?: boolean;
+  tableClassName?: string;
 }
 
 export function DataTable<T>({
@@ -42,6 +44,7 @@ export function DataTable<T>({
   caption,
   paginationLabel,
   loading = false,
+  tableClassName = '',
 }: DataTableProps<T>) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const currentPage = Math.min(Math.max(1, page), pageCount);
@@ -51,7 +54,7 @@ export function DataTable<T>({
   return (
     <>
       <div className="table-wrap" role="region" aria-label={ariaLabel} tabIndex={0}>
-        <table className="devices-table">
+        <table className={`devices-table${tableClassName ? ` ${tableClassName}` : ''}`}>
           <caption className="sr-only">{caption}</caption>
           <colgroup>
             {columns.map((column) => (
@@ -68,19 +71,29 @@ export function DataTable<T>({
                     scope="col"
                     className={column.className}
                     aria-sort={
-                      active ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'
+                      column.sortable === false
+                        ? undefined
+                        : active
+                          ? sortDirection === 'asc'
+                            ? 'ascending'
+                            : 'descending'
+                          : 'none'
                     }
                   >
-                    <button
-                      type="button"
-                      className={`sort-button${active ? ' is-sorted' : ''}`}
-                      onClick={() => onSort(column.key)}
-                      aria-label={`Ordina per ${column.label}`}
-                      title={`Ordina per ${column.label}`}
-                    >
-                      <span>{column.label}</span>
-                      <SortIcon direction={active ? sortDirection : null} />
-                    </button>
+                    {column.sortable === false ? (
+                      <span className="table-head-label">{column.label}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className={`sort-button${active ? ' is-sorted' : ''}`}
+                        onClick={() => onSort(column.key)}
+                        aria-label={`Ordina per ${column.label}`}
+                        title={`Ordina per ${column.label}`}
+                      >
+                        <span>{column.label}</span>
+                        <SortIcon direction={active ? sortDirection : null} />
+                      </button>
+                    )}
                   </th>
                 );
               })}
