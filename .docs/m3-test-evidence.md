@@ -3,8 +3,8 @@
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
 - **161 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **10 frontend tests passing**; `npm run lint`, `npm run typecheck`,
-  `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
+- **19 frontend tests passing** in 6 files; `npm run lint`, `npm run typecheck`,
+  `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
   duplicate same `message_id` -> 1 row, rollup queries 6-87 ms on 8760 rows.
