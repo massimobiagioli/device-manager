@@ -318,4 +318,11 @@ compatibility.
   test files (`HardwarePage`, `FirmwarePage`, compatibility filter/detail).
   Suites: **174 Python**, **31 frontend / 8 files**; ruff/eslint/typecheck/build
   green.
-- Live verification recorded after Jenkins deploys the catalog UI commit.
+- Live verification (deployed `e218d88` + `d52b4d0` + `5eabf85`): console 200;
+  bundle `index-D3ZaAIcR.js` / `index-CUtRAIAK.css` contains both catalog pages,
+  compatibility filter/label and read-only notices; catalog GETs return empty
+  lists ready for owner loading; startup reconciliation disabled both existing
+  incompatible live devices (`compatible=false`, `status=disabled`), with
+  `devices?compatible=false` total 2 and `?compatible=true` total 0; invalid
+  hardware 422 `invalid_code`, missing firmware PATCH 404 `firmware_not_found`,
+  no-CSRF POST 403; no live test rows inserted.

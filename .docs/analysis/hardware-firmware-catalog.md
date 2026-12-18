@@ -114,3 +114,22 @@ row for that hardware/version.
   `DevicePage.test.tsx` read-only incompatibility state.
 - Suites: **174 Python tests**, **31 frontend tests in 8 files**; ruff, eslint,
   typecheck and builds green.
+
+## Live verification (2026-12-18)
+
+- Deployed commits `e218d88`, `d52b4d0`, `9e46315`, `5eabf85`; console `HEAD`
+  returns `200`; bundle `index-D3ZaAIcR.js` / `index-CUtRAIAK.css` contains
+  `Catalogo piattaforma`, `Nuovo hardware`, `Aggiungi hardware`,
+  `Nuovo firmware`, `Aggiungi firmware`, `Compatibilità`, `Non compatibile`,
+  the read-only active/compatibility notices and `.catalog-toggle`,
+  `.compat-meta`, `.catalog-form` styles.
+- `GET /api/v1/hardware` and `GET /api/v1/firmware` return `200`
+  `{"items":[],"total":0}`: tables migrated and left empty for the owner to
+  load.
+- Startup reconciliation ran on the two existing live devices (legacy
+  `esp32`/`1.0.0`, catalog empty): both now `status=disabled`,
+  `compatible=false`, `online=false`; `GET /api/v1/devices?compatible=false`
+  returns both, `?compatible=true` returns 0.
+- Safe probes: invalid hardware POST `422 invalid_code`, missing firmware PATCH
+  `404 firmware_not_found`, POST without CSRF `403`; catalog remains empty
+  (no test rows inserted on live).
