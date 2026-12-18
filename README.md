@@ -61,7 +61,7 @@ app/
   state/        heartbeat contact tracking, online threshold, offline sweep
   channels/     channel validation and ingestion service
   commands/     command issuance/lifecycle, dispatch and timeout sweep
-  messaging/    MQTT envelope/replies, paho publisher, RabbitMQ consumer, worker
+  messaging/    MQTT envelope/replies, paho publisher, RabbitMQ transport/DLQ, ingest handler
   persistence/  SQLAlchemy models, sessions, Alembic migration runner
   fake_device/  fake-device client, broker guard, scenarios and CLI
   frontend.py   static SPA serving and deep-link fallback
@@ -69,7 +69,10 @@ app/
   operations/   (package) operational helpers; DLQ APIs live in api/ops.py
   security.py   CSRF/same-origin, security headers and request body cap
   main.py       API app factory (`uvicorn app.main:app`)
-  worker.py     worker entry point (`python -m app.worker`)
+  celery_app.py Celery app: AMQPS broker, durable `dm.celery`, Beat schedule
+  tasks.py      Celery tasks: ingest, command dispatch, heartbeat/sweeps/rollups/retention
+  ingest_gateway.py raw ingress relay (`python -m app.ingest_gateway`) -> Celery tasks
+  worker.py     legacy single-process worker fallback (`python -m app.worker`)
 frontend/       React + TypeScript + Vite operator console
 migrations/     Alembic schema migrations (0001 initial, 0002 M2)
 examples/       reference RobotFile v1
@@ -83,8 +86,18 @@ uv sync
 uv run ruff check . && uv run ruff format --check .
 uv run pytest
 uv run uvicorn app.main:app --reload      # http://127.0.0.1:8000/health, docs at /docs
-uv run python -m app.worker               # ingest + command consumer + sweeps + liveness
+
+# Celery runtime for device messages and periodic jobs (separate terminals):
+uv run python -m app.ingest_gateway       # raw dm.ingest/dm.commands -> Celery dm.celery
+uv run celery -A app.celery_app worker --loglevel=INFO --queues=dm.celery \
+  --without-gossip --without-mingle --concurrency=1
+uv run celery -A app.celery_app beat --loglevel=INFO \
+  --schedule=/tmp/celerybeat-schedule
 ```
+
+The single-process `uv run python -m app.worker` fallback remains for local
+harness compatibility; do not run it next to the Celery gateway because both
+would consume the same raw queues. See `.docs/analysis/celery-ingest.md`.
 
 Configuration is environment-based; copy `.env.example` to a git-ignored `.env`
 and fill real values from the vault. Never commit `.env`, credentials or device
@@ -92,9 +105,9 @@ tokens. `DATABASE_URL` uses PostgreSQL in MagicBox
 (`postgresql+psycopg://...`); SQLite (`sqlite:///...`) is supported for local
 tests. Alembic migrations run at API startup by default
 (`RUN_MIGRATIONS_ON_STARTUP=true`) or explicitly with `uv run alembic upgrade head`.
-The repository image contains both entry points: the API is the default
-`CMD`, and the worker runs with `python -m app.worker` from the same image;
-`FRONTEND_DIST_DIR` defaults to `/app/frontend/dist` in the image and to
+The repository image contains the API (`CMD`), Celery worker/Beat (`celery -A
+app.celery_app ...`) and ingest gateway (`python -m app.ingest_gateway`) entry
+points; `FRONTEND_DIST_DIR` defaults to `/app/frontend/dist` in the image and to
 `frontend/dist` locally.
 
 ### Health
@@ -196,25 +209,42 @@ List responses use `{ "items": [...], "total": N, "limit": L, "offset": O }`.
   bodies; all console/API responses set CSP, nosniff, frame-deny and
   referrer-policy headers.
 
-### Queue, MQTT and worker topology
+### Queue, MQTT and Celery topology
 
 - MQTT listener: `magicbox.local:8883` over TLS with the MagicBox CA (ADR-0005).
-- `dm.ingest` is a durable queue bound to `amq.topic` with **uplink-only**
+- `dm.ingest` is a durable raw queue bound to `amq.topic` with **uplink-only**
   bindings: `dm.v1.enroll` and `dm.v1.*.up.#`. Server replies and downlink
   topics (`dm.v1.enroll.<uid>.reply`, `dm.v1.<id>.down.*`) must never enter
   `dm.ingest`.
-- `dm.commands` is a durable queue consumed by the worker. The API publishes
+- `dm.commands` is a durable raw queue. The API publishes
   `{ "command_id": "..." }` to the default exchange with routing key
-  `dm.commands`; the worker publishes the downlink document to
-  `dm/v1/{device_id}/down/command` (QoS 1), marks the command `sent` and acks
-  after commit. Infra must declare `dm.commands` and grant the shared queue user
-  consume/publish permissions accordingly. `QUEUE_DECLARE_TOPOLOGY=true` only
-  for local/dev broker declarations.
-- Worker consumes with manual ack after commit, bounded prefetch (default 20)
-  and persistent messages. Retry queues `dm.ingest.retry.1..3` delay 1 s, 5 s and
-  25 s before dead-lettering back to `dm.ingest`; after 3 attempts the message is
-  published to `dm.ingest.dlq` and the original is acknowledged. Permanent
-  validation failures are acknowledged as rejected and never looped.
+  `dm.commands`.
+- **Celery architecture:** `app.ingest_gateway` consumes both raw queues with
+  manual ack, forwards each raw delivery as a JSON Celery task onto durable
+  `dm.celery` (publisher confirms on), and acknowledges the raw delivery only
+  after the Celery publish succeeds. Celery worker (`app.tasks`) executes
+  `device_manager.ingest_message` (existing `IngestWorker`) and
+  `device_manager.dispatch_command` (existing `CommandDispatcher`); Celery Beat
+  schedules the worker heartbeat, offline/command-timeout sweeps, rollups,
+  fleet samples and retention pruning. Celery uses AMQPS/CA from `QUEUE_*`,
+  JSON only, `task_acks_late`, `task_reject_on_worker_lost`, no result backend
+  and prefetch multiplier 1. Infra must declare `dm.celery`, grant the
+  `dm-worker` user configure/write/read on `dm.celery` (queue + direct
+  exchange) in addition to the raw/retry/DLQ queues, and run gateway + worker +
+  Beat from the same image. `QUEUE_DECLARE_TOPOLOGY=true` only for local/dev
+  broker declarations.
+- Transient ingest failures are published by the Celery task to the durable
+  RabbitMQ retry queues `dm.ingest.retry.1..3` (TTL 1 s, 5 s, 25 s) which
+  dead-letter back to `dm.ingest` and re-enter through the gateway; after
+  `WORKER_MAX_ATTEMPTS` (3) the message is published to raw `dm.ingest.dlq` and
+  the task is acknowledged. Permanent validation failures are acknowledged as
+  rejected and never looped. Broker-side retry queues keep delays out of Celery
+  ETA memory and preserve restart durability.
+- Default `CELERY_WORKER_CONCURRENCY=1` keeps the per-device/enrollment
+  in-process token buckets equivalent to a single worker; each Celery child
+  also gets a process-unique MQTT client id so publishers cannot disconnect
+  each other. `/health` still checks DB, queue and worker heartbeat (written by
+  the Beat-scheduled heartbeat task executed by the Celery worker).
 - Idempotency: unique dedupe key per message plus unique
   `(device_id, message_id)` in `messages`; a duplicate delivery is acknowledged
   without side effects.
@@ -236,7 +266,7 @@ List responses use `{ "items": [...], "total": N, "limit": L, "offset": O }`.
   are never overwritten. A result arriving after a terminal state is stored in
   `late_result` / `late_result_at` (for example after `timeout`) and leaves the
   terminal status intact. No automatic command retry is implemented in M2.
-- Timeout sweep runs in the worker every `COMMAND_TIMEOUT_SWEEP_INTERVAL_S`
+- Timeout sweep runs via Celery Beat every `COMMAND_TIMEOUT_SWEEP_INTERVAL_S`
   (default 5 s); offline sweep every 10 s.
 - M3 worker jobs: message rollups and fleet rollups every 5 minutes (2-hour
   lookback, idempotent), fleet minute sample every 60 s with DLQ depth and
@@ -404,9 +434,14 @@ port, change 8000 in `Dockerfile` and `deploy/stack.yml`.
 
 Runtime deployment needs the database/broker/MQTT environment (from the vault),
 `REQUIRE_DEVICE_TOKEN=true`, the M3 hardening settings (`CSRF_HEADER_*`,
-`RATE_LIMIT_MAX_BUCKETS`, `ENROLL_*`), the durable `dm.commands` queue and a worker process
-from the same image (`python -m app.worker`). The console has no operator login;
-HTTP Basic is removed and banned, and any old `API_AUTH_*` env in Portainer is
-ignored. These infrastructure values and topology belong to Neeskens/Cruyff.
-See `.docs/m3-technical-notes.md` and `.docs/operations-runbook.md` for M3
-operational notes.
+`RATE_LIMIT_MAX_BUCKETS`, `ENROLL_*`), raw queues `dm.ingest`/`dm.commands`,
+durable `dm.celery` with the `dm-worker` ACL, and four processes from the same
+image: API, `python -m app.ingest_gateway`, Celery worker (`celery -A
+app.celery_app worker --queues=dm.celery --without-gossip --without-mingle`)
+and Celery Beat (`celery -A app.celery_app beat --schedule=/tmp/celerybeat-schedule`).
+Do not keep the legacy `python -m app.worker` container running next to the
+Celery gateway. The console has no operator login; HTTP Basic is removed and
+banned, and any old `API_AUTH_*` env in Portainer is ignored. These
+infrastructure values and Portainer services belong to Neeskens/Cruyff.
+See `.docs/analysis/celery-ingest.md`, `.docs/m3-technical-notes.md` and
+`.docs/operations-runbook.md` for operational notes.

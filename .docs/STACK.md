@@ -15,7 +15,9 @@ Change them deliberately and re-run the pipeline.
 | SQLAlchemy | `2.1.10` | `pyproject.toml` | ORM and schema metadata (`app/persistence/models.py`) |
 | Alembic | `1.20.1` | `pyproject.toml` | Database migrations (`alembic.ini`, `migrations/`) |
 | psycopg (binary) | `3.3.10` | `pyproject.toml` | PostgreSQL driver (sync + async) |
-| pika | `1.5.2` | `pyproject.toml` | AMQP 0-9-1 client for the worker (`app/messaging/rabbitmq.py`) |
+| pika | `1.5.2` | `pyproject.toml` | AMQP 0-9-1 client for raw ingress/DLQ/retry and health (`app/messaging/rabbitmq.py`) |
+| Celery | `5.7.0` | `pyproject.toml` | Distributed task queue for ingest/command tasks and Beat maintenance (`app/celery_app.py`, `app/tasks.py`) |
+| Kombu / py-amqp | `5.7.0` / `5.4.2` | `uv.lock` (Celery transitive) | Celery AMQP(S) transport |
 | paho-mqtt | `2.2.0` | `pyproject.toml` | MQTT client (`app/messaging/mqtt.py`, fake-device transport) |
 | pydantic-settings | `2.16.4` | `pyproject.toml` | Typed settings from environment (`app/config.py`) |
 | PyYAML | `6.0.5` | `pyproject.toml` | Safe RobotFile YAML parsing (`app/descriptor/parser.py`) |
@@ -34,7 +36,7 @@ Change them deliberately and re-run the pipeline.
 
 | Component | Version | Used for |
 |-----------|---------|----------|
-| RabbitMQ | `rabbitmq:4.3.7-management` | Ingest and command queues, DLQ |
+| RabbitMQ | `rabbitmq:4.3.7-management` | Raw ingress/command queues, Celery broker `dm.celery`, retry queues, DLQ |
 | PostgreSQL | `postgres:18.6` | Registry, descriptors, state, messages, commands, rollups |
 | Grafana | `grafana/grafana:13.2.5` | Dashboards reading PostgreSQL rollups |
 | Loki | `grafana/loki:3.7.9` | Structured JSON logs |
@@ -53,8 +55,10 @@ TLS-only on `magicbox.local:8883` with the MagicBox CA (128 KiB authenticated
 packet limit). MQTT topic `dm/v1/...` maps to `amq.topic` routing key
 `dm.v1...`; durable queues `dm.ingest`, `dm.ingest.dlq`,
 `dm.ingest.retry.1..3`; `dm.ingest` is bound only to `dm.v1.enroll` and
-`dm.v1.*.up.#`; durable `dm.commands` carries API command ids to the worker
-(infra declaration/ACL required for M2 deploy). AMQPS `magicbox:5671` is loopback-only for the worker;
+`dm.v1.*.up.#`; durable `dm.commands` carries API command ids; durable
+`dm.celery` is the Celery worker/beat task queue fed by `app.ingest_gateway`
+(infra declaration/ACL for `dm.celery` required with the Celery deploy).
+AMQPS `magicbox:5671` is loopback-only for API/worker services;
 AMQP/management are loopback-only too. Anonymous access is disabled; MQTT
 users have `amq.topic` write/read plus topic permissions (least privilege,
 shared test credentials pending Gate P per-device ACLs). Broker config and
@@ -68,5 +72,5 @@ Mosquitto + bridge remains the documented fallback.
 | Component | Why |
 |-----------|-----|
 | Prometheus | Dashboards read PostgreSQL rollups; `/metrics` deferred (Could) |
-| Dkron | Worker loops handle sweeps and rollups in-process |
+| Dkron | Celery Beat schedules sweeps, rollups, fleet samples and retention pruning |
 | RustFS | No object storage requirement in v1 |

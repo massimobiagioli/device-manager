@@ -97,6 +97,10 @@ class Settings(BaseSettings):
     ingest_queue: str = "dm.ingest"
     commands_queue: str = "dm.commands"
     ingest_dlq: str = "dm.ingest.dlq"
+    celery_queue: str = "dm.celery"
+    # Keep one child process by default so the in-process rate-limit buckets
+    # keep their single-worker semantics; raise only with a shared limiter.
+    celery_worker_concurrency: int = 1
     ingest_exchange: str = "amq.topic"
     # Narrow bindings: uplink only. Server replies/downlink must never enter dm.ingest.
     ingest_binding_keys: str = "dm.v1.enroll,dm.v1.*.up.#"

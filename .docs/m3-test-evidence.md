@@ -2,7 +2,7 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **175 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **186 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
 - **38 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
@@ -463,3 +463,36 @@ compatibility.
   `index-z3aeRmeF.css`): console `200`; JS contains both filter forms, search
   placeholders, filtered empty states and `Azzera filtri`; live APIs 3
   hardware / 6 firmware; `/health` ok.
+
+## Celery ingest worker, gateway and Beat (2026-12-18)
+
+- Owner asked for Celery-based incoming device-message handling with a
+  dedicated Portainer service. Added `celery==5.7.0` and the app-side Celery
+  runtime:
+  - `app/celery_app.py`: AMQPS broker from `QUEUE_*` with CA/hostname
+    verification, JSON-only serializer, durable direct queue/exchange
+    `dm.celery`, publisher confirms, `task_acks_late`,
+    `task_reject_on_worker_lost`, no result backend, prefetch 1, remote control
+    off, worker concurrency 1 (rate-limit semantics), Beat schedule for
+    heartbeat (5 s), offline sweep (10 s), command timeout (5 s), rollups
+    (300 s), fleet sample (60 s), retention (3600 s).
+  - `app/tasks.py`: Celery ingest/command tasks wrapping existing `IngestWorker`
+    and `CommandDispatcher`; process runtime cached per child, reset/validated
+    on worker init, closed on shutdown, process-unique MQTT client id; transient
+    ingest failures map to existing RabbitMQ retry queues (TTL back to
+    `dm.ingest`), permanent failures to raw `dm.ingest.dlq`, bounded command
+    retries preserved; periodic task wrappers for all maintenance jobs.
+  - `app/ingest_gateway.py`: stateless relay consuming raw `dm.ingest` and
+    `dm.commands`, forwarding JSON Celery tasks to `dm.celery`, ack only after
+    confirmed publish, nack/requeue + backoff on failure.
+  - Legacy `python -m app.worker` kept for fallback/harness only; do not run
+    alongside the Celery gateway.
+- Tests: new `tests/test_celery.py` (11 tests) covering broker URL/TLS/local
+  and missing-credential/TLS fail-closed, config/queue/beat schedule, gateway
+  forward/ack/nack and reconnect loop, ingest enrollment/permanent errors,
+  retry headers/DLQ mapping, command wrapper/retry mapping, eager task
+  entrypoint, periodic wrappers and unique MQTT client id. Full suites:
+  **186 Python tests**, **38 frontend tests / 8 files**; ruff clean.
+- Portainer/ACL activation (`worker`, `beat`, `gateway` services, `dm.celery`
+  queue permission) belongs to Neeskens/Cruyff; `deploy/stack.yml` was not
+  edited by Rep. Deployment/live verification recorded after infra activation.
