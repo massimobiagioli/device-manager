@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 from typing import Annotated, Any
@@ -46,6 +47,52 @@ from app.registry.service import rotate_device_token
 from app.state.service import compute_online, heartbeat_interval_for
 
 router = APIRouter(prefix="/api/v1", tags=["devices"])
+
+DEVICE_SORT_FIELDS = ("name", "hardware", "firmware_version", "status", "last_seen_at")
+_DEVICE_STATUS_RANK = {"disabled": 0, "offline": 1, "online": 2}
+
+
+def _firmware_sort_key(item: DeviceListItem) -> tuple[tuple[int, int | str], ...]:
+    tokens = re.split(r"(\d+)", item.firmware_version.lower())
+    return tuple((0, int(token)) if token.isdigit() else (1, token) for token in tokens if token)
+
+
+def _device_status_key(item: DeviceListItem) -> int:
+    if item.status == "disabled":
+        return _DEVICE_STATUS_RANK["disabled"]
+    return _DEVICE_STATUS_RANK["online" if item.online else "offline"]
+
+
+def _sort_devices(items: list[DeviceListItem], sort: str, order: str) -> list[DeviceListItem]:
+    reverse = order == "desc"
+    if sort == "last_seen_at":
+        seen = [item for item in items if item.last_seen_at is not None]
+        unseen = [item for item in items if item.last_seen_at is None]
+        seen.sort(key=lambda item: item.last_seen_at, reverse=reverse)  # type: ignore[arg-type,return-value]
+        unseen.sort(key=lambda item: (item.name.casefold(), item.hardware_uid.casefold()))
+        return seen + unseen
+    if sort == "name":
+        items.sort(
+            key=lambda item: (item.name.casefold(), item.hardware_uid.casefold()), reverse=reverse
+        )
+    elif sort == "hardware":
+        items.sort(
+            key=lambda item: (item.hardware.casefold(), item.name.casefold()), reverse=reverse
+        )
+    elif sort == "firmware_version":
+        items.sort(
+            key=lambda item: (
+                _firmware_sort_key(item),
+                item.descriptor_version or 0,
+                item.name.casefold(),
+            ),
+            reverse=reverse,
+        )
+    else:
+        items.sort(
+            key=lambda item: (_device_status_key(item), item.name.casefold()), reverse=reverse
+        )
+    return items
 
 
 def get_session(request: Request):
@@ -146,10 +193,26 @@ def list_devices(
     online: bool | None = None,
     hardware: str | None = None,
     firmware_version: str | None = None,
+    sort: str | None = None,
+    order: str = "asc",
     limit: Annotated[int | None, Query(ge=1)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> DeviceListResponse:
     effective_limit, effective_offset = _pagination(settings, limit, offset)
+    if order not in ("asc", "desc"):
+        raise ProblemException(
+            422,
+            "Invalid sort",
+            "order must be one of: asc, desc.",
+            "invalid_query",
+        )
+    if sort is not None and sort not in DEVICE_SORT_FIELDS:
+        raise ProblemException(
+            422,
+            "Invalid sort",
+            f"sort must be one of: {', '.join(DEVICE_SORT_FIELDS)}.",
+            "invalid_query",
+        )
     if status is not None and status not in ("active", "disabled"):
         raise ProblemException(
             422,
@@ -193,6 +256,9 @@ def list_devices(
         if online is not None and item.online != online:
             continue
         items.append(item)
+
+    if sort is not None:
+        items = _sort_devices(items, sort, order)
 
     total = len(items)
     page = items[effective_offset : effective_offset + effective_limit]

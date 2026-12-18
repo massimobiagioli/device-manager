@@ -3,12 +3,27 @@ import { statusLabel } from '../lib/format';
 
 export function DeviceStatusBadge({ device }: { device: DeviceListItem }) {
   if (device.status === 'disabled') {
-    return <span className="badge badge-disabled">{statusLabel('disabled')}</span>;
+    return (
+      <span className="badge badge-disabled">
+        <span className="status-dot" aria-hidden="true" />
+        {statusLabel('disabled')}
+      </span>
+    );
   }
   if (device.online) {
-    return <span className="badge badge-online">{statusLabel('online')}</span>;
+    return (
+      <span className="badge badge-online">
+        <span className="status-dot" aria-hidden="true" />
+        {statusLabel('online')}
+      </span>
+    );
   }
-  return <span className="badge badge-offline">{statusLabel('offline')}</span>;
+  return (
+    <span className="badge badge-offline">
+      <span className="status-dot" aria-hidden="true" />
+      {statusLabel('offline')}
+    </span>
+  );
 }
 
 export function CommandStatusBadge({ status }: { status: string }) {

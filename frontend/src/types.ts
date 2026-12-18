@@ -87,6 +87,15 @@ export interface DeviceDetail extends DeviceListItem {
   last_command: CommandSummary | null;
 }
 
+export type DeviceSortField =
+  | 'name'
+  | 'hardware'
+  | 'firmware_version'
+  | 'status'
+  | 'last_seen_at';
+
+export type SortOrder = 'asc' | 'desc';
+
 export interface DeviceListResponse {
   items: DeviceListItem[];
   total: number;

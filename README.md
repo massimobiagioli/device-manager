@@ -110,7 +110,9 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
 `detail`, `code` and optional `errors`.
 
 - `GET /api/v1/devices` — filters `status`, `online`, `hardware`,
-  `firmware_version`; pagination `limit` (default 20, max 100), `offset`.
+  `firmware_version`; sorting `sort` (`name`, `hardware`, `firmware_version`,
+  `status`, `last_seen_at`) and `order` (`asc`, `desc`); pagination `limit`
+  (default 20, max 100), `offset`.
 - `GET /api/v1/devices/{id}` — metadata, computed online state, active
   descriptor, last command.
 - `PATCH /api/v1/devices/{id}` — body `{"status": "disabled"}` or

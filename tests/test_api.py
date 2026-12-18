@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import uuid
+from datetime import timedelta
 
 from fastapi.testclient import TestClient
 
@@ -210,6 +211,59 @@ def test_device_filters_pagination_and_validation(
 
     _assert_problem(client.get("/api/v1/devices", params={"limit": 1000}), 422, "invalid_query")
     _assert_problem(client.get("/api/v1/devices", params={"status": "weird"}), 422, "invalid_query")
+
+
+def test_device_sorting_and_validation(client, settings, session_factory, robotfile, clock) -> None:
+    device_a, _, _ = _seed_enroll(
+        session_factory, settings, robotfile, clock, hardware_uid="esp32-api-000001"
+    )
+    device_b, _, _ = _seed_enroll(
+        session_factory, settings, robotfile, clock, hardware_uid="esp32-api-000002"
+    )
+    with session_factory() as session:
+        row_a = session.get(Device, device_a)
+        row_b = session.get(Device, device_b)
+        assert row_a is not None and row_b is not None
+        row_a.name = "Zeta"
+        row_b.name = "Alfa"
+        row_a.hardware = "esp32"
+        row_b.hardware = "rpi_pico"
+        row_a.firmware_version = "1.10.0"
+        row_b.firmware_version = "1.2.0"
+        row_a.status = "disabled"
+        row_a.last_seen_at = clock.current - timedelta(seconds=10)
+        row_b.last_seen_at = clock.current
+        session.commit()
+
+    def ids(params: dict[str, object]) -> list[str]:
+        response = client.get("/api/v1/devices", params=params)
+        assert response.status_code == 200, response.text
+        return [item["id"] for item in response.json()["items"]]
+
+    assert ids({"sort": "name", "order": "asc"}) == [str(device_b), str(device_a)]
+    assert ids({"sort": "name", "order": "desc"}) == [str(device_a), str(device_b)]
+    assert ids({"sort": "hardware", "order": "asc"}) == [str(device_a), str(device_b)]
+    assert ids({"sort": "firmware_version", "order": "asc"}) == [str(device_b), str(device_a)]
+    assert ids({"sort": "status", "order": "asc"}) == [str(device_a), str(device_b)]
+    assert ids({"sort": "status", "order": "desc"}) == [str(device_b), str(device_a)]
+    assert ids({"sort": "last_seen_at", "order": "asc"}) == [str(device_a), str(device_b)]
+    assert ids({"sort": "last_seen_at", "order": "desc"}) == [str(device_b), str(device_a)]
+
+    page = client.get(
+        "/api/v1/devices",
+        params={"sort": "name", "order": "desc", "limit": 1, "offset": 0},
+    ).json()
+    assert page["total"] == 2
+    assert [item["id"] for item in page["items"]] == [str(device_a)]
+
+    _assert_problem(
+        client.get("/api/v1/devices", params={"sort": "password"}), 422, "invalid_query"
+    )
+    _assert_problem(
+        client.get("/api/v1/devices", params={"sort": "name", "order": "sideways"}),
+        422,
+        "invalid_query",
+    )
 
 
 def test_message_filters_and_problem_responses(

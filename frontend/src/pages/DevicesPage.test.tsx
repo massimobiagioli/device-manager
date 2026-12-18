@@ -192,3 +192,129 @@ describe('DevicesPage firmware filter debounce', () => {
     );
   });
 });
+
+describe('DevicesPage grid, sorting and pagination', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const device = {
+    id: '11111111-1111-4111-8111-111111111111',
+    hardware_uid: 'pico-grid-0001',
+    name: 'Pico laboratorio',
+    hardware: 'rpi_pico',
+    firmware_version: '1.2.0',
+    status: 'active',
+    online: true,
+    state: 'online',
+    last_seen_at: '2026-12-17T12:00:00Z',
+    last_heartbeat_at: '2026-12-17T12:00:00Z',
+    enrolled_at: '2026-12-17T11:00:00Z',
+    updated_at: '2026-12-17T12:00:00Z',
+    active_descriptor_id: null,
+    descriptor_version: 1,
+  };
+
+  it('sorts columns server-side and exposes aria-sort state', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      jsonResponse({ items: [device], total: 1, limit: 10, offset: 0 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <DevicesPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Pico laboratorio')).toBeInTheDocument();
+    expect(String(fetchMock.mock.calls[0][0])).toContain('sort=name');
+    expect(String(fetchMock.mock.calls[0][0])).toContain('order=asc');
+    expect(screen.getByRole('columnheader', { name: /Dispositivo/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
+
+    await user.click(screen.getByRole('button', { name: /Ordina per Firmware/ }));
+    await waitFor(() =>
+      expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain('sort=firmware_version'),
+    );
+    expect(screen.getByRole('columnheader', { name: /Firmware/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
+
+    await user.click(screen.getByRole('button', { name: /Ordina per Firmware/ }));
+    await waitFor(() =>
+      expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain('order=desc'),
+    );
+    expect(screen.getByRole('columnheader', { name: /Firmware/ })).toHaveAttribute(
+      'aria-sort',
+      'descending',
+    );
+
+    await user.click(screen.getByRole('button', { name: /Ordina per Ultimo contatto/ }));
+    await waitFor(() => {
+      const url = String(fetchMock.mock.calls.at(-1)?.[0]);
+      expect(url).toContain('sort=last_seen_at');
+      expect(url).toContain('order=desc');
+    });
+  });
+
+  it('renders the standard refresh icon and hides pagination for one page', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({ items: [device], total: 1, limit: 10, offset: 0 }),
+      ),
+    );
+    render(
+      <MemoryRouter>
+        <DevicesPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Pico laboratorio')).toBeInTheDocument();
+    const refreshButton = screen.getByRole('button', { name: 'Aggiorna' });
+    expect(refreshButton.querySelector('svg.refresh-icon')).not.toBeNull();
+    expect(
+      screen.queryByRole('navigation', { name: 'Paginazione dispositivi' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('renders compact numbered pagination for multiple pages and navigates by offset', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      const offset = Number(new URL(url, 'http://localhost').searchParams.get('offset') ?? 0);
+      return jsonResponse({ items: [device], total: 25, limit: 10, offset });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <DevicesPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Pico laboratorio')).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Paginazione dispositivi' });
+    expect(within(nav).getByRole('button', { name: 'Pagina 1' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(nav).getByRole('button', { name: 'Pagina 3' })).toBeInTheDocument();
+
+    await user.click(within(nav).getByRole('button', { name: 'Pagina 2' }));
+    await waitFor(() =>
+      expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain('offset=10'),
+    );
+    expect(within(nav).getByRole('button', { name: 'Pagina 2' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+
+    await user.click(within(nav).getByRole('button', { name: 'Pagina successiva' }));
+    await waitFor(() =>
+      expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain('offset=20'),
+    );
+    expect(within(nav).getByRole('button', { name: 'Pagina successiva' })).toBeDisabled();
+    expect(within(nav).getByRole('button', { name: 'Pagina precedente' })).toBeEnabled();
+  });
+});

@@ -2,7 +2,7 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **161 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **162 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
 - **19 frontend tests passing** in 6 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
@@ -185,7 +185,7 @@ a fresh Jenkins build; local tests run on SQLite/in-memory.
   Authorization headers; `test_production_single_user_console_has_no_login_prompt`
   verifies production startup; `test_csrf_protection_rejects_cross_site_and_missing_header`
   verifies 403 without Basic and 200 for same-origin writes. Full suite:
-  **161 Python tests**, ruff clean; frontend 19 tests unchanged.
+  **161 Python tests** at that commit, ruff clean; frontend 19 tests unchanged (later grid refinement: 22 frontend, 162 Python).
 - **Live verification (2026-12-18, image `08963c8`):**
   - `HEAD https://magicbox.local/device-manager/` -> `HTTP/2 200`,
     `content-type: text/html; charset=utf-8`, Kong/uvicorn headers, CSP/nosniff/
@@ -199,3 +199,34 @@ a fresh Jenkins build; local tests run on SQLite/in-memory.
     `Origin: https://evil.example` -> `403 cross_origin_rejected`; with header
     and same-origin `Origin: https://magicbox.local` -> `200 {"requeued":0}`.
   - HTML response still `lang="it"`; no browser login dialog.
+
+## Devices grid refinement (2026-12-18)
+
+Owner feedback on the Devices grid screenshot: presentable table, usable column
+sorting, standard refresh icon on "Aggiorna", and a modern paginator instead of
+older-style edge buttons.
+
+- Backend `GET /api/v1/devices` adds validated `sort` (`name`, `hardware`,
+  `firmware_version`, `status`, `last_seen_at`) and `order` (`asc`, `desc`)
+  query parameters, applied after filters before pagination; invalid values
+  return `422 invalid_query`. Default order remains newest enrolled first for
+  existing clients.
+- Frontend Devices page:
+  - sortable `<th>` headers with accessible button labels, `aria-sort` state
+    and active sort chevrons; sorting resets to first page; date column starts
+    descending, other columns ascending; UI defaults to `name` ascending.
+  - table redesign: fixed column proportions, card radius/shadow, sticky header,
+    centered cell alignment, UID chip, clearer firmware/descriptor hierarchy,
+    status badge with dot, semantic `<time>` for last contact.
+  - "Aggiorna" gets the standard refresh SVG icon (spins while refreshing,
+    respects reduced motion).
+  - paginator hidden for a single page; for multiple pages shows a compact
+    footer with range summary and grouped numbered page buttons, chevron
+    previous/next icon buttons, current page highlight and ellipsis for long
+    ranges; touch targets 44 px.
+- Tests: backend sorting/order/pagination/validation coverage
+  (`test_device_sorting_and_validation`); frontend sorting/aria-sort, refresh
+  icon/single-page paginator hidden, and numbered pagination/offset navigation.
+  Suites: **162 Python tests**, **22 frontend tests / 6 files**, ruff/eslint
+  clean, typecheck and builds (including `VITE_BASE_PATH`) green.
+- Live verification: recorded after Jenkins deployment of this change.

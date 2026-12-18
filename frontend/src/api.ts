@@ -4,9 +4,11 @@ import type {
   CommandListResponse,
   DeviceDetail,
   DeviceListResponse,
+  DeviceSortField,
   HealthResponse,
   MessageListResponse,
   ProblemDetails,
+  SortOrder,
 } from './types';
 
 const rawBase = import.meta.env.BASE_URL || '/';
@@ -94,6 +96,8 @@ export function listDevices(
     online?: boolean;
     hardware?: string;
     firmware_version?: string;
+    sort?: DeviceSortField;
+    order?: SortOrder;
     limit?: number;
     offset?: number;
   } = {},
