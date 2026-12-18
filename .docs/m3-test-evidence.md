@@ -1084,3 +1084,8 @@ validation.
   simulated in UI. Suite **214 Python / 94 frontend tests in 10 files** green;
   ESLint/typecheck/build/`VITE_BASE_PATH=/device-manager/` build clean.
 - No backend, DB/migration, infra or Gate P changes.
+- Live verification (`92fa6e4`, bundle `index-BKsCMDLd.js`, 437862 bytes):
+  live bundle contains `sim-storage-notice` and `rigenerato automaticamente dal
+  template attivo`; old `sim-legacy-banner` and `Rigenera dal template` strings
+  are absent; `/health` 200; active simulator templates 3. No backend/DB/infra
+  changes and no fixture reset executed.
