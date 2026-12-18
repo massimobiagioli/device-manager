@@ -63,6 +63,19 @@ the grid and controls are visually and behaviorally identical.
   `VITE_BASE_PATH=/device-manager/` green. Python suite unchanged (**175**
   tests, ruff clean).
 
-## Live verification
+## Live verification (2026-12-18)
 
-Recorded after deploy of the shared widget commit.
+- Deployed `7b7507b`; console `https://magicbox.local/device-manager/` returns
+  `200`; bundle `index-Bn3GotJP.js` / `index-Dkzg_7iB.css`.
+- Live JS bundle contains the shared paginator labels for all three tables
+  (`Paginazione dispositivi`, `Paginazione hardware`, `Paginazione firmware`);
+  shared sort buttons are rendered from the column definitions
+  (`Ordina per <label>`), covering every column of all three tables.
+- Live CSS still carries `.devices-table` and `.pagination`, and fixed
+  `nth-child` width rules are gone (column widths now come from the shared
+  `<colgroup>`).
+- Live APIs remain populated: 3 hardware rows, 6 firmware rows (`1.0.0` and
+  `1.1.0` per hardware); `/health` is `ok`.
+- Automated test evidence: **34 frontend tests in 8 files** cover the shared
+  widget, per-column sorting, `aria-sort`, page 2 block navigation and
+  single-page paginator on devices.

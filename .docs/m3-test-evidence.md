@@ -414,3 +414,9 @@ compatibility.
   hardware and firmware sorting/pagination tests cover every column, `aria-sort`,
   page 2 blocks and reset to page 1 on sort. Frontend suite **34 tests in 8
   files**; lint/typecheck/build green; Python unchanged (**175** tests).
+- Live verification (`7b7507b`, bundle `index-Bn3GotJP.js` /
+  `index-Dkzg_7iB.css`): console `200`; JS contains
+  `Paginazione dispositivi`/`hardware`/`firmware` and renders shared
+  `Ordina per <colonna>` headers; CSS has `.devices-table`/`.pagination` and
+  no fixed `nth-child` widths; live APIs return 3 hardware / 6 firmware rows;
+  `/health` ok.
