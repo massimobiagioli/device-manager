@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ApiError,
@@ -9,13 +9,30 @@ import {
 } from '../api';
 import { CommandForm } from '../components/CommandForm';
 import { CommandStatusBadge, DeviceStatusBadge } from '../components/Badges';
-import { formatDate, payloadPreview, statusLabel } from '../lib/format';
+import {
+  formatDate,
+  hardwareLabel,
+  messageKindLabel,
+  messageOutcomeLabel,
+  payloadPreview,
+  statusLabel,
+} from '../lib/format';
 import type {
   CommandDetail,
   DeviceDetail,
   MessageItem,
   ParsedRobotFile,
 } from '../types';
+
+function outcomeBadgeClass(outcome: string): string {
+  if (outcome === 'ok') {
+    return 'badge-online';
+  }
+  if (outcome === 'duplicate') {
+    return 'badge-neutral';
+  }
+  return 'badge-error';
+}
 
 export function DevicePage() {
   const { id = '' } = useParams();
@@ -26,11 +43,17 @@ export function DevicePage() {
   const [messageTotal, setMessageTotal] = useState(0);
   const [commands, setCommands] = useState<CommandDetail[]>([]);
   const [channelFilter, setChannelFilter] = useState('');
+  const [outcomeFilter, setOutcomeFilter] = useState('');
   const [selectedCommand, setSelectedCommand] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [messagesError, setMessagesError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [statusConfirm, setStatusConfirm] = useState(false);
+  const confirmStatusRef = useRef<HTMLButtonElement>(null);
 
   const loadDevice = useCallback(async () => {
     try {
@@ -48,8 +71,11 @@ export function DevicePage() {
     try {
       const response = await listCommands(id, { limit: 20 });
       setCommands(response.items);
-    } catch {
-      // The device-level error is shown by loadDevice; history failure is non-fatal.
+      setHistoryError(null);
+    } catch (err) {
+      setHistoryError(
+        err instanceof ApiError ? err.message : 'Errore nel caricamento della cronologia comandi.',
+      );
     }
   }, [id]);
 
@@ -57,18 +83,26 @@ export function DevicePage() {
     try {
       const response = await listMessages(id, {
         channel: channelFilter || undefined,
+        outcome: outcomeFilter || undefined,
         limit: 20,
       });
       setMessages(response.items);
       setMessageTotal(response.total);
-    } catch {
-      // Device error state covers connectivity; keep previous messages on transient failures.
+      setMessagesError(null);
+    } catch (err) {
+      setMessagesError(
+        err instanceof ApiError ? err.message : 'Errore nel caricamento dei messaggi recenti.',
+      );
     }
-  }, [id, channelFilter]);
+  }, [id, channelFilter, outcomeFilter]);
 
   useEffect(() => {
     setLoading(true);
     setDevice(null);
+    setError(null);
+    setActionError(null);
+    setActionMessage(null);
+    setStatusConfirm(false);
     void loadDevice();
     void loadCommands();
   }, [id, loadDevice, loadCommands]);
@@ -76,6 +110,12 @@ export function DevicePage() {
   useEffect(() => {
     void loadMessages();
   }, [loadMessages]);
+
+  useEffect(() => {
+    if (statusConfirm) {
+      confirmStatusRef.current?.focus();
+    }
+  }, [statusConfirm]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -88,7 +128,6 @@ export function DevicePage() {
     return () => window.clearInterval(timer);
   }, [loadDevice, loadCommands, loadMessages]);
 
-  // Avoid refetching when only the cached device changes due to loadDevice's guard.
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -101,7 +140,13 @@ export function DevicePage() {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [loadDevice, loadCommands, loadMessages]);
 
-  async function toggleStatus() {
+  function requestStatusChange() {
+    setActionError(null);
+    setActionMessage(null);
+    setStatusConfirm(true);
+  }
+
+  async function confirmStatusChange() {
     if (!device) {
       return;
     }
@@ -111,6 +156,10 @@ export function DevicePage() {
       const nextStatus = device.status === 'disabled' ? 'active' : 'disabled';
       const updated = await patchDeviceStatus(device.id, nextStatus);
       setDevice(updated);
+      setStatusConfirm(false);
+      setActionMessage(
+        nextStatus === 'disabled' ? 'Dispositivo disabilitato.' : 'Dispositivo abilitato.',
+      );
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Modifica stato non riuscita.');
     } finally {
@@ -130,7 +179,7 @@ export function DevicePage() {
     return (
       <div className="error-banner" role="alert">
         <p>{error}</p>
-        <button type="button" onClick={() => void loadDevice()}>
+        <button type="button" className="secondary" onClick={() => void loadDevice()}>
           Riprova
         </button>
       </div>
@@ -138,7 +187,15 @@ export function DevicePage() {
   }
 
   if (!device) {
-    return <div className="empty-state">Dispositivo non trovato.</div>;
+    return (
+      <div className="empty-state">
+        <h1>Dispositivo non trovato</h1>
+        <p>Il dispositivo richiesto non esiste o non è più disponibile.</p>
+        <Link className="button-link" to="/devices">
+          Torna ai dispositivi
+        </Link>
+      </div>
+    );
   }
 
   const descriptor: ParsedRobotFile | null = device.active_descriptor?.parsed || null;
@@ -151,26 +208,39 @@ export function DevicePage() {
       : availableCommands[0]?.name || '');
   const currentCommand =
     availableCommands.find((item) => item.name === effectiveName) || availableCommands[0];
+  const nextStatusLabel = device.status === 'disabled' ? 'Abilita' : 'Disabilita';
+  const messagesFiltersActive = Boolean(channelFilter || outcomeFilter);
 
   return (
     <section aria-labelledby="device-heading" className="stack">
-      <p>
-        <Link to="/devices">← Tutti i dispositivi</Link>
-      </p>
+      <nav className="breadcrumbs" aria-label="Percorso">
+        <Link to="/devices">Dispositivi</Link>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">{device.name}</span>
+      </nav>
+
       <div className="page-header">
         <div>
+          <p className="eyebrow">Dettaglio dispositivo</p>
           <h1 id="device-heading">{device.name}</h1>
           <p className="muted">
-            {device.hardware_uid} · {device.hardware} · firmware {device.firmware_version}
+            <code>{device.hardware_uid}</code> · {hardwareLabel(device.hardware)} · firmware{' '}
+            {device.firmware_version}
           </p>
         </div>
-        <div className="button-row">
+        <div className="button-row page-actions">
           <DeviceStatusBadge device={device} />
-          <button type="button" onClick={() => void toggleStatus()} disabled={busy}>
-            {busy ? 'Aggiornamento...' : device.status === 'disabled' ? 'Abilita' : 'Disabilita'}
+          <button
+            type="button"
+            className={device.status === 'disabled' ? 'primary' : 'secondary'}
+            onClick={requestStatusChange}
+            disabled={busy}
+          >
+            {busy ? 'Aggiornamento...' : nextStatusLabel}
           </button>
           <button
             type="button"
+            className="secondary"
             onClick={() => {
               void loadDevice();
               void loadCommands();
@@ -181,9 +251,62 @@ export function DevicePage() {
           </button>
         </div>
       </div>
+
+      {statusConfirm && (
+        <section
+          className="confirm-panel"
+          role="alertdialog"
+          aria-labelledby="status-confirm-title"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !busy) {
+              setStatusConfirm(false);
+            }
+          }}
+        >
+          <h2 id="status-confirm-title">
+            {device.status === 'disabled'
+              ? 'Abilitare questo dispositivo?'
+              : 'Disabilitare questo dispositivo?'}
+          </h2>
+          <p>
+            {device.status === 'disabled'
+              ? 'Il dispositivo tornerà attivo nel registry e potrà ricevere comandi.'
+              : 'Il dispositivo non potrà ricevere nuovi comandi finché non verrà riabilitato. I dati storici restano disponibili.'}
+          </p>
+          <div className="button-row">
+            <button
+              type="button"
+              className={device.status === 'disabled' ? 'primary' : 'danger'}
+              ref={confirmStatusRef}
+              onClick={() => void confirmStatusChange()}
+              disabled={busy}
+            >
+              {busy
+                ? 'Aggiornamento...'
+                : device.status === 'disabled'
+                  ? 'Conferma abilitazione'
+                  : 'Conferma disabilitazione'}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setStatusConfirm(false)}
+              disabled={busy}
+            >
+              Annulla
+            </button>
+          </div>
+        </section>
+      )}
+
       {actionError && (
         <p className="error-banner" role="alert">
           {actionError}
+        </p>
+      )}
+      {actionMessage && (
+        <p className="success-banner" role="status">
+          {actionMessage}
         </p>
       )}
       {error && (
@@ -193,7 +316,10 @@ export function DevicePage() {
       )}
 
       <section className="panel" aria-labelledby="overview-heading">
-        <h2 id="overview-heading">Stato</h2>
+        <div className="section-header">
+          <h2 id="overview-heading">Stato</h2>
+          <span className="muted">Aggiornamento automatico ogni 10s</span>
+        </div>
         <dl className="summary-grid">
           <div>
             <dt>Stato registry</dt>
@@ -201,7 +327,11 @@ export function DevicePage() {
           </div>
           <div>
             <dt>Online</dt>
-            <dd>{device.online ? 'Sì' : 'No'}</dd>
+            <dd>
+              <span className={`inline-status ${device.online ? 'is-online' : 'is-offline'}`}>
+                {device.online ? 'Sì' : 'No'}
+              </span>
+            </dd>
           </div>
           <div>
             <dt>Ultimo contatto</dt>
@@ -234,16 +364,247 @@ export function DevicePage() {
         </dl>
       </section>
 
-      <section className="panel" aria-labelledby="descriptor-heading">
-        <h2 id="descriptor-heading">Descriptor attivo</h2>
-        {!device.active_descriptor || !descriptor ? (
-          <p className="muted">Nessun descriptor attivo.</p>
-        ) : (
+      {(device.status === 'disabled' || !device.online) && (
+        <div className="warning-banner" role="status">
+          <strong>
+            {device.status === 'disabled' ? 'Dispositivo disabilitato.' : 'Dispositivo offline.'}
+          </strong>{' '}
+          {device.status === 'disabled'
+            ? 'I nuovi comandi verranno rifiutati finché non viene abilitato dal registry.'
+            : 'I nuovi comandi potrebbero essere rifiutati finché il dispositivo non torna online.'}
+        </div>
+      )}
+
+      <section className="panel command-panel" aria-labelledby="command-heading">
+        <div className="section-header">
+          <h2 id="command-heading">Invia comando</h2>
+          <span className="muted">Conferma esplicita prima dell’invio</span>
+        </div>
+        {currentCommand ? (
           <>
+            <div className="field command-select-field">
+              <label htmlFor="command-select">Comando</label>
+              <select
+                id="command-select"
+                value={currentCommand.name}
+                onChange={(event) => setSelectedCommand(event.target.value)}
+              >
+                {availableCommands.map((command) => (
+                  <option key={command.name} value={command.name}>
+                    {command.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <CommandForm
+              key={currentCommand.name}
+              deviceId={device.id}
+              command={currentCommand}
+              onSubmitted={() => {
+                void loadCommands();
+                void loadDevice();
+              }}
+            />
+          </>
+        ) : (
+          <p className="muted">Il descriptor attivo non dichiara comandi.</p>
+        )}
+      </section>
+
+      <section className="panel" aria-labelledby="history-heading">
+        <div className="section-header">
+          <h2 id="history-heading">Cronologia comandi</h2>
+          {commands.length > 0 && (
+            <span className="muted">{commands.length} comandi recenti</span>
+          )}
+        </div>
+        {historyError && (
+          <p className="error-banner" role="alert">
+            {historyError}
+          </p>
+        )}
+        {commands.length === 0 ? (
+          <div className="empty-inline">
+            <p className="muted">Nessun comando inviato a questo dispositivo.</p>
+            {currentCommand && (
+              <a className="button-link secondary" href="#command-heading">
+                Vai a Invia comando
+              </a>
+            )}
+          </div>
+        ) : (
+          <div
+            className="table-wrap"
+            role="region"
+            aria-label="Cronologia comandi"
+            tabIndex={0}
+          >
+            <table>
+              <caption className="sr-only">Cronologia comandi del dispositivo</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Comando</th>
+                  <th scope="col">Stato</th>
+                  <th scope="col">Creato</th>
+                  <th scope="col">Inviato</th>
+                  <th scope="col">Completato</th>
+                </tr>
+              </thead>
+              <tbody>
+                {commands.map((command) => (
+                  <tr key={command.id}>
+                    <td>
+                      <Link className="entity-link" to={`/commands/${command.id}`}>
+                        {command.name}
+                      </Link>
+                      <div className="muted mono">
+                        <code>{command.id.slice(0, 8)}…</code>
+                      </div>
+                    </td>
+                    <td>
+                      <CommandStatusBadge status={command.status} />
+                    </td>
+                    <td>{formatDate(command.issued_at)}</td>
+                    <td>{formatDate(command.sent_at)}</td>
+                    <td>{formatDate(command.completed_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel" aria-labelledby="messages-heading">
+        <div className="section-header messages-header">
+          <div>
+            <h2 id="messages-heading">Messaggi recenti</h2>
+            <p className="muted">
+              {messages.length > 0
+                ? `Mostrati ${messages.length} di ${messageTotal} messaggi`
+                : `${messageTotal} messaggi totali`}
+            </p>
+          </div>
+          <div className="filters-inline">
+            <div className="field inline-field">
+              <label htmlFor="channel-filter">Canale</label>
+              <select
+                id="channel-filter"
+                value={channelFilter}
+                onChange={(event) => setChannelFilter(event.target.value)}
+              >
+                <option value="">Tutti</option>
+                {channelNames.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field inline-field">
+              <label htmlFor="outcome-filter">Esito</label>
+              <select
+                id="outcome-filter"
+                value={outcomeFilter}
+                onChange={(event) => setOutcomeFilter(event.target.value)}
+              >
+                <option value="">Tutti</option>
+                <option value="ok">Accettato</option>
+                <option value="rejected">Rifiutato</option>
+              </select>
+            </div>
+            {messagesFiltersActive && (
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => {
+                  setChannelFilter('');
+                  setOutcomeFilter('');
+                }}
+              >
+                Azzera filtri
+              </button>
+            )}
+          </div>
+        </div>
+        {messagesError && (
+          <p className="error-banner" role="alert">
+            {messagesError}
+          </p>
+        )}
+        {messages.length === 0 ? (
+          <p className="muted">
+            {messagesFiltersActive
+              ? 'Nessun messaggio corrisponde ai filtri selezionati.'
+              : 'Nessun messaggio ricevuto da questo dispositivo.'}
+          </p>
+        ) : (
+          <div
+            className="table-wrap"
+            role="region"
+            aria-label="Messaggi recenti"
+            tabIndex={0}
+          >
+            <table>
+              <caption className="sr-only">Messaggi recenti del dispositivo</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Quando</th>
+                  <th scope="col">Tipo</th>
+                  <th scope="col">Canale</th>
+                  <th scope="col">Esito</th>
+                  <th scope="col">Payload / errore</th>
+                </tr>
+              </thead>
+              <tbody>
+                {messages.map((message) => (
+                  <tr key={message.id}>
+                    <td>{formatDate(message.received_at)}</td>
+                    <td>{messageKindLabel(message.kind)}</td>
+                    <td>{message.channel || '—'}</td>
+                    <td>
+                      <span className={`badge ${outcomeBadgeClass(message.outcome)}`}>
+                        {messageOutcomeLabel(message.outcome)}
+                      </span>
+                    </td>
+                    <td>
+                      <code className="payload">
+                        {message.error || payloadPreview(message.payload)}
+                      </code>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <details className="panel descriptor-panel">
+        <summary className="descriptor-summary">
+          <span className="descriptor-title" id="descriptor-heading">
+            Descriptor attivo
+          </span>
+          <span className="muted">
+            {device.active_descriptor && descriptor
+              ? `v${device.active_descriptor.version} · ${descriptor.channels.length} ${
+                  descriptor.channels.length === 1 ? 'canale' : 'canali'
+                } · ${availableCommands.length} ${
+                  availableCommands.length === 1 ? 'comando' : 'comandi'
+                }`
+              : 'Nessun descriptor attivo'}
+          </span>
+        </summary>
+        {!device.active_descriptor || !descriptor ? (
+          <p className="muted descriptor-body">Nessun descriptor attivo.</p>
+        ) : (
+          <div className="descriptor-body">
             <p className="muted">
               Versione {device.active_descriptor.version} · hash{' '}
-              <code>{device.active_descriptor.content_hash.slice(0, 16)}…</code> · heartbeat{' '}
-              {descriptor.heartbeat_interval_s}s
+              <code title={device.active_descriptor.content_hash}>
+                {device.active_descriptor.content_hash.slice(0, 16)}…
+              </code>{' '}
+              · heartbeat {descriptor.heartbeat_interval_s}s
             </p>
             <h3>Canali uplink</h3>
             {descriptor.channels.map((channel) => (
@@ -251,8 +612,16 @@ export function DevicePage() {
                 <h4>
                   {channel.name} <span className="muted">QoS {channel.qos}</span>
                 </h4>
-                <div className="table-wrap">
+                <div
+                  className="table-wrap"
+                  role="region"
+                  aria-label={`Campi canale ${channel.name}`}
+                  tabIndex={0}
+                >
                   <table>
+                    <caption className="sr-only">
+                      Campi del canale {channel.name}
+                    </caption>
                     <thead>
                       <tr>
                         <th scope="col">Campo</th>
@@ -304,143 +673,9 @@ export function DevicePage() {
                 ))}
               </ul>
             )}
-          </>
-        )}
-      </section>
-
-      <section className="panel" aria-labelledby="command-heading">
-        <h2 id="command-heading">Invia comando</h2>
-        {currentCommand ? (
-          <>
-            <div className="field">
-              <label htmlFor="command-select">Comando</label>
-              <select
-                id="command-select"
-                value={currentCommand.name}
-                onChange={(event) => setSelectedCommand(event.target.value)}
-              >
-                {availableCommands.map((command) => (
-                  <option key={command.name} value={command.name}>
-                    {command.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <CommandForm
-              key={currentCommand.name}
-              deviceId={device.id}
-              command={currentCommand}
-              onSubmitted={() => {
-                void loadCommands();
-                void loadDevice();
-              }}
-            />
-          </>
-        ) : (
-          <p className="muted">Il descriptor attivo non dichiara comandi.</p>
-        )}
-      </section>
-
-      <section className="panel" aria-labelledby="history-heading">
-        <h2 id="history-heading">Cronologia comandi</h2>
-        {commands.length === 0 ? (
-          <p className="muted">Nessun comando inviato a questo dispositivo.</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Comando</th>
-                  <th scope="col">Stato</th>
-                  <th scope="col">Creato</th>
-                  <th scope="col">Inviato</th>
-                  <th scope="col">Completato</th>
-                </tr>
-              </thead>
-              <tbody>
-                {commands.map((command) => (
-                  <tr key={command.id}>
-                    <td>
-                      <Link to={`/commands/${command.id}`}>{command.name}</Link>
-                      <div className="muted">
-                        <code>{command.id.slice(0, 8)}…</code>
-                      </div>
-                    </td>
-                    <td>
-                      <CommandStatusBadge status={command.status} />
-                    </td>
-                    <td>{formatDate(command.issued_at)}</td>
-                    <td>{formatDate(command.sent_at)}</td>
-                    <td>{formatDate(command.completed_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
         )}
-      </section>
-
-      <section className="panel" aria-labelledby="messages-heading">
-        <div className="section-header">
-          <h2 id="messages-heading">Messaggi recenti</h2>
-          <div className="field inline-field">
-            <label htmlFor="channel-filter">Filtra canale</label>
-            <select
-              id="channel-filter"
-              value={channelFilter}
-              onChange={(event) => setChannelFilter(event.target.value)}
-            >
-              <option value="">Tutti i canali</option>
-              {channelNames.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <p className="muted">{messageTotal} messaggi totali</p>
-        {messages.length === 0 ? (
-          <p className="muted">Nessun messaggio per questo filtro.</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Quando</th>
-                  <th scope="col">Tipo</th>
-                  <th scope="col">Canale</th>
-                  <th scope="col">Esito</th>
-                  <th scope="col">Payload / errore</th>
-                </tr>
-              </thead>
-              <tbody>
-                {messages.map((message) => (
-                  <tr key={message.id}>
-                    <td>{formatDate(message.received_at)}</td>
-                    <td>{message.kind}</td>
-                    <td>{message.channel || '—'}</td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          message.outcome === 'ok' ? 'badge-online' : 'badge-error'
-                        }`}
-                      >
-                        {message.outcome}
-                      </span>
-                    </td>
-                    <td>
-                      <code className="payload">
-                        {message.error || payloadPreview(message.payload)}
-                      </code>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      </details>
     </section>
   );
 }

@@ -1,0 +1,96 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CommandPage } from './CommandPage';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const COMMAND_ID = '33333333-3333-4333-8333-333333333333';
+const DEVICE_ID = '11111111-1111-4111-8111-111111111111';
+
+const FAILED_COMMAND = {
+  id: COMMAND_ID,
+  device_id: DEVICE_ID,
+  descriptor_id: null,
+  name: 'set_led',
+  params: { on: true },
+  status: 'failed',
+  issued_by: 'operator',
+  issued_at: '2026-12-17T10:00:00Z',
+  sent_at: '2026-12-17T10:00:05Z',
+  acked_at: null,
+  completed_at: '2026-12-17T10:00:07Z',
+  expires_at: '2026-12-17T10:00:10Z',
+  result: null,
+  error: 'Device failed',
+  attempts: 1,
+  late_result: null,
+  late_result_at: null,
+};
+
+describe('CommandPage retry', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows a red failed timeline and asks for confirmation before retrying', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith(`/api/v1/commands/${COMMAND_ID}/retry`) && init?.method === 'POST') {
+        return Promise.resolve(
+          jsonResponse(
+            {
+              command_id: '55555555-5555-4555-8555-555555555555',
+              status: 'pending',
+              expires_at: '2026-12-17T12:00:10Z',
+            },
+            202,
+          ),
+        );
+      }
+      if (url.endsWith(`/api/v1/commands/${COMMAND_ID}`)) {
+        return Promise.resolve(jsonResponse(FAILED_COMMAND));
+      }
+      return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[`/commands/${COMMAND_ID}`]}>
+        <Routes>
+          <Route path="/commands/:id" element={<CommandPage />} />
+          <Route path="/devices/:id" element={<div>Device page</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Comando set_led' })).toBeInTheDocument();
+    const failedStep = screen.getByText('Fallito', { selector: 'strong' }).closest('li');
+    expect(failedStep).toHaveClass('timeline-failed');
+    expect(screen.getByRole('link', { name: 'Invia nuovo comando' })).toHaveClass('button-link');
+    expect(screen.getByRole('button', { name: 'Riprova comando' })).toHaveClass('secondary');
+
+    await user.click(screen.getByRole('button', { name: 'Riprova comando' }));
+    expect(screen.getByRole('alertdialog', { name: 'Creare un nuovo comando?' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/retry'))).toBe(false);
+    expect(screen.getByRole('button', { name: 'Crea nuovo comando' })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Crea nuovo comando' }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          (call) =>
+            String(call[0]).endsWith(`/api/v1/commands/${COMMAND_ID}/retry`) &&
+            call[1]?.method === 'POST',
+        ),
+      ).toBe(true);
+    });
+  });
+});

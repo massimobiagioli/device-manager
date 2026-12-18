@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, createCommand } from '../api';
 import type { CommandDefinition, FieldDefinition } from '../types';
@@ -28,7 +28,10 @@ function initialValue(param: FieldDefinition): string | boolean {
   return '';
 }
 
-function validate(command: CommandDefinition, values: Record<string, string | boolean>): ValidationResult {
+function validate(
+  command: CommandDefinition,
+  values: Record<string, string | boolean>,
+): ValidationResult {
   const payload: Record<string, unknown> = {};
   const errors: Record<string, string> = {};
   for (const param of command.params) {
@@ -110,6 +113,13 @@ export function CommandForm({ deviceId, command, onSubmitted }: CommandFormProps
   const [confirmPayload, setConfirmPayload] = useState<Record<string, unknown> | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [acceptedId, setAcceptedId] = useState<string | null>(null);
+  const confirmButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (confirmPayload) {
+      confirmButtonRef.current?.focus();
+    }
+  }, [confirmPayload]);
 
   function submitForm(event: FormEvent) {
     event.preventDefault();
@@ -161,86 +171,141 @@ export function CommandForm({ deviceId, command, onSubmitted }: CommandFormProps
   }
 
   return (
-    <form className="command-form" onSubmit={submitForm} aria-label={`Comando ${command.name}`}>
-      <p className="muted">
+    <form
+      className="command-form"
+      onSubmit={submitForm}
+      aria-label={`Comando ${command.name}`}
+      aria-busy={submitting}
+      autoComplete="off"
+    >
+      <p className="muted command-description">
         {command.description || 'Comando dichiarato dal descriptor attivo.'} Timeout:{' '}
         {command.timeout_s}s.
       </p>
+      {command.params.some((param) => param.required) && (
+        <p className="muted form-hint">
+          I campi contrassegnati con <span aria-hidden="true">*</span>
+          <span className="sr-only">asterisco</span> sono obbligatori.
+        </p>
+      )}
       {command.params.length === 0 ? (
-        <p>Questo comando non richiede parametri.</p>
+        <p className="no-params">Questo comando non richiede parametri.</p>
       ) : (
-        <div className="form-grid">
-          {command.params.map((param) => {
-            const key = paramKey(param);
-            const label = `${key}${param.required ? ' *' : ''}`;
-            const error = fieldErrors[key];
-            const value = values[key];
-            return (
-              <div className="field" key={key}>
-                <label htmlFor={`param-${key}`}>{label}</label>
-                {param.type === 'boolean' ? (
-                  <input
-                    id={`param-${key}`}
-                    type="checkbox"
-                    checked={Boolean(value)}
-                    onChange={(event) =>
-                      setValues((current) => ({ ...current, [key]: event.target.checked }))
-                    }
-                    aria-invalid={Boolean(error)}
-                  />
-                ) : param.type === 'enum' ? (
-                  <select
-                    id={`param-${key}`}
-                    value={String(value)}
-                    onChange={(event) =>
-                      setValues((current) => ({ ...current, [key]: event.target.value }))
-                    }
-                    aria-invalid={Boolean(error)}
-                  >
-                    {(param.values || []).map((option) => (
-                      <option key={String(option)} value={String(option)}>
-                        {String(option)}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    id={`param-${key}`}
-                    type={param.type === 'string' ? 'text' : 'number'}
-                    step={param.type === 'integer' ? 1 : 'any'}
-                    min={param.min}
-                    max={param.max}
-                    value={String(value)}
-                    onChange={(event) =>
-                      setValues((current) => ({ ...current, [key]: event.target.value }))
-                    }
-                    aria-invalid={Boolean(error)}
-                    aria-describedby={error ? `error-${key}` : undefined}
-                  />
-                )}
-                {param.unit && <span className="muted">Unità: {param.unit}</span>}
-                {error && (
-                  <span className="field-error" id={`error-${key}`} role="alert">
-                    {error}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        <>
+          <div className="form-grid">
+            {command.params.map((param) => {
+              const key = paramKey(param);
+              const label = param.name || param.key || key;
+              const error = fieldErrors[key];
+              const value = values[key];
+              const describedBy = error ? `error-${key}` : undefined;
+              return (
+                <div className="field" key={key}>
+                  <label htmlFor={`param-${key}`}>
+                    {label}
+                    {param.required && (
+                      <>
+                        <span className="required-mark" aria-hidden="true">
+                          {' '}
+                          *
+                        </span>
+                        <span className="sr-only"> obbligatorio</span>
+                      </>
+                    )}
+                  </label>
+                  {param.type === 'boolean' ? (
+                    <input
+                      id={`param-${key}`}
+                      className="checkbox-input"
+                      type="checkbox"
+                      checked={Boolean(value)}
+                      aria-required={param.required || undefined}
+                      onChange={(event) =>
+                        setValues((current) => ({ ...current, [key]: event.target.checked }))
+                      }
+                      aria-invalid={Boolean(error)}
+                      aria-describedby={describedBy}
+                    />
+                  ) : param.type === 'enum' ? (
+                    <select
+                      id={`param-${key}`}
+                      value={String(value)}
+                      required={param.required}
+                      aria-required={param.required || undefined}
+                      onChange={(event) =>
+                        setValues((current) => ({ ...current, [key]: event.target.value }))
+                      }
+                      aria-invalid={Boolean(error)}
+                      aria-describedby={describedBy}
+                    >
+                      {(param.values || []).map((option) => (
+                        <option key={String(option)} value={String(option)}>
+                          {String(option)}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id={`param-${key}`}
+                      type={param.type === 'string' ? 'text' : 'number'}
+                      step={param.type === 'integer' ? 1 : 'any'}
+                      min={param.min}
+                      max={param.max}
+                      value={String(value)}
+                      required={param.required}
+                      aria-required={param.required || undefined}
+                      onChange={(event) =>
+                        setValues((current) => ({ ...current, [key]: event.target.value }))
+                      }
+                      aria-invalid={Boolean(error)}
+                      aria-describedby={describedBy}
+                    />
+                  )}
+                  {param.unit && <span className="muted">Unità: {param.unit}</span>}
+                  {error && (
+                    <span className="field-error" id={`error-${key}`} role="alert">
+                      {error}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
       )}
 
       {confirmPayload && (
-        <section className="confirm-panel" role="alertdialog" aria-label="Conferma comando">
+        <section
+          className="confirm-panel"
+          role="alertdialog"
+          aria-labelledby="command-confirm-title"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !submitting) {
+              setConfirmPayload(null);
+            }
+          }}
+        >
+          <h3 id="command-confirm-title">Conferma invio</h3>
           <p>
             Confermi l'invio del comando <strong>{command.name}</strong> con parametri{' '}
             <code>{JSON.stringify(confirmPayload)}</code>?
           </p>
           <div className="button-row">
-            <button type="button" className="primary" onClick={confirmSend} disabled={submitting}>
+            <button
+              type="button"
+              className="primary"
+              ref={confirmButtonRef}
+              onClick={() => void confirmSend()}
+              disabled={submitting}
+            >
               {submitting ? 'Invio...' : 'Conferma invio'}
             </button>
-            <button type="button" onClick={() => setConfirmPayload(null)} disabled={submitting}>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setConfirmPayload(null)}
+              disabled={submitting}
+            >
               Annulla
             </button>
           </div>
@@ -259,8 +324,10 @@ export function CommandForm({ deviceId, command, onSubmitted }: CommandFormProps
         </p>
       )}
       {!confirmPayload && (
-        <div className="button-row">
-          <button type="submit">Prepara comando</button>
+        <div className="button-row form-actions">
+          <button type="submit" className="primary">
+            Prepara comando
+          </button>
         </div>
       )}
     </form>

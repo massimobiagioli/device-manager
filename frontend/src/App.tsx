@@ -23,7 +23,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
         <div className="error-banner" role="alert">
           <h1>Errore nell'interfaccia</h1>
           <p>Qualcosa è andato storto durante il rendering.</p>
-          <button type="button" onClick={() => window.location.reload()}>
+          <button type="button" className="primary" onClick={() => window.location.reload()}>
             Ricarica
           </button>
         </div>
@@ -67,15 +67,40 @@ function HealthIndicator() {
     };
   }, []);
 
-  const healthy = health?.status === 'ok' && !failed;
+  const serviceOk = health?.status === 'ok' && !failed;
+  const checking = health === null && !failed;
+  const workerAlive = health?.worker?.alive;
+  const healthy = serviceOk && workerAlive !== false;
+  const badgeClass = checking
+    ? 'badge-neutral'
+    : healthy
+      ? 'badge-online'
+      : serviceOk
+        ? 'badge-warning'
+        : 'badge-error';
   return (
     <span
-      className={`badge ${healthy ? 'badge-online' : 'badge-error'}`}
+      className={`badge health-badge ${badgeClass}`}
       role="status"
       aria-live="polite"
-      title={health?.worker?.alive ? 'Worker attivo' : 'Worker non disponibile'}
+      title={
+        checking
+          ? 'Verifica dello stato del servizio in corso'
+          : healthy
+            ? 'Servizio e worker attivi'
+            : serviceOk
+              ? 'Servizio attivo, worker non disponibile'
+              : 'Servizio non disponibile'
+      }
     >
-      {healthy ? 'Servizio ok' : 'Servizio non disponibile'}
+      <span className="status-dot" aria-hidden="true" />
+      {checking
+        ? 'Verifica servizio...'
+        : healthy
+          ? 'Servizio ok'
+          : serviceOk
+            ? 'Worker non disponibile'
+            : 'Servizio non disponibile'}
     </span>
   );
 }
@@ -87,15 +112,23 @@ function AppShell() {
         Vai al contenuto
       </a>
       <header className="app-header">
-        <div className="brand">
-          <Link to="/devices">Device Manager</Link>
+        <div className="app-header-inner">
+          <Link className="brand" to="/devices" aria-label="Device Manager, vai ai dispositivi">
+            <span className="brand-mark" aria-hidden="true">
+              DM
+            </span>
+            <span className="brand-text">
+              <span className="brand-name">Device Manager</span>
+              <span className="brand-sub">MagicBox IoT</span>
+            </span>
+          </Link>
+          <nav aria-label="Navigazione principale" className="main-nav">
+            <NavLink to="/devices">Dispositivi</NavLink>
+          </nav>
+          <HealthIndicator />
         </div>
-        <nav aria-label="Navigazione principale">
-          <NavLink to="/devices">Dispositivi</NavLink>
-        </nav>
-        <HealthIndicator />
       </header>
-      <main id="main-content" className="app-main">
+      <main id="main-content" className="app-main" tabIndex={-1}>
         <Routes>
           <Route path="/" element={<Navigate to="/devices" replace />} />
           <Route path="/devices" element={<DevicesPage />} />
@@ -106,13 +139,16 @@ function AppShell() {
             element={
               <div className="empty-state">
                 <h1>Pagina non trovata</h1>
-                <Link to="/devices">Torna ai dispositivi</Link>
+                <p>Il collegamento non corrisponde a una pagina della console.</p>
+                <Link className="button-link" to="/devices">
+                  Torna ai dispositivi
+                </Link>
               </div>
             }
           />
         </Routes>
       </main>
-      <footer className="app-footer muted">Device Manager · MagicBox</footer>
+      <footer className="app-footer muted">Device Manager · MagicBox · Console operativa</footer>
     </div>
   );
 }
