@@ -866,4 +866,34 @@ validation.
   `.docs/analysis/circuit-simulator.md`, `.docs/analysis/circuit-assistant.md`,
   `.docs/analysis/circuit-playbook.md`,
   `.docs/adr/adr-0010-ai-circuit-assistant.md`, README, this evidence file.
-  Live deploy/verification of the C migration is recorded below after deploy.
+- Real local DeepSeek verification (2026-12-18, key from local git-ignored
+  `.env.app.local`, never printed): prompt asking for a red LED + 220 Ω resistor
+  on D1/GND in C11 bare-metal with static RobotFile returned HTTP 200, proposal
+  `language: "c"`, compile success (3139 bytes), `int main(void)` and
+  `static const char ROBOTFILE_YAML[] = "` present, no Arduino/MicroPython
+  constructs in code; summary in Italian; no secret exposed.
+- **Live deploy verification** (commit `7f3adb5`, bundle
+  `index-DLKGkVeM.js` / `index-BG1RuItq.css`): all 6 live templates
+  (ESP8266, ESP32_C3, RPI_PICO × 1.0.0/1.1.0) return `language: "c"`, contain
+  `static const char ROBOTFILE_YAML[] = "`, `#include "bsp.h"` and
+  `int main(void)`, with no `from machine` and description `Template C
+  bare-metal`. Live compile ESP8266 1.0.0 with valid circuit → `200 success:true
+  language:c`, artifact `simfw-esp8266-1.0.0-c39fbe495ade`, 2846 bytes, no
+  diagnostics. Live rejections with Italian line/column diagnostics:
+  MicroPython source (`from machine import Pin` + triple-quoted RobotFile) →
+  `Sintassi MicroPython non supportata...`; Arduino source (`#include
+  <Arduino.h>`, `setup/loop`) → Arduino API error; `language: "cpp"` →
+  `Linguaggio firmware non supportato cpp... C11 bare-metal`; C++ `class` in
+  `language: "c"` → `Costrutto C++ class non supportato...`. Live bundle
+  contains `C bare-metal`, `Rigenera dal template C bare-metal`, `static const
+  char ROBOTFILE_YAML[]`, and no `MicroPython`/`Template MicroPython`/
+  `"language":"python"` strings. Live promotion of ESP8266 C project →
+  `201`, virtual device `34037cdf-8c4b-4c53-a7d8-9ba3d72b40b1`, language `c`,
+  compatible/online true; live virtual Flash with comment-updated C code →
+  `200`, compile success 2872 bytes, flashed checksum equals compile checksum,
+  language `c`. Live Playbook POST with C project `Progetto C bare-metal live`
+  → `201` revision 1, language `c`, 6 kit pieces / 7 steps, saved in MagicBox
+  RustFS at
+  `s3://device-manager-playbooks/device-manager/playbooks/project-progetto-c-bare-metal-live/0001-4ab0b0916f11`.
+  `/health` ok; 1 live simulator virtual device (the verified C bench); 0
+  devices remain otherwise.
