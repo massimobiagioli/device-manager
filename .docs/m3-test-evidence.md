@@ -1170,3 +1170,7 @@ validation.
   aggiornamento a 330 Ω/1 kΩ e inspector. Suite **214 Python / 101 frontend in
   10 file** verde; ESLint/typecheck/build/base-path puliti. Nessun backend/DB/
   infra/Gate P toccato.
+- Live verification (`efaa41d`, bundle `index-7BE9LJ4U.js`, 450877 bytes):
+  bundle contains `data-resistor-band`, body colour `#d8b56f` and inspector
+  readout `Bande colore (4 bande`; previous `index-DGtdgBMo.js` no longer
+  referenced; `/health` 200. No backend/DB/infra changes.
