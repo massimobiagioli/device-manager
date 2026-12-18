@@ -750,8 +750,13 @@ simulator and firmware RAD/IDE:
   signature validation, status model deepseek-flash), 209 Python tests total,
   74 frontend tests; local real DeepSeek vision call with a generated red
   square returned `Rosso` and a valid proposal (board + LED rosso + 220 Ω,
-  static ROBOTFILE_YAML), validation `valid`. Live status/UI verification
-  pending deployment of the commit that includes this change.
+  static ROBOTFILE_YAML), validation `valid`. Live deploy (commit `86c4e82`,
+  bundle `index-DXukTxFO.js` / `index-BG1RuItq.css`): status returns
+  `deepseek-flash`; bundle has multi-file/photo upload UI (`Allega file o
+  foto`, `Fino a 3 file`, `foto PNG/JPG/WebP`, `Allegati selezionati`, no OCR
+  string); live valid PNG passes upload validation then returns 503
+  `assistant_api_key_missing` (Portainer env still lacks key); fake PNG returns
+  422 `attachment_invalid`; `/health` ok.
 - Elastic wires live evidence (commit `3d85fd7`, bundle `index-BVJh8NKp.js` /
   `index-CGavskRm.css`): wire inspector/bend/handle/straighten strings and
   classes present; `/health` ok; 6 templates, 0 simulator devices, 2 devices
