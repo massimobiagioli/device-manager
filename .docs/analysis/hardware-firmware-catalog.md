@@ -50,8 +50,10 @@ row for that hardware/version.
 - **Re-registration:** the same check runs before storing a new descriptor;
   unknown/inactive hardware or firmware is rejected with no descriptor/device
   metadata change.
-- **Catalog create/update:** every hardware/firmware POST or PATCH runs
-  `reconcile_device_compatibility` over all devices:
+- **Startup and catalog create/update:** API startup and every
+  hardware/firmware POST or PATCH run `reconcile_device_compatibility` over all
+  devices (startup failure due to unavailable DB is logged and does not block
+  `/health`):
   - compatible -> incompatible: device status becomes `disabled`, online false,
     and `compatibility_disabled=true`;
   - incompatible -> compatible and previously auto-disabled: device returns
@@ -110,5 +112,5 @@ row for that hardware/version.
 - Frontend: `HardwarePage.test.tsx`, `FirmwarePage.test.tsx`,
   `DevicesPage.test.tsx` compatibility filter/read-only label,
   `DevicePage.test.tsx` read-only incompatibility state.
-- Suites: **173 Python tests**, **31 frontend tests in 8 files**; ruff, eslint,
+- Suites: **174 Python tests**, **31 frontend tests in 8 files**; ruff, eslint,
   typecheck and builds green.

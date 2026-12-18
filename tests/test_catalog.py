@@ -399,3 +399,38 @@ def test_compatibility_reconcile_is_idempotent_and_handles_missing_firmware(
         fourth = reconcile_device_compatibility(session, now=clock.current)
         assert str(device_id) in fourth.enabled
         assert session.get(Device, device_id).status == "active"
+
+
+def test_app_startup_reconciles_existing_incompatible_devices(
+    settings, engine, session_factory, clock, command_publisher
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    with session_factory() as session:
+        device = Device(
+            hardware_uid="cat-startup-01",
+            name="Startup stale device",
+            hardware="UNKNOWN_AT_STARTUP",
+            firmware_version="1.0.0",
+            status="active",
+            compatibility_disabled=False,
+        )
+        session.add(device)
+        session.commit()
+        device_id = device.id
+
+    app = create_app(
+        settings,
+        engine=engine,
+        session_factory=session_factory,
+        queue_health_check=lambda: (True, "ok"),
+        command_publisher=command_publisher,
+        clock=clock,
+        run_startup_migrations=False,
+    )
+    with TestClient(app, headers={"X-Device-Manager-CSRF": "1"}) as startup_client:
+        detail = startup_client.get(f"/api/v1/devices/{device_id}").json()
+        assert detail["status"] == "disabled"
+        assert detail["compatible"] is False

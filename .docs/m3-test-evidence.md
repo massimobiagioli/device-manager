@@ -2,7 +2,7 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **173 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **174 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
 - **31 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
@@ -305,8 +305,8 @@ compatibility.
 - Enrollment/re-registration reject unknown, mismatched or inactive
   hardware/firmware with `invalid_robotfile` (path `hardware` or
   `firmware_version`) and create/update no device/descriptor.
-- Catalog create/update API runs `reconcile_device_compatibility`: incompatible
-  devices become disabled; auto-disabled devices return active when compatible
+- API startup and catalog create/update run `reconcile_device_compatibility`:
+  incompatible devices become disabled; auto-disabled devices return active when compatible
   again (waiting for fresh contact); manually disabled devices stay disabled.
   Device responses expose read-only `compatible`; catalog/device writes reject
   a `compatible` field; console displays only read-only compatibility and
@@ -316,6 +316,6 @@ compatibility.
   and blocked enable when incompatible.
 - Tests: `tests/test_catalog.py`, migration/descriptor updates, four frontend
   test files (`HardwarePage`, `FirmwarePage`, compatibility filter/detail).
-  Suites: **173 Python**, **31 frontend / 8 files**; ruff/eslint/typecheck/build
+  Suites: **174 Python**, **31 frontend / 8 files**; ruff/eslint/typecheck/build
   green.
 - Live verification recorded after Jenkins deploys the catalog UI commit.

@@ -126,8 +126,9 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   re-registration reject RobotFiles whose hardware/firmware is missing,
   mismatched or inactive (`invalid_robotfile`, path `hardware` or
   `firmware_version`) and do not insert/update the device. Toggling catalog
-  active state disables incompatible devices and restores auto-disabled ones
-  when compatible again; manually disabled devices remain disabled.
+  active state and API startup reconcile all devices: incompatible devices
+  are disabled, auto-disabled ones return active when compatible again, and
+  manually disabled devices remain disabled.
 - `GET /api/v1/devices/{id}` — metadata, computed online state, active
   descriptor, last command.
 - `PATCH /api/v1/devices/{id}` — body `{"status": "disabled"}` or

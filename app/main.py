@@ -12,16 +12,19 @@ from app.api.commands import router as commands_router
 from app.api.devices import router as devices_router
 from app.api.errors import install_error_handlers
 from app.api.ops import router as ops_router
+from app.catalog.service import reconcile_device_compatibility
 from app.clock import Clock, utcnow
 from app.config import Settings, get_settings
 from app.frontend import mount_frontend
 from app.health import QueueHealthCheck, health_payload
-from app.logging import configure_logging
+from app.logging import configure_logging, get_logger
 from app.messaging.dlq import RabbitDLQStore
 from app.messaging.rabbitmq import RabbitCommandPublisher, RabbitMQTransport
 from app.persistence.migrations import run_migrations
 from app.persistence.session import create_db_engine, create_session_factory
 from app.security import install_security_middleware
+
+logger = get_logger(__name__)
 
 
 def create_app(
@@ -56,6 +59,18 @@ def create_app(
         )
         if should_migrate:
             run_migrations(settings)
+        with session_factory() as session:
+            try:
+                reconcile_device_compatibility(session, actor="system:startup")
+            except Exception as exc:
+                session.rollback()
+                logger.warning(
+                    "startup compatibility reconciliation skipped",
+                    extra={
+                        "event": "startup_reconcile_failed",
+                        "error": type(exc).__name__,
+                    },
+                )
         try:
             yield
         finally:
