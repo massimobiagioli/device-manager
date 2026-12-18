@@ -186,5 +186,16 @@ a fresh Jenkins build; local tests run on SQLite/in-memory.
   verifies production startup; `test_csrf_protection_rejects_cross_site_and_missing_header`
   verifies 403 without Basic and 200 for same-origin writes. Full suite:
   **161 Python tests**, ruff clean; frontend 19 tests unchanged.
-- Live verification: filled in after Jenkins deployment of this commit; see
-  response headers and `/health` output below.
+- **Live verification (2026-12-18, image `08963c8`):**
+  - `HEAD https://magicbox.local/device-manager/` -> `HTTP/2 200`,
+    `content-type: text/html; charset=utf-8`, Kong/uvicorn headers, CSP/nosniff/
+    frame-deny present, **no `WWW-Authenticate` header**.
+  - `GET /device-manager/api/v1/devices` -> `200 application/json` without
+    credentials; stale `Authorization: Basic ...` header ignored -> `200`.
+  - `/health` -> `200 {"status":"ok",...,"worker":{"alive":true,...}}` with no
+    auth block.
+  - CSRF live: `POST /api/v1/ops/dlq/requeue` without header ->
+    `403 csrf_validation_failed`; with `X-Device-Manager-CSRF: 1` and
+    `Origin: https://evil.example` -> `403 cross_origin_rejected`; with header
+    and same-origin `Origin: https://magicbox.local` -> `200 {"requeued":0}`.
+  - HTML response still `lang="it"`; no browser login dialog.
