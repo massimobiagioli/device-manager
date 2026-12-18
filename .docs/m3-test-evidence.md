@@ -276,4 +276,12 @@ parameters, and a RobotFile view/download point was missing on the device page.
   line, RobotFile panel lazy fetch/download/region with YAML and JSON pretty
   print, empty params omitted on CommandPage. Python: **163 tests** green;
   ruff/eslint/typecheck/build green.
-- Live verification: recorded after Jenkins deployment of this change.
+- Live verification (`950505e` + `4ceb07f`): console 200; bundle
+  `index-BiiozxrT.js` / `index-qzLcPcVa.css` includes RobotFile panel and
+  simplified confirmation strings, with no `con parametri` wording. Live
+  `GET /api/v1/devices/<id>/descriptors/<descriptor_id>/robotfile` -> 200
+  `application/json; charset=utf-8`,
+  `Content-Disposition: attachment; filename="greenhouse-thermostat-v1.robot.json"`,
+  `nosniff`, `no-store`, valid 934-byte JSON RobotFile (name
+  `greenhouse-thermostat`). JSON sources use `.robot.json`; YAML sources use
+  `.robot.yaml`.

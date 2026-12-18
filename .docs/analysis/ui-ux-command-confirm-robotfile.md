@@ -42,3 +42,19 @@ Owner: Rep (Lead Dev), following owner feedback.
   covers omitting empty parameters block.
 - Suites: **163 Python tests**, **27 frontend tests in 6 files**; ruff, eslint,
   typecheck and builds (including `VITE_BASE_PATH=/device-manager/`) green.
+
+## Live verification
+
+- Commits `950505e` + `4ceb07f` deployed; console `HEAD` returns `200`.
+- Live bundle `index-BiiozxrT.js` / `index-qzLcPcVa.css` contains
+  `Scarica RobotFile`, `Visualizza contenuto`, `Confermi l'invio del comando`,
+  `Parametri:`, `.robotfile-details`, `.robotfile-content`, `.confirm-params`;
+  it contains no `con parametri` wording.
+- Live download:
+  `GET /api/v1/devices/<id>/descriptors/<descriptor_id>/robotfile` -> `200`,
+  `content-type: application/json; charset=utf-8`,
+  `content-disposition: attachment; filename="greenhouse-thermostat-v1.robot.json"`,
+  `x-content-type-options: nosniff`, `cache-control: no-store`; body 934 bytes,
+  valid JSON, name `greenhouse-thermostat` (JSON sources get `.robot.json`;
+  YAML sources get `.robot.yaml`). The device page viewer fetches lazily on
+  expansion and pretty-prints JSON.
