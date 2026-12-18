@@ -149,7 +149,7 @@ class FakeDeviceClient:
     ) -> dict[str, Any]:
         target_uid = hardware_uid or self.state.hardware_uid
         if robotfile_payload is None:
-            robotfile_payload = self.robotfile.canonical
+            robotfile_payload = self.robotfile.raw_source
         topic = "dm/v1/enroll"
         reply_topic = enroll_reply_topic(target_uid)
         self.transport.subscribe(reply_topic, qos=1)
@@ -239,7 +239,7 @@ class FakeDeviceClient:
             "sent_at": self._now_iso(),
             "payload": {
                 **({"name": self.name} if self.name else {}),
-                "robotfile": descriptor.canonical,
+                "robotfile": descriptor.raw_source,
             },
         }
         self.transport.publish(f"dm/v1/{self.state.device_id}/up/register", envelope, qos=1)

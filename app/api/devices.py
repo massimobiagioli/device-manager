@@ -28,6 +28,7 @@ from app.api.schemas import (
 from app.clock import Clock, ensure_utc
 from app.commands.service import CommandError, set_device_status
 from app.config import Settings
+from app.descriptor import normalize_robotfile_yaml
 from app.descriptor.parser import HARDWARE_VALUES
 from app.identity import operator_identity
 from app.messaging.envelope import (
@@ -405,13 +406,10 @@ def download_robotfile(
         )
     raw_name = str(descriptor.parsed.get("name") or "robotfile")
     safe_name = raw_name if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", raw_name) else "robotfile"
-    is_json = descriptor.raw_yaml.lstrip().startswith(("{", "["))
-    extension = "json" if is_json else "yaml"
-    media_type = "application/json" if is_json else "application/yaml"
-    filename = f"{safe_name}-v{descriptor.version}.robot.{extension}"
+    filename = f"{safe_name}-v{descriptor.version}.robot.yaml"
     return Response(
-        content=descriptor.raw_yaml,
-        media_type=f"{media_type}; charset=utf-8",
+        content=normalize_robotfile_yaml(descriptor.raw_yaml),
+        media_type="application/yaml; charset=utf-8",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Content-Type-Options": "nosniff",

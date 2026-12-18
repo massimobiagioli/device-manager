@@ -9,6 +9,9 @@ from app.descriptor import (
     MAX_ROBOTFILE_BYTES,
     RobotFileError,
     canonical_hash,
+    canonical_json,
+    canonical_yaml,
+    normalize_robotfile_yaml,
     parse_robotfile,
     parse_robotfile_yaml,
     validate_document,
@@ -292,3 +295,32 @@ def test_size_limit_boundary_just_below_and_above() -> None:
         parse_robotfile_yaml(above)
     assert exc_info.value.path == "$"
     assert "size limit" in exc_info.value.message
+
+
+def test_mapping_robotfiles_are_stored_as_yaml() -> None:
+    original = parse_robotfile_yaml(VALID_PATH.read_text(encoding="utf-8"))
+    descriptor = parse_robotfile(original.canonical)
+    assert not descriptor.raw_source.lstrip().startswith(("{", "["))
+    assert "name: greenhouse-thermostat" in descriptor.raw_source
+    assert "channels:" in descriptor.raw_source
+    reparsed = parse_robotfile_yaml(descriptor.raw_source)
+    assert reparsed.canonical == descriptor.canonical
+    assert reparsed.content_hash == descriptor.content_hash == original.content_hash
+
+
+def test_json_text_robotfile_is_rejected_and_legacy_json_normalizes_to_yaml() -> None:
+    original = parse_robotfile_yaml(VALID_PATH.read_text(encoding="utf-8"))
+    legacy_json = canonical_json(original.canonical)
+    with pytest.raises(RobotFileError) as exc_info:
+        parse_robotfile(legacy_json)
+    assert exc_info.value.code == "invalid_robotfile"
+    assert exc_info.value.path == "$"
+    assert "YAML format, not JSON" in exc_info.value.message
+
+    normalized = normalize_robotfile_yaml(legacy_json)
+    assert not normalized.lstrip().startswith(("{", "["))
+    assert normalized == canonical_yaml(original.canonical)
+    reparsed = parse_robotfile_yaml(normalized)
+    assert reparsed.canonical == original.canonical
+    assert reparsed.content_hash == original.content_hash
+    assert normalize_robotfile_yaml(original.raw_source) == original.raw_source

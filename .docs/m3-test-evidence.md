@@ -2,7 +2,7 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **163 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **167 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
 - **27 frontend tests passing** in 6 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
@@ -269,19 +269,19 @@ parameters, and a RobotFile view/download point was missing on the device page.
 - Device detail includes a visible **RobotFile** panel with download link to the
   existing `.../descriptors/{descriptor_id}/robotfile` attachment endpoint and a
   lazy-loaded collapsed viewer (loading/error/retry states, focusable scroll
-  region, pretty-printed JSON when source is JSON, YAML otherwise).
-- Backend download endpoint and test (`test_descriptor_robotfile_download`) verify
-  attachment headers, stored content, no token and 404s.
+  region, YAML source shown verbatim).
+- **RobotFile format is YAML only (owner correction):** downloads always
+  `application/yaml; charset=utf-8` with filename
+  `<name>-v<version>.robot.yaml`, `nosniff`, `no-store`. Parsed payload objects
+  are serialized to YAML for `raw_yaml`; JSON text RobotFiles are rejected;
+  legacy JSON stored rows are normalized to YAML on download; fake-device
+  enroll/re-register send YAML source text.
+- Backend tests verify YAML download headers/content, legacy JSON normalization,
+  mapping-to-YAML storage, JSON text rejection, YAML fake-device payloads, and
+  token absence/404s.
 - Frontend tests (27 / 6 files): no-params confirmation and non-empty parameter
-  line, RobotFile panel lazy fetch/download/region with YAML and JSON pretty
-  print, empty params omitted on CommandPage. Python: **163 tests** green;
+  line, RobotFile panel lazy fetch/download/region with verbatim YAML, empty
+  params omitted on CommandPage. Python: **167 tests** green;
   ruff/eslint/typecheck/build green.
-- Live verification (`950505e` + `4ceb07f`): console 200; bundle
-  `index-BiiozxrT.js` / `index-qzLcPcVa.css` includes RobotFile panel and
-  simplified confirmation strings, with no `con parametri` wording. Live
-  `GET /api/v1/devices/<id>/descriptors/<descriptor_id>/robotfile` -> 200
-  `application/json; charset=utf-8`,
-  `Content-Disposition: attachment; filename="greenhouse-thermostat-v1.robot.json"`,
-  `nosniff`, `no-store`, valid 934-byte JSON RobotFile (name
-  `greenhouse-thermostat`). JSON sources use `.robot.json`; YAML sources use
-  `.robot.yaml`.
+- Live verification of the corrective YAML-only deploy is recorded after
+  Jenkins deployment.

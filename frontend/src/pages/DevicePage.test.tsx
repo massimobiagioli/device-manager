@@ -463,19 +463,22 @@ describe('DevicePage RobotFile panel', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/robotfile'))).toBe(true);
   });
 });
-describe('DevicePage RobotFile JSON viewer', () => {
+describe('DevicePage RobotFile YAML viewer', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it('pretty-prints a JSON RobotFile when expanded', async () => {
+  it('shows the stored YAML RobotFile unchanged when expanded', async () => {
     const descriptorId = '22222222-2222-4222-8222-222222222222';
-    const rawRobotfile = JSON.stringify({
-      robotfile: '1',
-      name: 'greenhouse-thermostat',
-      hardware: 'esp32',
-    });
+    const rawRobotfile = [
+      '# RobotFile YAML',
+      'robotfile: "1"',
+      'name: greenhouse-thermostat',
+      'hardware: esp32',
+      'channels: []',
+      '',
+    ].join('\n');
     const device = {
       id: DEVICE_ID,
       hardware_uid: 'fake-ui-0001',
@@ -548,6 +551,6 @@ describe('DevicePage RobotFile JSON viewer', () => {
     const region = await within(panel).findByRole('region', {
       name: /Contenuto RobotFile greenhouse-thermostat versione 1/,
     });
-    expect(region.querySelector('pre')?.textContent).toContain('\n  "name": "greenhouse-thermostat"');
+    expect(region.querySelector('pre')?.textContent).toBe(rawRobotfile);
   });
 });

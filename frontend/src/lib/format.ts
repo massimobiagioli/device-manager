@@ -165,23 +165,3 @@ export function payloadSummary(payload: unknown): string {
   }
   return shown.join(' · ');
 }
-
-export interface FormattedRobotFile {
-  content: string;
-  extension: 'json' | 'yaml';
-}
-
-export function formatRobotFile(raw: string): FormattedRobotFile {
-  const trimmed = raw.trim();
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    try {
-      return {
-        content: JSON.stringify(JSON.parse(trimmed), null, 2),
-        extension: 'json',
-      };
-    } catch {
-      // Keep the stored source unchanged if it is not valid JSON.
-    }
-  }
-  return { content: raw, extension: 'yaml' };
-}

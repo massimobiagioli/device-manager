@@ -118,7 +118,7 @@ Yaml12SafeLoader.add_implicit_resolver(
 
 
 def canonical_json(document: Any) -> str:
-    """Return a deterministic JSON representation with sorted keys."""
+    """Return a deterministic JSON representation used only for content hashing."""
     return json.dumps(
         document,
         sort_keys=True,
@@ -126,6 +126,24 @@ def canonical_json(document: Any) -> str:
         ensure_ascii=False,
         allow_nan=False,
     )
+
+
+def canonical_yaml(document: Any) -> str:
+    """Return a deterministic YAML 1.2-compatible representation (RobotFile format)."""
+    return yaml.safe_dump(
+        document,
+        sort_keys=True,
+        allow_unicode=True,
+        default_flow_style=False,
+        width=1000,
+    )
+
+
+def normalize_robotfile_yaml(raw: str) -> str:
+    """Ensure stored RobotFile sources are YAML, converting legacy JSON rows."""
+    if raw.lstrip().startswith(("{", "[")):
+        return canonical_yaml(_load_yaml(raw))
+    return raw
 
 
 def canonical_hash(document: Any) -> str:
@@ -618,7 +636,7 @@ def validate_document(document: Any, *, raw_source: str = "") -> RobotFile:
         normalized["description"] = description
 
     content_hash = canonical_hash(normalized)
-    source = raw_source or canonical_json(normalized)
+    source = raw_source or canonical_yaml(normalized)
 
     return RobotFile(
         schema_version=SCHEMA_VERSION,
@@ -641,7 +659,11 @@ def parse_robotfile(
     max_bytes: int = MAX_ROBOTFILE_BYTES,
     raw_text: str | None = None,
 ) -> RobotFile:
-    """Parse (YAML text or mapping) and validate a RobotFile v1 document."""
+    """Parse YAML text (or a parsed JSON payload object) into a RobotFile v1.
+
+    RobotFiles are stored and downloaded as YAML; object payloads received over
+    the JSON protocol are serialized to YAML for the stored source.
+    """
     if isinstance(value, (bytes, bytearray)):
         raw_bytes = bytes(value)
         if len(raw_bytes) > max_bytes:
@@ -661,13 +683,15 @@ def parse_robotfile(
                 f"RobotFile exceeds the {max_bytes} byte size limit (got {size} bytes)",
                 "$",
             )
+        if value.lstrip().startswith(("{", "[")):
+            raise _error("RobotFile must be in YAML format, not JSON", "$")
         document = _load_yaml(value)
         source = value
     elif isinstance(value, Mapping):
         try:
-            serialized = canonical_json(value)
-        except (TypeError, ValueError) as exc:
-            raise _error("RobotFile contains values that are not valid JSON/YAML", "$") from exc
+            serialized = canonical_yaml(value)
+        except (TypeError, ValueError, yaml.YAMLError) as exc:
+            raise _error("RobotFile contains values that are not valid YAML", "$") from exc
         size = len(serialized.encode("utf-8"))
         if size > max_bytes:
             raise _error(
@@ -675,7 +699,7 @@ def parse_robotfile(
                 "$",
             )
         document = dict(value)
-        source = raw_text if raw_text is not None else serialized
+        source = raw_text
     else:
         raise _error("RobotFile must be a YAML string or mapping", "$")
 

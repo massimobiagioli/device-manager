@@ -773,7 +773,9 @@ device-manager/
 
 `robotfile` is the parsed YAML object (YAML text is also accepted as a string
 for simplicity on constrained devices; server parses safely and applies the same
-validation). The server replies:
+validation). The RobotFile document itself is YAML only: parsed objects are
+stored as YAML, JSON text documents are rejected, and downloads are YAML. The
+server replies:
 
 ```json
 {

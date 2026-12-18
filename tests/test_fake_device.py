@@ -145,6 +145,49 @@ def test_build_enroll_payload_and_client_uses_state_uid(tmp_path) -> None:
     assert client.hardware_uid == "fake-loaded-01"
 
 
+def test_client_enroll_sends_yaml_source_not_json(tmp_path) -> None:
+    robotfile = parse_robotfile_yaml(VALID_ROBOTFILE.read_text(encoding="utf-8"))
+    published: list[dict] = []
+
+    class AcceptedTransport:
+        def subscribe(self, topic: str, qos: int = 1) -> None:
+            pass
+
+        def publish(self, topic: str, payload: dict, qos: int = 1) -> None:
+            published.append(payload)
+
+        def wait_for_message(self, topic: str, timeout: float = 10.0) -> dict:
+            return {
+                "status": "accepted",
+                "device_id": "11111111-1111-4111-8111-111111111111",
+                "device_token": "token",
+                "heartbeat_interval_s": robotfile.heartbeat_interval_s,
+            }
+
+        def close(self) -> None:
+            pass
+
+    client = FakeDeviceClient(
+        AcceptedTransport(),
+        robotfile,
+        state_file=tmp_path / "state.json",
+        hardware_uid="fake-yaml-0001",
+    )
+    reply = client.enroll()
+    assert reply["status"] == "accepted"
+    sent_robotfile = published[-1]["payload"]["robotfile"]
+    assert isinstance(sent_robotfile, str)
+    assert not sent_robotfile.lstrip().startswith(("{", "["))
+    assert "name: greenhouse-thermostat" in sent_robotfile
+
+    published.clear()
+    client.re_register(robotfile)
+    resent = published[-1]["payload"]["robotfile"]
+    assert isinstance(resent, str)
+    assert not resent.lstrip().startswith(("{", "["))
+    assert "name: greenhouse-thermostat" in resent
+
+
 def test_cli_refuses_without_test_flag(monkeypatch, capsys) -> None:
     for name in (
         "FAKE_DEVICE_MQTT_USERNAME",

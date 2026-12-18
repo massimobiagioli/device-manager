@@ -7,6 +7,7 @@ from datetime import timedelta
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.descriptor import canonical_json, parse_robotfile_yaml
 from app.main import create_app
 from app.messaging.worker import IngestWorker
 from app.persistence.models import Device, RobotFileVersion
@@ -176,19 +177,19 @@ def test_descriptor_robotfile_download(client, settings, session_factory, robotf
         stored = session.get(RobotFileVersion, uuid.UUID(descriptor_id))
         assert stored is not None
         raw = stored.raw_yaml
-    is_json = raw.lstrip().startswith(("{", "["))
-    assert response.headers["content-type"].startswith(
-        "application/json" if is_json else "application/yaml"
-    )
-    expected_ext = "json" if is_json else "yaml"
+    assert not raw.lstrip().startswith(("{", "["))
+    assert response.headers["content-type"].startswith("application/yaml")
     assert (
         response.headers["content-disposition"]
-        == f'attachment; filename="greenhouse-thermostat-v1.robot.{expected_ext}"'
+        == 'attachment; filename="greenhouse-thermostat-v1.robot.yaml"'
     )
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["cache-control"] == "no-store"
     assert response.text == raw
     assert "greenhouse-thermostat" in response.text
+    parsed = parse_robotfile_yaml(response.text)
+    assert parsed.name == "greenhouse-thermostat"
+    assert parsed.content_hash == robotfile.content_hash
     assert token not in response.text
 
     missing = uuid.uuid4()
@@ -202,6 +203,34 @@ def test_descriptor_robotfile_download(client, settings, session_factory, robotf
         404,
         "device_not_found",
     )
+
+
+def test_descriptor_robotfile_download_normalizes_legacy_json_to_yaml(
+    client, settings, session_factory, robotfile, clock
+) -> None:
+    device_id, token, _ = _seed_enroll(session_factory, settings, robotfile, clock)
+    detail = client.get(f"/api/v1/devices/{device_id}").json()
+    descriptor_id = detail["active_descriptor"]["id"]
+    with session_factory() as session:
+        stored = session.get(RobotFileVersion, uuid.UUID(descriptor_id))
+        assert stored is not None
+        stored.raw_yaml = canonical_json(stored.parsed)
+        session.commit()
+
+    response = client.get(f"/api/v1/devices/{device_id}/descriptors/{descriptor_id}/robotfile")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/yaml")
+    assert (
+        response.headers["content-disposition"]
+        == 'attachment; filename="greenhouse-thermostat-v1.robot.yaml"'
+    )
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cache-control"] == "no-store"
+    assert not response.text.lstrip().startswith(("{", "["))
+    parsed = parse_robotfile_yaml(response.text)
+    assert parsed.name == "greenhouse-thermostat"
+    assert parsed.content_hash == robotfile.content_hash
+    assert token not in response.text
 
 
 def test_device_filters_pagination_and_validation(

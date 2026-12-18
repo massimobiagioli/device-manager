@@ -15,7 +15,6 @@ import { MessageDetails } from '../components/MessageDetails';
 import { ChevronRightIcon, DownloadIcon } from '../components/Icons';
 import {
   formatDate,
-  formatRobotFile,
   hardwareLabel,
   messageKindLabel,
   messageOutcomeLabel,
@@ -473,7 +472,7 @@ export function DevicePage() {
                   aria-label={`Contenuto RobotFile ${descriptor.name} versione ${activeDescriptor.version}`}
                   tabIndex={0}
                 >
-                  <pre className="message-payload">{formatRobotFile(robotfileText).content}</pre>
+                  <pre className="message-payload">{robotfileText}</pre>
                 </div>
               )}
             </div>

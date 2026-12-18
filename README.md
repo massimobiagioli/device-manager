@@ -120,7 +120,10 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   with 409; re-enabled devices stay offline until a new valid message.
 - `GET /api/v1/devices/{id}/descriptors` — immutable descriptor history metadata.
 - `GET /api/v1/devices/{id}/descriptors/{descriptor_id}/robotfile` — downloads
-  the stored RobotFile source as an attachment (`nosniff`, `no-store`).
+  the RobotFile as YAML (`application/yaml`, `<name>-v<version>.robot.yaml`,
+  `nosniff`, `no-store`). RobotFiles are YAML only; JSON text documents are
+  rejected, parsed JSON payload objects are stored as YAML, and legacy JSON rows
+  are normalized to YAML on download.
 - `GET /api/v1/devices/{id}/messages` — recent messages; filters `kind`,
   `channel`, `outcome`, `from`, `to`; pagination.
 - `POST /api/v1/devices/{id}/commands` — body `{"name": "...", "params": {...}}`;

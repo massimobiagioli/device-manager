@@ -24,37 +24,30 @@ Owner: Rep (Lead Dev), following owner feedback.
   (`Content-Disposition` filename, `nosniff`, `no-store`); **Visualizza
   contenuto** opens a native collapsed `<details>` that lazy-loads the stored
   RobotFile with loading, error/retry and focusable scrollable code region.
-  JSON-formatted RobotFiles are pretty-printed for readability; YAML is shown
-  as stored. Empty state when no active descriptor exists. The download
-  endpoint detects the stored source format and returns a matching media type
-  and filename (`<name>-v<version>.robot.json` or `.robot.yaml`), with the
-  browser taking the filename from `Content-Disposition`.
+  The source is always shown verbatim as YAML. Empty state when no active
+  descriptor exists.
+- **RobotFile is YAML only (owner correction):** download always returns
+  `application/yaml; charset=utf-8` with filename
+  `<name>-v<version>.robot.yaml`, `nosniff`, `no-store`. Server-side parsing
+  serializes parsed JSON payload objects to YAML for `raw_yaml`; JSON text
+  documents are rejected as `invalid_robotfile`; legacy JSON rows already
+  stored are normalized to YAML when downloaded. Fake-device enroll and
+  re-register now send the YAML source text, not the parsed object.
 - No secrets or token exposed; API endpoint/schema unchanged.
 
 ## Verification
 
 - Backend `tests/test_api.py::test_descriptor_robotfile_download` covers
-  download headers, exact stored content, token absence and 404s.
+  YAML download headers, `.robot.yaml` filename, stored content, token absence
+  and 404s; `test_descriptor_robotfile_download_normalizes_legacy_json_to_yaml`
+  covers conversion of a legacy JSON row to YAML.
+- `test_descriptor.py` covers mapping sources stored as YAML, JSON text
+  rejection, and legacy JSON normalization; `test_fake_device.py` covers
+  fake-device enroll/re-register sending YAML source text.
 - Frontend `CommandForm.test.tsx` covers no-params confirmation (no "con
   parametri", no `{}`, no Parametri line) and non-empty parameter line;
   `DevicePage.test.tsx` covers RobotFile card, download link, lazy fetch,
-  accessible region, YAML and pretty-printed JSON; `CommandPage.test.tsx`
+  accessible region, and verbatim YAML rendering; `CommandPage.test.tsx`
   covers omitting empty parameters block.
-- Suites: **163 Python tests**, **27 frontend tests in 6 files**; ruff, eslint,
+- Suites: **167 Python tests**, **27 frontend tests in 6 files**; ruff, eslint,
   typecheck and builds (including `VITE_BASE_PATH=/device-manager/`) green.
-
-## Live verification
-
-- Commits `950505e` + `4ceb07f` deployed; console `HEAD` returns `200`.
-- Live bundle `index-BiiozxrT.js` / `index-qzLcPcVa.css` contains
-  `Scarica RobotFile`, `Visualizza contenuto`, `Confermi l'invio del comando`,
-  `Parametri:`, `.robotfile-details`, `.robotfile-content`, `.confirm-params`;
-  it contains no `con parametri` wording.
-- Live download:
-  `GET /api/v1/devices/<id>/descriptors/<descriptor_id>/robotfile` -> `200`,
-  `content-type: application/json; charset=utf-8`,
-  `content-disposition: attachment; filename="greenhouse-thermostat-v1.robot.json"`,
-  `x-content-type-options: nosniff`, `cache-control: no-store`; body 934 bytes,
-  valid JSON, name `greenhouse-thermostat` (JSON sources get `.robot.json`;
-  YAML sources get `.robot.yaml`). The device page viewer fetches lazily on
-  expansion and pretty-prints JSON.
