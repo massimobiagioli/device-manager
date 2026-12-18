@@ -912,3 +912,5 @@ validation.
   property, 90° rotation updates and reset, board hardware/pins, pushbutton
   state, wire general meta; **75 frontend tests in 10 files** green;
   ESLint/typecheck/build and base-path build green. No backend changes.
+
+- Live verification (commit `9b59540`, bundle `index-ojrt1GJa.js`): bundle contains `Tutte le proprietà`, `Proprietà generali`, `Posizione`, `Dimensioni`, `Rotazione`, `Identificativo`, `modello dal template firmware`, `A riposo`, `Premuto`, `Proprietà generali filo`; `/health` ok.
