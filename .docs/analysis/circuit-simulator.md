@@ -139,7 +139,14 @@ and owner/security sign-off.
 - Totals: **192 Python tests**, **63 frontend tests in 10 files**;
   ruff/ESLint/typecheck/`npm run build` and `VITE_BASE_PATH=/device-manager/`
   build green.
-- Live verification of widget properties: recorded after the widget-properties deploy below.
+- Live verification widget proprietà (commit `559adb6`, bundle
+  `index-GPf4GoEl.js` / `index-DCDnmEsU.css`): bundle e CSS contengono
+  `Proprietà widget`, `Colore LED`, `Colore capsula`, `Tipo contatto`,
+  `Valore resistenza (Ω)`, `Ripristina proprietà`, `Nome widget`,
+  `Colore breadboard`, `Colore scheda`, `Resistenza non valida`,
+  `sim-inspector`, `sim-swatch-option`, `sim-segmented-button`; `/health` ok;
+  6 template simulator, 0 virtual device, 2 dispositivi, 3 hardware e 6
+  firmware invariati.
 - Previous live verification (commit `5b1aef7`, console bundle `index-UkT00eb5.js` /
   `index-D-h2EwBx.css`): bundle contains `Simulatore di circuiti`, `Flash
   firmware`, `Promuovi a virtual device`, `Template firmware`, `Collega fili`,

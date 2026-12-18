@@ -615,7 +615,11 @@ simulator and firmware RAD/IDE:
   App route/menu test; widget inspector editing and persisted properties across
   all palette widgets; total **192 Python tests** and **63 frontend tests in
   10 files**; ruff/ESLint/typecheck/build green.
-- Live deployment evidence (commit `5b1aef7`, bundle `index-UkT00eb5.js` /
+- Widget properties live evidence (commit `559adb6`, bundle
+  `index-GPf4GoEl.js` / `index-DCDnmEsU.css`): inspector/property strings and
+  classes present; `/health` ok; 6 templates, 0 simulator devices, 2 devices,
+  3 hardware, 6 firmware unchanged.
+- Initial simulator live evidence (commit `5b1aef7`, bundle `index-UkT00eb5.js` /
   `index-D-h2EwBx.css`): simulator menu/workspace/Flash strings live; 6 active
   templates (ESP32_C3/ESP8266 C++, RPI_PICO MicroPython); live compile ESP8266
   1.0.0 success 501 bytes `simulated: true`, broken C++ returns diagnostic line
