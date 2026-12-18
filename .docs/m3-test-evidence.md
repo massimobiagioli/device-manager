@@ -1106,3 +1106,8 @@ validation.
 - Test: 3 nuovi test feedback + aggiornamenti esistenti; suite **214 Python / 97
   frontend in 10 file** verde; ESLint/typecheck/build/`VITE_BASE_PATH=/device-manager/`
   puliti. Nessun backend/DB/infra/Gate P toccato; nessun segreto.
+- Live verification (`fb4e6f5`, bundle `index-BTKTtwVW.js`, 444889 bytes):
+  bundle contains `Broker MQTT`, `sim/led/state`, all five project file names
+  (`main.c`, `robotfile.h`, `broker_config.h`, `bsp.h`, `README.md`), `sim-file-tabs`,
+  RUN help text `rende il circuito interattivo`; old `sim-legacy-banner` absent;
+  `/health` 200. No backend/DB/infra changes.
