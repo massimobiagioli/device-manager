@@ -199,3 +199,15 @@ and owner/security sign-off.
   bare-metal); migration `0008` applied
   (`GET /api/v1/simulator/devices` total 0); 2 existing devices, 3 hardware,
   6 firmware and `/health` remain intact.
+
+
+## Properties inspector (2026-12-18)
+
+Selecting any widget shows, in the right-hand inspector on desktop, all editable
+properties (name, colour, resistance/voltage, contact type, breadboard/board
+theme) plus a read-only "Tutte le proprietà" summary: type, id, position X/Y,
+dimensions, rotation in degrees, board hardware/template, pin list and
+pushbutton pressed state. Selecting a wire shows colour, bends and read-only
+from/to endpoints, bend count and id. Values persist in localStorage and in
+project payloads.
+

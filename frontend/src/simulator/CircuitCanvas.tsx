@@ -1135,6 +1135,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
       <WidgetInspector
         component={selectedComponent}
         wire={selectedWire}
+        components={circuit.components}
         onUpdate={(next) => {
           onChange({
             ...circuit,

@@ -824,6 +824,21 @@ describe('Widget properties inspector', () => {
     await user.clear(nameField);
     await user.type(nameField, 'LED porta');
     expect(within(led as unknown as HTMLElement).getByText('LED porta')).toBeInTheDocument();
+    // All general properties are visible in the right-hand inspector.
+    const general = within(inspector()).getByRole('region', { name: 'Proprietà generali' });
+    expect(within(general).getByText('LED')).toBeInTheDocument();
+    expect(within(general).getByText('led-1')).toBeInTheDocument();
+    expect(within(general).getByText(/Posizione/)).toBeInTheDocument();
+    expect(within(general).getByText(/X 950 px · Y 100 px/)).toBeInTheDocument();
+    expect(within(general).getByText(/70 × 90 px/)).toBeInTheDocument();
+    expect(within(general).getByText(/^0°$/)).toBeInTheDocument();
+    expect(within(general).getByText(/A, K/)).toBeInTheDocument();
+    await user.click(within(inspector()).getByRole('button', { name: 'Ruota 90°' }));
+    expect(within(general).getByText(/^90°$/)).toBeInTheDocument();
+    await user.click(within(inspector()).getByRole('button', { name: 'Ruota 90°' }));
+    await user.click(within(inspector()).getByRole('button', { name: 'Ruota 90°' }));
+    await user.click(within(inspector()).getByRole('button', { name: 'Ruota 90°' }));
+    expect(within(general).getByText(/^0°$/)).toBeInTheDocument();
     await user.click(within(inspector()).getByRole('button', { name: 'Ripristina proprietà' }));
     expect(within(ledColors).getByRole('button', { name: 'Rosso' })).toHaveAttribute(
       'aria-pressed',
@@ -865,6 +880,10 @@ describe('Widget properties inspector', () => {
     expect(breadboard.querySelector('rect')?.getAttribute('fill')).toBe('#1f2937');
     const board = container.querySelector('[data-component-id="board-1"]') as SVGGElement;
     fireEvent.click(board);
+    const boardGeneral = within(inspector()).getByRole('region', { name: 'Proprietà generali' });
+    expect(within(boardGeneral).getByText(/Scheda/)).toBeInTheDocument();
+    expect(within(boardGeneral).getByText(/ESP8266 · modello dal template/)).toBeInTheDocument();
+    expect(within(boardGeneral).getByText(/3V3, GND, D1, D2, A0/)).toBeInTheDocument();
     await user.click(
       within(within(inspector()).getByRole('group', { name: 'Colore scheda' })).getByRole(
         'button',
@@ -886,6 +905,9 @@ describe('Widget properties inspector', () => {
     );
     expect(within(button as unknown as HTMLElement).getByText('NC')).toBeInTheDocument();
     expect(button.getAttribute('aria-label')).toContain('normalmente chiuso');
+    const buttonGeneral = within(inspector()).getByRole('region', { name: 'Proprietà generali' });
+    expect(within(buttonGeneral).getByText(/Stato/)).toBeInTheDocument();
+    expect(within(buttonGeneral).getByText('Premuto')).toBeInTheDocument();
 
     // Power: add the widget from the palette and choose 5 V.
     await user.click(screen.getByRole('button', { name: 'Aggiungi Alimentazione' }));
@@ -965,7 +987,9 @@ describe('Elastic wire stretching', () => {
       ) as Element,
     );
     await waitFor(() => expect(storedProject().wires?.length).toBe(wireCountBefore + 1));
-    expect(screen.getByRole('complementary', { name: 'Proprietà filo' })).toBeInTheDocument();
+    const wireInspector = screen.getByRole('complementary', { name: 'Proprietà filo' });
+    expect(wireInspector).toBeInTheDocument();
+    expect(within(wireInspector).getByLabelText('Proprietà generali filo')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Seleziona' }));
     const wireId = lastWire().id;
 

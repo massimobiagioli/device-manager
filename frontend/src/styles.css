@@ -2301,6 +2301,53 @@ button.refresh-button {
   color: var(--muted);
 }
 
+.sim-property-section {
+  margin-bottom: 0.8rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.sim-property-section h4 {
+  margin: 0 0 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.sim-property-meta {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0 0 0.8rem;
+  font-size: 0.74rem;
+  line-height: 1.35;
+}
+
+.sim-property-meta > div {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 0.35rem;
+  align-items: baseline;
+}
+
+.sim-property-meta dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.sim-property-meta dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sim-property-meta code {
+  font-size: 0.7rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0.05rem 0.25rem;
+}
+
 .sim-inspector-actions {
   margin-top: 0.85rem;
   padding-top: 0.75rem;

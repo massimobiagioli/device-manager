@@ -8,7 +8,9 @@ import {
   WIRE_COLOR_OPTIONS,
   autoDerivedLabel,
   breadboardColorOption,
+  componentDefinition,
   componentDisplayLabel,
+  componentPorts,
   componentProperties,
   defaultLabelForComponent,
   defaultWidgetProperties,
@@ -30,6 +32,7 @@ import type {
 interface WidgetInspectorProps {
   component: CircuitComponent | null;
   wire: CircuitWire | null;
+  components: CircuitComponent[];
   onUpdate: (next: CircuitComponent) => void;
   onUpdateWire: (next: CircuitWire) => void;
   onAddWireBend: () => void;
@@ -52,9 +55,22 @@ function PaletteSwatch({ color }: { color: string }) {
   return <span className="sim-swatch-dot" style={{ background: color }} aria-hidden="true" />;
 }
 
+function endpointLabel(
+  components: CircuitComponent[],
+  componentId: string,
+  portId: string,
+): string {
+  const target = components.find((item) => item.id === componentId);
+  if (!target) {
+    return `${componentId} · ${portId}`;
+  }
+  return `${componentDisplayLabel(target)} · ${portId}`;
+}
+
 export function WidgetInspector({
   component,
   wire,
+  components,
   onUpdate,
   onUpdateWire,
   onAddWireBend,
@@ -96,6 +112,31 @@ export function WidgetInspector({
               </span>
             </div>
           </div>
+
+          <dl className="sim-property-meta" aria-label="Proprietà generali filo">
+            <div>
+              <dt>Da</dt>
+              <dd>
+                {endpointLabel(components, wire.from.componentId, wire.from.portId)}
+              </dd>
+            </div>
+            <div>
+              <dt>A</dt>
+              <dd>
+                {endpointLabel(components, wire.to.componentId, wire.to.portId)}
+              </dd>
+            </div>
+            <div>
+              <dt>Pieghe</dt>
+              <dd>{bends.length}</dd>
+            </div>
+            <div>
+              <dt>Identificativo</dt>
+              <dd>
+                <code>{wire.id}</code>
+              </dd>
+            </div>
+          </dl>
 
           <fieldset className="sim-property-group">
             <legend>Colore filo</legend>
@@ -197,6 +238,8 @@ export function WidgetInspector({
     props,
     component.hardware,
   );
+  const definition = componentDefinition(component.kind);
+  const portLabels = componentPorts(component).map((port) => port.label);
 
   function patchComponent(patch: Partial<WidgetProperties> & { label?: string }) {
     if (!component) {
@@ -306,6 +349,54 @@ export function WidgetInspector({
             </p>
           )}
         </div>
+
+        <section className="sim-property-section" aria-label="Proprietà generali">
+          <h4>Tutte le proprietà</h4>
+          <dl className="sim-property-meta">
+            <div>
+              <dt>Tipo</dt>
+              <dd>{kindLabel}</dd>
+            </div>
+            <div>
+              <dt>Identificativo</dt>
+              <dd>
+                <code>{component.id}</code>
+              </dd>
+            </div>
+            <div>
+              <dt>Posizione</dt>
+              <dd>
+                X {Math.round(component.x)} px · Y {Math.round(component.y)} px
+              </dd>
+            </div>
+            <div>
+              <dt>Dimensioni</dt>
+              <dd>
+                {definition.width} × {definition.height} px
+              </dd>
+            </div>
+            <div>
+              <dt>Rotazione</dt>
+              <dd>{component.rotation}°</dd>
+            </div>
+            {component.kind === 'board' && (
+              <div>
+                <dt>Scheda</dt>
+                <dd>{component.hardware || 'Board'} · modello dal template firmware</dd>
+              </div>
+            )}
+            <div>
+              <dt>Pin</dt>
+              <dd>{portLabels.join(', ') || '—'}</dd>
+            </div>
+            {component.kind === 'pushbutton' && (
+              <div>
+                <dt>Stato</dt>
+                <dd>{component.pressed ? 'Premuto' : 'A riposo'}</dd>
+              </div>
+            )}
+          </dl>
+        </section>
 
         {component.kind === 'led' && (
           <fieldset className="sim-property-group">

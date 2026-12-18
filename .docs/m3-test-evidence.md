@@ -897,3 +897,18 @@ validation.
   `s3://device-manager-playbooks/device-manager/playbooks/project-progetto-c-bare-metal-live/0001-4ab0b0916f11`.
   `/health` ok; 1 live simulator virtual device (the verified C bench); 0
   devices remain otherwise.
+
+
+## Widget inspector complete property sheet (2026-12-18)
+
+- Right-hand `WidgetInspector` now always lists **Tutte le proprietà** for the
+  selected component: editable fields (Nome widget, Colore LED/capsula, Valore
+  resistenza Ω + preset, Tensione, Tipo contatto NA/NC, Colore breadboard,
+  Colore scheda) plus read-only Tipo, Identificativo, Posizione X/Y,
+  Dimensioni, Rotazione, Scheda/modello template, Pin and Stato pulsante; wire
+  inspector also shows Da/A endpoints, Pieghe and Identificativo. Existing
+  rotate/reset/delete actions and localStorage persistence unchanged.
+- Frontend tests: existing inspector coverage extended to assert every general
+  property, 90° rotation updates and reset, board hardware/pins, pushbutton
+  state, wire general meta; **75 frontend tests in 10 files** green;
+  ESLint/typecheck/build and base-path build green. No backend changes.
