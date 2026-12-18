@@ -155,7 +155,12 @@ and owner/security sign-off.
 - Totals: **192 Python tests**, **67 frontend tests in 10 files**;
   ruff/ESLint/typecheck/`npm run build` and `VITE_BASE_PATH=/device-manager/`
   build green.
-- Live verification fili elastici: recorded after the elastic-wires deploy below.
+- Live verification fili elastici (commit `3d85fd7`, bundle
+  `index-BVJh8NKp.js` / `index-CGavskRm.css`): bundle e CSS contengono
+  `Proprietà filo`, `Aggiungi piega`, `Raddrizza filo`, `Colore filo`,
+  `Rimuovi piega`, `Trascina il filo`, `sim-wire-bend-handle`,
+  `sim-wire-add-handle`, `sim-wire-handle-ring`, `sim-wire-bend-list`;
+  `/health` ok; 6 template, 0 virtual device e 2 dispositivi invariati.
 - Live verification widget proprietà (commit `559adb6`, bundle
   `index-GPf4GoEl.js` / `index-DCDnmEsU.css`): bundle e CSS contengono
   `Proprietà widget`, `Colore LED`, `Colore capsula`, `Tipo contatto`,

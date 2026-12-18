@@ -623,6 +623,10 @@ simulator and firmware RAD/IDE:
   App route/menu test; widget inspector editing and persisted properties across
   all palette widgets; elastic wire paths/bends/UI and persistence; total
   **192 Python tests** and **67 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
+- Elastic wires live evidence (commit `3d85fd7`, bundle `index-BVJh8NKp.js` /
+  `index-CGavskRm.css`): wire inspector/bend/handle/straighten strings and
+  classes present; `/health` ok; 6 templates, 0 simulator devices, 2 devices
+  unchanged.
 - Widget properties live evidence (commit `559adb6`, bundle
   `index-GPf4GoEl.js` / `index-DCDnmEsU.css`): inspector/property strings and
   classes present; `/health` ok; 6 templates, 0 simulator devices, 2 devices,
