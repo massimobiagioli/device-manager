@@ -53,16 +53,18 @@ shows authentication enforced:
   verified.
 - **M3 application hardening items:** CSRF (M3-SEC-01), streamed body cap
   (M3-SEC-04), operator audit (M3-SEC-06) and non-ASCII Basic handling are fixed
-  in local commit `a77b27a` (pending push/deploy/live verification); rate-limit
-  ordering/enrollment is partially fixed (M3-SEC-05) but **M3-SEC-08 invalid-
-  token flood bypass remains open** (Medium). Origin isolation (M3-SEC-02) and
-  PostgreSQL TLS (M3-SEC-07) remain infra/production items. Test-lab acceptance
-  is possible with explicit time-bound conditions; production is NO-GO until
-  Gate P and these production items close.
+  in `a77b27a`, deployed and live verified (CSRF 403/200, chunked 413/small 200;
+  HTTP Basic later removed per owner directive); rate-limit ordering/enrollment
+  is partially fixed (M3-SEC-05) but **M3-SEC-08 invalid-token flood bypass
+  remains open** (Medium). Origin isolation (M3-SEC-02) and PostgreSQL TLS
+  (M3-SEC-07) remain infra/production items. Test-lab acceptance is possible
+  with explicit time-bound conditions; production is NO-GO until Gate P and
+  these production items close.
 
-## 2. Findings
+## 2. Findings (original review snapshot before hardening)
 
-| ID | Severity | Finding / risk | Required action / status |
+The rows below record the findings as reviewed on 2026-12-17; see section 3b
+and the closure checklist for the current fixed/open status.
 |----|----------|----------------|--------------------------|
 | M3-SEC-01 | Medium | **CSRF on HTTP Basic authenticated write endpoints.** Browser caches Basic credentials; there is no `Origin`/`Sec-Fetch-Site` check, CSRF token or required custom header. Bodyless `POST /api/v1/ops/dlq/requeue`, `/commands/{id}/retry` and `/devices/{id}/rotate-token` can be triggered by a cross-site HTML form from an authenticated operator browser (IDs for retry/rotate are UUIDs, DLQ requeue needs no ID). `POST commands` JSON and `PATCH` are less exposed via form, but the middleware does not enforce same-origin. | Add same-origin `Origin`/`Sec-Fetch-Site` validation and a custom header or CSRF token for unsafe methods; test cross-site form rejection (Rep). For test-lab fake devices only, can be accepted time-bound with owner sign-off. |
 | M3-SEC-02 | Medium | **Shared MagicBox origin weakens app isolation.** All apps are served under `https://magicbox.local/<app>`. A page on another MagicBox app path is same-origin with Device Manager; a same-origin `fetch('/device-manager/api/...')` from such a page can carry the browser's cached Basic credentials for the `/device-manager/` protection space and read the response. An XSS/compromised app on the same origin can act as operator. | Preferred: dedicated origin/subdomain per app or gateway/origin isolation. At minimum document the trusted-origin assumption and ensure all MagicBox apps have strong CSP/auth; record owner acceptance for LAN lab, require isolation before real devices/production. |
@@ -89,7 +91,7 @@ Non-blocking notes:
   P; ensure the runbook covers both app token and MQTT credential rotation on
   compromise.
 
-## 3. What is verified good (evidence)
+## 3. What is verified good (evidence as of the original review snapshot)
 
 - `app/security.py`: Basic auth constant-time comparison, `SecretStr`, public
   health exact paths, 401 RFC 7807 + `WWW-Authenticate`, fail-closed
@@ -122,14 +124,15 @@ Non-blocking notes:
 - `155` Python tests + ruff clean; `9` frontend tests + lint/typecheck green.
   No application code or infra was changed by this security review.
 
-## 3b. Post-review hardening verification (commit `a77b27a`, local — not yet deployed)
+## 3b. Post-review hardening verification (commit `a77b27a`, deployed)
 
-Rep/Cruyff added a local hardening commit above `origin/main` (`fb5e02d`) after
-this review. I reviewed the diff and ran the suite on 2026-12-17:
-**161 Python tests green, ruff check/format clean; 10 frontend tests green,
-lint/typecheck green.** The live service still runs the `fb5e02d` image until
-this commit is pushed, built and deployed; live verification of these controls
-is pending Neeskens/Cruyff.
+Rep/Cruyff added the hardening commit `a77b27a` after this review; it was
+subsequently pushed and deployed (current live bundle `index-CAEaRSed.js`,
+`/health` 200). The suite at hardening time was 161 Python tests, ruff
+check/format clean, 10 frontend tests green; the current suite is 218 Python /
+113 frontend tests. Live 2026-12-18 verification confirmed CSRF missing-header
+403 and cross-origin 403, same-origin write 200, chunked 70 KB POST 413 and
+small chunked POST 200, and no HTTP Basic challenge.
 
 | Finding | Status after `a77b27a` |
 |---------|------------------------|
@@ -141,7 +144,7 @@ is pending Neeskens/Cruyff.
 | M3-SEC-08 (new, Medium) | **Invalid/missing-token flood bypasses rate limiting.** `IngestWorker.handle_message` charges the device bucket only when `_token_authentic()` is true; otherwise it proceeds to the handler. For a known device, handlers still write a `rejected`/`unauthorized` `messages` row for every missing/wrong-token uplink, with no rate limit. A holder of broker write access (currently shared `dm-test-device`; after Gate P any malicious device on its own topic) can flood invalid-token messages and grow DB/logs/queue unbounded. Fix: add a separate bounded per-device/per-source (or global) limiter charged only for unauthenticated/invalid-token messages before DB persistence, while preserving token enforcement; add a flood regression test. Until fixed, accept only in trusted test lab and track for production. |
 | M3-SEC-06 operator audit | **Fixed at app level:** authenticated/gateway actor logged on `command_created`, `command_retry_created`, `device_disabled`/`device_enabled`, `device_token_rotated`, `dlq_requeued`/`dlq_requeue_failed`; tests assert actors in Basic and gateway modes. Single shared operator remains a documented v1/RBAC limitation. |
 | M3-SEC-07 Grafana/PostgreSQL TLS | **Open (low, production).** Live Grafana read-only role `dm_grafana_ro`, datasource health and 23/23 panel queries are recorded by Neeskens/Cruyff/Krol; `sslmode: disable` remains accepted on host-local Docker network until separated; keep read-only role verified. |
-| Non-ASCII Basic robustness | **Fixed:** invalid/non-ASCII Basic credentials now return 401 instead of raising; focused test added. |
+| Non-ASCII Basic robustness | **Fixed in `a77b27a`:** invalid/non-ASCII Basic credentials returned 401 instead of raising; HTTP Basic was later removed per owner directive, and `sanitize_principal` remains. |
 
 Live verification note: in this review I re-checked deployed `fb5e02d`
 health/auth/401/headers (`/health` 200; protected paths 401; `/health*` 200).
@@ -164,8 +167,8 @@ acceptance note must explicitly record all of:
    production**; NO-GO until [gate-p-closure-plan.md](gate-p-closure-plan.md)
    closure criteria PASS.
 3. M3-SEC-02 (shared origin) accepted only for trusted single-operator LAN
-   lab; M3-SEC-01/04/06 fixes are in `a77b27a` and must be deployed and verified
-   live; isolate origin before production.
+   lab; M3-SEC-01/04/06 fixes are deployed and live verified; isolate origin
+   before production.
 4. M3-SEC-05 residual and M3-SEC-08 (invalid-token flood) plus M3-SEC-07
    accepted as time-bound lab risks; fixes tracked for production.
 5. Grafana live provisioning/read-only role and 50-device soak/Grafana
@@ -173,9 +176,9 @@ acceptance note must explicitly record all of:
    security review covers security controls, not functional dashboard/soak
    acceptance.
 6. Time-bound expiry: before first real device or production exposure;
-   Cruyff's M2 condition "gateway auth verified 401/403 before M3 deploy" is
-   now satisfied by live probes (app-level equivalent; authenticated 200 to be
-   confirmed by owner/QA with vault credentials).
+   console access is now zero-login per owner directive (no HTTP Basic; live
+   `/`, `/api/v1/**`, `/docs` return 200 without `WWW-Authenticate`; `/health`
+   200), with explicit production risk acceptance or edge allowlist required.
 
 ### Full M3-US-04 / v1 production sign-off (preferred, no loose ends)
 
@@ -193,8 +196,9 @@ Required before Security signs M3 complete for production:
   persistence and a flood regression test.
 - [ ] Verify Grafana read-only DB role/live dashboards (recorded done) and
   decide PostgreSQL TLS before splitting services.
-- [ ] Final M3 evidence with deployed commit, live 401/200 verification, token
-  negative/rotation, Gate P ACL matrix, Grafana/soak results and owner sign-off.
+- [ ] Final M3 evidence with deployed commit, live zero-login/health
+  verification, CSRF/chunked checks, token negative/rotation, Gate P ACL matrix,
+  Grafana/soak results and owner sign-off.
 
 | Role | Name | Decision |
 |------|------|----------|

@@ -15,7 +15,7 @@
 | Milestone | Test-broker/test-lab status | Remaining before production / v1 real devices |
 |-----------|-----------------------------|----------------------------------------------|
 | M1 — foundation, enrollment, state | **Closed**; 142+ tests descendants green, live E2E verified; acceptance recorded | Hardware Q2 decision, Gate P broker isolation, real device test |
-| M2 — channels, commands, frontend | **Closed** (test-broker/test-lab) by acceptance note v1.1 and plan v1.2 | Real actuators/telemetry NO-GO until Gate P + production hardening |
+| M2 — channels, commands, frontend | **Closed** (test-broker/test-lab) by acceptance note v1.1 and plan v1.6 | Real actuators/telemetry NO-GO until Gate P + production hardening |
 | M3 — rollups, dashboards, auth/token, ops, soak | **Implemented and deployed**; application security verified; test-lab acceptance signed by Krol; closure items below | Gate P + M3-SEC findings fixes, QA/sign-off, real device validation |
 
 M1 and M2 have no remaining test-lab items. The open checklist is concentrated

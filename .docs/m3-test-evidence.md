@@ -163,7 +163,8 @@ closure checklist:
   `device_token_rotated`, and `dlq_requeued`/`dlq_requeue_failed`; tests assert
   the actor for Basic auth and gateway header modes.
 - **Robustness:** non-ASCII Basic credentials return 401 rather than raising;
-  `sanitize_principal` shared in `app/identity.py`.
+  `sanitize_principal` shared in `app/identity.py`. HTTP Basic was later removed
+  from the app per owner directive; CSRF/same-origin remains always active.
 - **Runbook:** per-device MQTT enrollment/runtime credential provisioning,
   disable/rotation/decommission procedure documented for Gate P handoff.
 
