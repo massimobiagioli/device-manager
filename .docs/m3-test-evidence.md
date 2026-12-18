@@ -1202,3 +1202,7 @@ validation.
   preservati; custom spostati intatti; Carica esempio aggiornato.
 - Test: **214 Python / 105 frontend in 10 file** verdi; ESLint/typecheck/build/
   base-path/ruff/format puliti. Nessun backend/DB/infra/Gate P toccato.
+- Live verification (`427742a`, bundle `index-UFpsk8g4.js`, 454133 bytes):
+  bundle contains breadboard rail endpoints `T-15`, board `GND3` and reset
+  tooltip `Ripristina il circuito di esempio`; previous `index-DUuqy0BQ.js` no
+  longer referenced; `/health` 200. No backend/DB/infra changes.
