@@ -459,3 +459,7 @@ compatibility.
   search, status, hardware select, counts, empty state and reset. Frontend
   suite **38 tests in 8 files**; Python unchanged (**175** tests);
   lint/typecheck/build green.
+- Live verification (`0649c3f`, bundle `index-kDi8e2-C.js` /
+  `index-z3aeRmeF.css`): console `200`; JS contains both filter forms, search
+  placeholders, filtered empty states and `Azzera filtri`; live APIs 3
+  hardware / 6 firmware; `/health` ok.

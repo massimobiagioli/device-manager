@@ -57,6 +57,14 @@ the existing client-side sorting and pagination; no backend change was needed
   `VITE_BASE_PATH=/device-manager/` green. Python unchanged (**175** tests,
   ruff clean).
 
-## Live verification
+## Live verification (2026-12-18)
 
-Recorded after deploy of the commit.
+- Deployed `0649c3f`; console `https://magicbox.local/device-manager/` returns
+  `200`; bundle `index-kDi8e2-C.js` / `index-z3aeRmeF.css`.
+- Live JS bundle contains `Filtri hardware`, `Filtri firmware`,
+  `Filtri dispositivi`, `Nessun hardware trovato`, `Nessun firmware trovato`,
+  the search placeholders `Codice o descrizione` /
+  `Versione, descrizione o hardware` and `Azzera filtri`.
+- Live APIs remain healthy: 3 hardware rows, 6 firmware rows; `/health` `ok`.
+- Automated tests: **38 frontend tests in 8 files** including new filter tests
+  for both catalog pages; Python unchanged **175**.
