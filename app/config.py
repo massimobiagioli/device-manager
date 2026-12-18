@@ -36,13 +36,9 @@ class Settings(BaseSettings):
     max_robotfile_bytes: int = 64 * 1024
     max_request_body_bytes: int = 64 * 1024
 
-    # Single-user console: no login prompt by default. HTTP Basic is opt-in
-    # only when API_AUTH_ENABLED=true and API_AUTH_PASSWORD is configured.
-    api_auth_enabled: bool = False
-    api_auth_username: str = "operator"
-    api_auth_password: SecretStr = SecretStr("")
-    # CSRF defense for unsafe methods when browser credentials/auth are in use:
-    # same-origin Origin/Sec-Fetch-Site checks plus this custom header.
+    # Single-user console: no operator login or HTTP Basic challenge. CSRF
+    # protection is always enforced on unsafe methods via same-origin
+    # Origin/Sec-Fetch-Site checks plus this custom header.
     csrf_header_name: str = "X-Device-Manager-CSRF"
     csrf_header_value: str = "1"
 
@@ -59,9 +55,9 @@ class Settings(BaseSettings):
     # Device token verification on every non-enroll uplink.
     require_device_token: bool = True
 
-    # Header set/overwritten by the authenticated gateway after Kong auth (for
-    # example X-Consumer-Username). Empty by default so client headers are never
-    # trusted and issued_by falls back to "operator".
+    # Optional identity header set/overwritten by a trusted gateway (for
+    # example Kong SSO). Empty by default so client headers are never trusted
+    # and issued_by falls back to the fixed "operator" label.
     authenticated_operator_header: str = ""
 
     # Built React frontend (copied into the runtime image by the Dockerfile)
@@ -127,11 +123,6 @@ class Settings(BaseSettings):
 
     # Token / credential hashing
     token_bytes: int = 32
-
-    @property
-    def csrf_protection_enabled(self) -> bool:
-        """Require CSRF protection whenever browser credentials can act."""
-        return self.api_auth_enabled or bool(self.authenticated_operator_header.strip())
 
     @property
     def database_dsn(self) -> str:

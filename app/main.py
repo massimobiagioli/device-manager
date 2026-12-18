@@ -48,8 +48,6 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         configure_logging(settings.log_level)
-        if settings.api_auth_enabled and not settings.api_auth_password.get_secret_value():
-            raise RuntimeError("API_AUTH_PASSWORD is required when API_AUTH_ENABLED=true")
         should_migrate = (
             settings.run_migrations_on_startup
             if run_startup_migrations is None

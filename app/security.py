@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
-import hmac
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -28,23 +25,8 @@ _CSP = (
     "form-action 'self'; frame-ancestors 'none'"
 )
 _DOC_PATHS = {"/docs", "/redoc", "/openapi.json"}
-_PUBLIC_HEALTH_PATHS = {"/health", "/health/live", "/health/ready"}
 _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 _SAFE_FETCH_SITES = {"same-origin", "none"}
-
-
-def _basic_credentials(header: str) -> tuple[str, str] | None:
-    """Decode an HTTP Basic credentials header without logging its value."""
-    if not header.lower().startswith("basic "):
-        return None
-    try:
-        decoded = base64.b64decode(header[6:].strip(), validate=True).decode("utf-8")
-    except binascii.Error, UnicodeDecodeError, ValueError:
-        return None
-    username, separator, password = decoded.partition(":")
-    if not separator:
-        return None
-    return username, password
 
 
 def _apply_headers(response: Any, path: str) -> None:
@@ -158,38 +140,15 @@ class RequestBodyLimitMiddleware:
 
 def install_security_middleware(app: FastAPI, settings: Settings) -> None:
     """Add auth, CSRF checks, body limits and security headers."""
-    # Added first so the auth/headers BaseHTTP middleware below wraps it and
-    # unauthenticated requests get 401 before body inspection.
+    # Added first so the CSRF/headers BaseHTTP middleware below wraps it and
+    # rejects unsafe cross-site requests before body inspection.
     app.add_middleware(RequestBodyLimitMiddleware, max_bytes=settings.max_request_body_bytes)
 
     @app.middleware("http")
     async def security_middleware(request: Request, call_next):
-        if settings.api_auth_enabled and request.url.path not in _PUBLIC_HEALTH_PATHS:
-            credentials = _basic_credentials(request.headers.get("authorization", ""))
-            expected_user = settings.api_auth_username
-            expected_password = settings.api_auth_password.get_secret_value()
-            valid = (
-                credentials is not None
-                and hmac.compare_digest(
-                    credentials[0].encode("utf-8"), expected_user.encode("utf-8")
-                )
-                and hmac.compare_digest(
-                    credentials[1].encode("utf-8"), expected_password.encode("utf-8")
-                )
-            )
-            if not valid:
-                response = problem_response(
-                    status_code=401,
-                    title="Authentication required",
-                    detail="Valid operator credentials are required.",
-                    code="unauthorized",
-                    headers={"WWW-Authenticate": 'Basic realm="Device Manager"'},
-                )
-                _apply_headers(response, request.url.path)
-                return response
-            request.state.authenticated_operator = credentials[0]
-
-        if settings.csrf_protection_enabled and request.method in _UNSAFE_METHODS:
+        # Single-user console: no login/Basic challenge. CSRF and same-origin
+        # checks remain enforced on every state-changing request.
+        if request.method in _UNSAFE_METHODS:
             origin = request.headers.get("origin")
             if origin is not None and not _origin_matches_request(origin, request):
                 return _csrf_problem(

@@ -6,34 +6,28 @@ files. Never paste secrets into tickets, chat or docs. All commands below use
 
 ## 1. Authentication and access
 
-- **Default single-user mode (no login):** `API_AUTH_ENABLED=false` by default.
-  Open `https://magicbox.local/device-manager/` directly; no Basic prompt is
-  shown. Any stale `API_AUTH_PASSWORD` in Portainer env is ignored. `/health`
-  reports `auth.enabled: false`; `/`, `/api/v1/**`, `/ops/**`, `/docs` are
-  reachable on the LAN behind Kong without credentials.
-- **Optional opt-in HTTP Basic:** set `API_AUTH_ENABLED=true` with
-  `API_AUTH_USERNAME` (default `operator`) and `API_AUTH_PASSWORD` from the
-  vault. Then `/`, `/api/v1/**`, `/ops/**`, `/docs` return `401 unauthorized`
-  with `WWW-Authenticate: Basic`; `/health`, `/health/live` and `/health/ready`
-  stay public. The app fails closed at startup if auth is enabled without a
-  password. Browser users enter the prompt; no credential is embedded in the
-  frontend.
-- CLI examples below omit `-u`; add
-  `-u "$DM_OPERATOR_USER:$DM_OPERATOR_PASSWORD"` only when auth is enabled:
+- **Single-user console (no login):** HTTP Basic is removed and banned for the
+  console. The app never sends `WWW-Authenticate` or a `401` login challenge,
+  and any old `API_AUTH_*` env in Portainer is ignored. Open
+  `https://magicbox.local/device-manager/` directly; the console, `/docs`,
+  `/api/v1/**` and `/ops/**` are served on the LAN behind Kong without
+  credentials.
+- If operator authentication is needed later, it must be an in-app branded,
+  accessible login screen (SPA) or Kong SSO; never browser HTTP Basic.
+- CLI:
   ```bash
   curl https://magicbox.local/device-manager/api/v1/devices
   ```
-- **CSRF protection:** when app auth or a trusted gateway identity header is
-  active, state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) must carry
-  `X-Device-Manager-CSRF: 1` and must not send a cross-origin `Origin` or
-  `Sec-Fetch-Site` (`cross-site`/`same-site` is rejected with `403
-  cross_origin_rejected`; missing/wrong header is `403 csrf_validation_failed`).
-  The web console adds the header automatically; curl/API clients must add it
-  when auth/gateway identity is enabled (write examples below include
-  `-H 'X-Device-Manager-CSRF: 1'`).
+- **CSRF protection (always enabled):** every state-changing request
+  (`POST`/`PUT`/`PATCH`/`DELETE`) must carry `X-Device-Manager-CSRF: 1` and
+  must not send a cross-origin `Origin` or `Sec-Fetch-Site` (`cross-site`/
+  `same-site` is rejected with `403 cross_origin_rejected`; missing/wrong
+  header is `403 csrf_validation_failed`). The web console adds the header
+  automatically; curl/API clients must add it (all write examples below
+  include `-H 'X-Device-Manager-CSRF: 1'`).
 - To verify health: `curl -s https://magicbox.local/device-manager/health`
-  returns `status: ok`, database/queue checks, worker heartbeat and
-  `auth.enabled` (`false` default, `true` opt-in).
+  returns `status: ok`, database/queue checks and worker heartbeat (no auth
+  block).
 
 ## 2. Onboard a device
 
@@ -121,11 +115,11 @@ curl -X POST \
 
 ## 6. Dead-letter queue (DLQ)
 
-- Inspect: `GET /api/v1/ops/dlq?limit=20` (operator auth) shows `depth` and
+- Inspect: `GET /api/v1/ops/dlq?limit=20` shows `depth` and
   message summaries (`routing_key`, headers, size, message_id); inspecting does
   not remove messages.
-- Requeue: `POST /api/v1/ops/dlq/requeue?max_messages=10` (operator Basic auth +
-  `X-Device-Manager-CSRF: 1`) republishes messages to `dm.ingest` with retry count
+- Requeue: `POST /api/v1/ops/dlq/requeue?max_messages=10` (`X-Device-Manager-CSRF: 1`
+  required) republishes messages to `dm.ingest` with retry count
   reset and acks them in `dm.ingest.dlq`:
   ```bash
   curl -X POST \
@@ -142,8 +136,8 @@ curl -X POST \
 - Failed/timeout commands are terminal and never retried automatically.
 - Console command detail shows **Riprova comando** for failed/timeout; it creates
   a new `command_id` linked via `retry_of_id` and keeps the original for audit.
-- API: `POST /api/v1/commands/<command_id>/retry` (Basic auth +
-  `X-Device-Manager-CSRF: 1` header) returns `202` with the new `command_id`;
+- API: `POST /api/v1/commands/<command_id>/retry` (`X-Device-Manager-CSRF: 1`
+  header required) returns `202` with the new `command_id`;
   `409 command_not_retryable` for non-terminal/succeeded; device must be online
   and active, params are validated against the active descriptor.
 - Use explicit retry when the device is healthy and the failure was transient;
@@ -166,7 +160,7 @@ Checks:
 
 | Symptom | Check / action |
 |---------|----------------|
-| `401` on console/API | Only expected when `API_AUTH_ENABLED=true`: provide valid Basic credentials and verify `API_AUTH_PASSWORD` (vault) plus `auth.enabled` in `/health`; if login is not wanted set `API_AUTH_ENABLED=false` |
+| `401` on console/API | Should not occur: HTTP Basic is removed/banned. Check reverse proxy/Kong or stale container image; never reintroduce HTTP Basic |
 | `403 csrf_validation_failed` / `cross_origin_rejected` | Send `X-Device-Manager-CSRF: 1`; use same-origin console or API client without cross-site Origin/Sec-Fetch-Site |
 | Device online=false after re-enable | Expected until a fresh heartbeat/channel message; then becomes online |
 | Commands stay pending | Check worker health (`/health` worker.alive), `dm.commands` consumer via RabbitMQ, worker logs for `command_dispatch_retry`/`command_dispatch_failed`; bounded retries mark failed |
@@ -179,8 +173,7 @@ Checks:
 
 ## 9. Configuration reference (M3 additions)
 
-`API_AUTH_ENABLED` (default `false`), `API_AUTH_USERNAME`, `API_AUTH_PASSWORD`,
-`CSRF_HEADER_NAME`, `CSRF_HEADER_VALUE`,
+`CSRF_HEADER_NAME`, `CSRF_HEADER_VALUE` (always enforced on unsafe methods),
 `REQUIRE_DEVICE_TOKEN`, `INGEST_RATE_LIMIT_PER_SECOND`, `INGEST_RATE_LIMIT_BURST`,
 `RATE_LIMIT_MAX_BUCKETS`, `ENROLL_RATE_LIMIT_PER_SECOND`, `ENROLL_RATE_LIMIT_BURST`,
 `ENROLL_GLOBAL_RATE_LIMIT_PER_SECOND`, `ENROLL_GLOBAL_RATE_LIMIT_BURST`,
@@ -192,8 +185,9 @@ Checks:
 
 ## 10. v1 limitations / NO-GO gates
 
-- Default single-user console has no login (owner decision); optional opt-in
-  HTTP Basic uses one shared operator credential (no per-user RBAC yet).
+- Default single-user console has no login (owner decision); HTTP Basic is
+  removed and banned. No per-user RBAC screens in v1; future auth must be SPA
+  login or Kong SSO.
 - Per-device broker ACLs/mTLS and credential rotation for real hardware remain
   Gate P; no real devices/actuators/production traffic until closed and signed.
 - Optional Prometheus `/metrics` and Grafana alert rules are deferred

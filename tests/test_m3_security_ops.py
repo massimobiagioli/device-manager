@@ -1,16 +1,12 @@
 from __future__ import annotations
 
-import base64
 import uuid
 
-import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 from sqlalchemy import func, select
 
 from app.commands.dispatcher import CommandDispatcher
 from app.commands.service import create_command
-from app.config import Settings
 from app.main import create_app
 from app.messaging.dlq import DLQSummary, MemoryDLQStore
 from app.messaging.worker import IngestWorker
@@ -25,66 +21,45 @@ from tests.support import (
     heartbeat_envelope,
 )
 
-
-def _auth_settings(settings) -> Settings:
-    return settings.model_copy(
-        update={
-            "api_auth_enabled": True,
-            "api_auth_username": "operator",
-            "api_auth_password": SecretStr("test-operator-pass"),
-        }
-    )
-
-
 _CSRF_HEADERS = {"X-Device-Manager-CSRF": "1"}
-_OPERATOR_AUTH = ("operator", "test-operator-pass")
 
 
-def test_basic_auth_protects_console_and_api_but_keeps_health_public(
-    settings, session_factory, clock, command_queue
-) -> None:
-    auth_settings = _auth_settings(settings)
+def test_console_and_api_have_no_basic_auth_challenge(settings, session_factory, clock) -> None:
+    store = MemoryDLQStore([])
     app = create_app(
-        auth_settings,
+        settings,
         session_factory=session_factory,
         queue_health_check=lambda: (True, "ok"),
+        dlq_store=store,
         clock=clock,
         run_startup_migrations=False,
     )
     with TestClient(app) as client:
-        for path in ("/health", "/health/live", "/health/ready"):
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert "auth" not in health.json()
+        for path in ("/api/v1/devices", "/api/v1/ops/dlq", "/docs", "/openapi.json"):
             response = client.get(path)
             assert response.status_code == 200, (path, response.text)
-        for path in ("/", "/api/v1/devices", "/api/v1/ops/dlq", "/docs"):
-            response = client.get(path)
-            assert response.status_code == 401, (path, response.text)
-            assert response.json()["code"] == "unauthorized"
-            assert "basic" in response.headers["www-authenticate"].lower()
-        wrong = client.get("/api/v1/devices", auth=("operator", "wrong"))
-        assert wrong.status_code == 401
-        good = client.get("/api/v1/devices", auth=_OPERATOR_AUTH)
-        assert good.status_code == 200
-        docs = client.get("/docs", auth=_OPERATOR_AUTH)
-        assert docs.status_code == 200
-        # Malformed/non-ASCII Basic credentials must return 401, never 500.
-        for raw in (b"\xff\xff:pass", "üser:päss".encode()):
-            encoded = base64.b64encode(raw).decode()
-            response = client.get("/api/v1/devices", headers={"Authorization": f"Basic {encoded}"})
-            assert response.status_code == 401
+            assert "www-authenticate" not in response.headers
+        # Old/malformed Authorization headers are ignored, never challenged or 500.
+        for header in ("Basic dXNlcjpwYXNz", "Basic !!!", "Bearer stale"):
+            response = client.get("/api/v1/devices", headers={"Authorization": header})
+            assert response.status_code == 200
+            assert "www-authenticate" not in response.headers
 
 
-def test_issued_by_uses_authenticated_basic_principal(
+def test_issued_by_defaults_to_operator_and_ignores_client_header(
     settings, session_factory, robotfile, clock, command_queue, caplog
 ) -> None:
     from tests.test_commands import _robotfile_with_command, _seed_online
 
-    auth_settings = _auth_settings(settings)
     descriptor = _robotfile_with_command(robotfile)
     device_id, _, _, _ = _seed_online(
-        session_factory, auth_settings, descriptor, clock, hardware_uid="esp32-auth-0001"
+        session_factory, settings, descriptor, clock, hardware_uid="esp32-auth-0001"
     )
     app = create_app(
-        auth_settings,
+        settings,
         session_factory=session_factory,
         queue_health_check=lambda: (True, "ok"),
         command_publisher=MemoryCommandPublisher(command_queue),
@@ -96,14 +71,10 @@ def test_issued_by_uses_authenticated_basic_principal(
         response = client.post(
             f"/api/v1/devices/{device_id}/commands",
             headers={"X-Operator-Id": "mallory", **_CSRF_HEADERS},
-            auth=_OPERATOR_AUTH,
             json={"name": "set_relay", "params": {"on": True}},
         )
         assert response.status_code == 202, response.text
-        detail = client.get(
-            f"/api/v1/commands/{response.json()['command_id']}",
-            auth=_OPERATOR_AUTH,
-        ).json()
+        detail = client.get(f"/api/v1/commands/{response.json()['command_id']}").json()
         assert detail["issued_by"] == "operator"
     created = [
         record for record in caplog.records if getattr(record, "event", None) == "command_created"
@@ -139,7 +110,7 @@ def test_device_token_verified_on_ingest_and_rotation_invalidates_old_token(
         timeout_s=1.0,
     )
     caplog.set_level("INFO")
-    with TestClient(app) as api:
+    with TestClient(app, headers=_CSRF_HEADERS) as api:
         enroll = client.enroll()
         assert enroll["status"] == "accepted"
         device_id = uuid.UUID(client.device_id)
@@ -273,7 +244,7 @@ def test_dlq_inspect_and_requeue_api(settings, session_factory, clock) -> None:
         clock=clock,
         run_startup_migrations=False,
     )
-    with TestClient(app) as client:
+    with TestClient(app, headers=_CSRF_HEADERS) as client:
         inspected = client.get("/api/v1/ops/dlq")
         assert inspected.status_code == 200
         assert inspected.json()["depth"] == 2
@@ -372,14 +343,7 @@ def test_dispatcher_bounded_retries_mark_command_failed(
 def test_production_single_user_console_has_no_login_prompt(
     settings, session_factory, clock
 ) -> None:
-    production = settings.model_copy(
-        update={
-            "environment": "production",
-            "api_auth_enabled": False,
-            # A stale env password must not re-enable the browser login dialog.
-            "api_auth_password": SecretStr("stale-operator-pass"),
-        }
-    )
+    production = settings.model_copy(update={"environment": "production"})
     app = create_app(
         production,
         session_factory=session_factory,
@@ -390,7 +354,7 @@ def test_production_single_user_console_has_no_login_prompt(
     with TestClient(app) as client:
         health = client.get("/health")
         assert health.status_code == 200
-        assert health.json()["auth"]["enabled"] is False
+        assert "auth" not in health.json()
         devices = client.get("/api/v1/devices")
         assert devices.status_code == 200
         assert "www-authenticate" not in devices.headers
@@ -399,28 +363,12 @@ def test_production_single_user_console_has_no_login_prompt(
         assert "www-authenticate" not in docs.headers
 
 
-def test_enabled_api_auth_requires_password(tmp_path) -> None:
-    enabled = Settings(
-        _env_file=None,
-        environment="development",
-        database_url=f"sqlite:///{tmp_path / 'enabled.db'}",
-        run_migrations_on_startup=False,
-        api_auth_enabled=True,
-        api_auth_password=SecretStr(""),
-    )
-    app = create_app(enabled, run_startup_migrations=False)
-    with pytest.raises(RuntimeError, match="API_AUTH_PASSWORD"):
-        with TestClient(app):
-            pass
-
-
 def test_csrf_protection_rejects_cross_site_and_missing_header(
     settings, session_factory, clock
 ) -> None:
-    auth_settings = _auth_settings(settings)
     store = MemoryDLQStore([])
     app = create_app(
-        auth_settings,
+        settings,
         session_factory=session_factory,
         queue_health_check=lambda: (True, "ok"),
         dlq_store=store,
@@ -428,12 +376,11 @@ def test_csrf_protection_rejects_cross_site_and_missing_header(
         run_startup_migrations=False,
     )
     with TestClient(app) as client:
-        missing = client.post("/api/v1/ops/dlq/requeue", auth=_OPERATOR_AUTH)
+        missing = client.post("/api/v1/ops/dlq/requeue")
         assert missing.status_code == 403
         assert missing.json()["code"] == "csrf_validation_failed"
         wrong = client.post(
             "/api/v1/ops/dlq/requeue",
-            auth=_OPERATOR_AUTH,
             headers={"X-Device-Manager-CSRF": "wrong"},
         )
         assert wrong.status_code == 403
@@ -441,43 +388,32 @@ def test_csrf_protection_rejects_cross_site_and_missing_header(
 
         cross_origin = client.post(
             "/api/v1/ops/dlq/requeue",
-            auth=_OPERATOR_AUTH,
             headers={**_CSRF_HEADERS, "Origin": "https://evil.example"},
         )
         assert cross_origin.status_code == 403
         assert cross_origin.json()["code"] == "cross_origin_rejected"
         cross_site = client.post(
             "/api/v1/ops/dlq/requeue",
-            auth=_OPERATOR_AUTH,
             headers={**_CSRF_HEADERS, "Sec-Fetch-Site": "cross-site"},
         )
         assert cross_site.status_code == 403
         assert cross_site.json()["code"] == "cross_origin_rejected"
         same_site = client.post(
             "/api/v1/ops/dlq/requeue",
-            auth=_OPERATOR_AUTH,
             headers={**_CSRF_HEADERS, "Sec-Fetch-Site": "same-site"},
         )
         assert same_site.status_code == 403
 
         # Bodyless mutation also requires the header (rotate-token/retry/PATCH).
         device_id = uuid.uuid4()
+        assert client.post(f"/api/v1/devices/{device_id}/rotate-token").status_code == 403
         assert (
-            client.post(
-                f"/api/v1/devices/{device_id}/rotate-token", auth=_OPERATOR_AUTH
-            ).status_code
-            == 403
-        )
-        assert (
-            client.patch(
-                f"/api/v1/devices/{device_id}", auth=_OPERATOR_AUTH, json={"status": "disabled"}
-            ).status_code
+            client.patch(f"/api/v1/devices/{device_id}", json={"status": "disabled"}).status_code
             == 403
         )
 
         accepted = client.post(
             "/api/v1/ops/dlq/requeue",
-            auth=_OPERATOR_AUTH,
             headers={
                 **_CSRF_HEADERS,
                 "Origin": "http://testserver",
@@ -525,16 +461,15 @@ def test_operator_mutations_log_authenticated_actor(
 ) -> None:
     from tests.test_commands import _robotfile_with_command, _seed_online
 
-    auth_settings = _auth_settings(settings)
     descriptor = _robotfile_with_command(robotfile)
     device_id, _, _, _ = _seed_online(
-        session_factory, auth_settings, descriptor, clock, hardware_uid="esp32-audit-0001"
+        session_factory, settings, descriptor, clock, hardware_uid="esp32-audit-0001"
     )
     store = MemoryDLQStore(
         [DLQSummary(routing_key="dm.v1.enroll", headers={}, body_size=10, message_id="m-1")]
     )
     app = create_app(
-        auth_settings,
+        settings,
         session_factory=session_factory,
         queue_health_check=lambda: (True, "ok"),
         dlq_store=store,
@@ -545,18 +480,16 @@ def test_operator_mutations_log_authenticated_actor(
     with TestClient(app) as client:
         patch = client.patch(
             f"/api/v1/devices/{device_id}",
-            auth=_OPERATOR_AUTH,
             headers=_CSRF_HEADERS,
             json={"status": "disabled"},
         )
         assert patch.status_code == 200, patch.text
         rotate = client.post(
             f"/api/v1/devices/{device_id}/rotate-token",
-            auth=_OPERATOR_AUTH,
             headers=_CSRF_HEADERS,
         )
         assert rotate.status_code == 200, rotate.text
-        requeue = client.post("/api/v1/ops/dlq/requeue", auth=_OPERATOR_AUTH, headers=_CSRF_HEADERS)
+        requeue = client.post("/api/v1/ops/dlq/requeue", headers=_CSRF_HEADERS)
         assert requeue.status_code == 200, requeue.text
     events = {
         getattr(record, "event", None): getattr(record, "actor", None)

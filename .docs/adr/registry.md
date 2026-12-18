@@ -15,5 +15,5 @@ Decision, Alternatives and Consequences, then list it here and in the root
 | [ADR-0005](adr-0005.md) | MQTT broker entry point | Accepted |
 | [ADR-0006](adr-0006.md) | Responsive web frontend served by FastAPI | Accepted |
 | [ADR-0007](adr-0007.md) | Command dispatch over a durable `dm.commands` queue | Accepted |
-| [ADR-0008](adr-0008-m3-auth-device-identity.md) | API Basic authentication and per-device token verification | Accepted |
+| [ADR-0008](adr-0008-m3-auth-device-identity.md) | Console authentication ban (no HTTP Basic) and per-device token verification | Accepted (amended 2026-12-18) |
 | [ADR-0009](adr-0009-m3-rollups-retention-jobs.md) | In-process rollup, fleet-sample and retention jobs | Accepted |

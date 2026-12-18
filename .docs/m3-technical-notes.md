@@ -20,17 +20,16 @@
   `fleet_samples_minute`), never raw `messages` for day/month/year totals.
 - **M3-US-03 logs/health/visibility** — `/health/live` (always 200 while process
   responds), `/health/ready` (DB+queue+worker readiness) and `/health` (with
-  `auth.enabled`); JSON logs already carry `message_id`/`command_id` correlation;
+  worker/checks status); JSON logs already carry `message_id`/`command_id` correlation;
   fleet samples expose DLQ depth and rejected count; Loki queries and
   troubleshooting in `.docs/operations-runbook.md`.
 - **M3-US-04 broker security and device identity** — single-user console with
-  no login prompt by default (`API_AUTH_ENABLED=false`; any stale
-  `API_AUTH_PASSWORD` is ignored and `ENVIRONMENT=production` starts without
-  login). HTTP Basic is optional opt-in (`API_AUTH_ENABLED=true` +
-  `API_AUTH_USERNAME`/`API_AUTH_PASSWORD`): then it protects console/API/docs/ops
-  with `401` + `WWW-Authenticate`, `/health*` stays public, and a password is
-  required (fail closed when enabled without password). Authenticated username
-  becomes `issued_by`; without auth it falls back to `operator`.
+  no login and no HTTP Basic path. HTTP Basic is removed and banned (no
+  `API_AUTH_*` settings, no `401`/`WWW-Authenticate` challenge); old env values
+  are ignored and `ENVIRONMENT=production` starts directly. CSRF/same-origin
+  checks remain always active on unsafe methods. `issued_by` is the fixed
+  `operator` label (or a trusted gateway-overwritten header for future Kong
+  SSO); `X-Operator-Id` is ignored.
   `REQUIRE_DEVICE_TOKEN=true` (default) verifies the per-device bearer token
   (SHA-256 hash, constant-time compare) on register/heartbeat/channel/command
   events; missing/wrong token yields `unauthorized` rejected row without
@@ -65,22 +64,24 @@
 - **M3-US-08 optional metrics/alerts** — deferred (Could): ADR-0004 remains
   "Grafana reads PostgreSQL rollups (no Prometheus in v1)"; rationale/decision
   recorded, `/metrics` and alert rules are post-v1.
-- **Owner feedback change (2026-12-18)** — the owner rejected the Basic login
-  dialog for the single-user console. Auth is now disabled by default via
-  `API_AUTH_ENABLED=false`; existing Portainer env passwords cannot re-enable
-  the prompt unless the flag is explicitly set. Device token verification,
-  rotation, rate limits, security headers and optional auth/CSRF remain.
-  Gate P/SEC-08/02/07 security items are unchanged.
+- **Owner feedback / UI-UX directive (2026-12-18)** — HTTP Basic authentication
+  is removed from the app and banned for the console; not merely opt-in. No
+  `API_AUTH_*` settings, `WWW-Authenticate` challenge or 401 login dialog;
+  old Portainer Basic env is ignored. CSRF/same-origin checks are always active
+  on every unsafe method (console sends header, CLI must send it). Any future
+  operator login must be an in-app SPA login or Kong SSO. Device token
+  verification, rotation, rate limits, security headers/body caps and audit
+  labels remain; **161 Python tests** (2026-12-18) and Gate P/SEC-08/02/07
+  security items unchanged.
 - **Post-review hardening (M3-SEC-01/04/05/06, 2026-12-17)** — CSRF middleware
   (same-origin `Origin`/`Sec-Fetch-Site` + `X-Device-Manager-CSRF` header on
-  unsafe methods when app auth or gateway header identity is active; console
-  sends it automatically, CLI runbook updated); streaming ASGI body-limit
-  middleware enforces 64 KiB for chunked/declared requests; rate-limit ordering
-  and enrollment limits; authenticated `actor` in command/retry, disable/enable,
-  token-rotation and DLQ-requeue audit logs; non-ASCII Basic credentials return
-  401 instead of 500. These close M3-SEC-01/04/05/06 at app level; Gate P broker
-  isolation (M3-SEC-03) remains infra-owned NO-GO for real devices, and
-  M3-SEC-02 origin isolation / M3-SEC-07 PostgreSQL TLS remain infra decisions.
+  unsafe methods, now always active; console sends it automatically, CLI
+  runbook updated); streaming ASGI body-limit middleware enforces 64 KiB for
+  chunked/declared requests; rate-limit ordering and enrollment limits;
+  audit actor on command/retry, disable/enable, token-rotation and DLQ-requeue
+  logs. These close M3-SEC-01/04/05/06 at app level; Gate P broker isolation
+  (M3-SEC-03) remains infra-owned NO-GO for real devices, and M3-SEC-02 origin
+  isolation / M3-SEC-07 PostgreSQL TLS remain infra decisions.
 - **M3-US-09 v1 release readiness** — operations runbook
   (`.docs/operations-runbook.md`), README/STACK/docs updated; deploy/CI/QA and
   security sign-off remain with Neeskens/Cruyff/Suurbier/Jongbloed.
@@ -89,10 +90,9 @@
 
 - Portainer app/worker environment must include from vault:
   `REQUIRE_DEVICE_TOKEN=true`; optional M3 tuning vars from `.env.example`.
-  Operator login is off by default (`API_AUTH_ENABLED=false`); stale
-  `API_AUTH_PASSWORD` is ignored. Set `API_AUTH_ENABLED=true` with
-  `API_AUTH_USERNAME`/`API_AUTH_PASSWORD` only for opt-in HTTP Basic; when
-  enabled without a password the app fails closed at startup.
+  No operator login is configured: HTTP Basic is removed and banned; any stale
+  `API_AUTH_*` env in Portainer is ignored. CSRF header/Origin checks are always
+  active on writes.
 - Existing broker topology `dm.commands`, `dm.ingest`, retry/DLQ unchanged;
   DLQ ops uses worker AMQP credentials with read/write on `dm.ingest.dlq` and
   `dm.ingest` (already granted to `dm-worker` on test broker; confirm prod).
@@ -103,16 +103,16 @@
 - Broker per-device identity/mTLS (Gate P) is not closed by app token
   verification alone; **real devices/actuators/production remain NO-GO** until
   infra ACL/mTLS and security sign-off are recorded.
-- Default console has no login prompt or credentials in the bundle. Optional
-  opt-in Basic auth uses the browser prompt; Kong gateway auth can be layered
-  later by Neeskens; set `AUTHENTICATED_OPERATOR_HEADER` only if Kong
-  overwrites/strips that header and app Basic auth is disabled.
+- Default console has no login prompt and no credentials in the bundle.
+  HTTP Basic is banned. If operator auth is needed later, use an in-app SPA
+  login or Kong SSO; set `AUTHENTICATED_OPERATOR_HEADER` only if a trusted
+  gateway overwrites/strips that identity header.
 
 ## Known limitations / deferred
 
 - Default single-user console is unauthenticated on the LAN behind Kong (owner
-  decision, sole user). Optional shared operator Basic credential exists for
-  opt-in deployments; no per-user RBAC screens (out of scope v1).
+  decision, sole user); HTTP Basic is removed and banned, and no per-user RBAC
+  screens exist in v1. Future operator auth requires SPA login or Kong SSO.
 - Per-device broker ACLs/mTLS and token recovery beyond rotate-token remain Gate P.
 - `CommandDispatcher` bounded retries have short backoff, no dedicated DLQ for
   command publish failures; failed command is visible/retryable explicitly.

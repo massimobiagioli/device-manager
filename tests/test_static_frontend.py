@@ -66,7 +66,7 @@ def test_static_serving_spa_fallback_cache_headers_and_api_priority(
         assert client.get("/api/v1/devices").status_code == 200
         assert client.get("/openapi.json").status_code == 200
         assert client.get("/docs").status_code == 200
-        assert client.post("/devices").status_code == 405
+        assert client.post("/devices", headers={"X-Device-Manager-CSRF": "1"}).status_code == 405
 
 
 def test_app_without_built_frontend_keeps_api_404_behavior(

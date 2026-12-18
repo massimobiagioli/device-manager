@@ -2,7 +2,7 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **162 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **161 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
 - **19 frontend tests passing** in 6 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
@@ -13,8 +13,8 @@ Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 |-------|----------------|--------------------|
 | M3-US-01 rollups/retention | `app/stats/service.py`, worker periodic jobs, migration `0003_m3_ops` | `test_m3_stats.py`: seeded day/month/year sums equal raw counts (2024/2025/2026), idempotent recompute, default 2-hour lookback, rejected excluded, fleet sample counts/DLQ/rejected, hourly fleet rollup aggregation, retention pruning cutoffs; `test_migrations.py` asserts new columns/indexes and idempotent upgrade |
 | M3-US-02 Grafana dashboards | `dashboards/*.json`, `dashboards/provisioning/**`, `dashboards/README.md` | `test_m3_soak_dashboards.py`: required panels per dashboard, datasource uid, provisioned datasource password only via env placeholder, folder provider file type, messages long-range queries use `message_rollup_hourly`, overview uses fleet samples/rollups/DLQ/rejected; two fleet aggregation queries fixed for PostgreSQL in `a23dfd1` (infra copy `f8df6cf`) |
-| M3-US-03 logs/health/visibility | `/health`, `/health/live`, `/health/ready`, `auth.enabled`, worker heartbeat, structured log events, runbook | `test_m3_security_ops.py`: health endpoints public/ready; `test_worker.py`/M1 tests structured logs; `test_m3_stats.py` rejected/DLQ fields; runbook queries documented |
-| M3-US-04 auth/device identity/token rotation | `app/security.py` Basic auth + fail-closed production, token field/auth in registry/channels/commands, rotate-token API, fake-device token, `operations-runbook` | `test_m3_security_ops.py`: 401 on `/`, API, ops, docs without creds and 200 with creds; `/health*` public; production start refusal without password; `issued_by` uses Basic username ignoring `X-Operator-Id`; missing/wrong token rejected `unauthorized`; rotation returns new token once `no-store`, old token invalid, new accepted, tokens absent from logs; `test_envelope.py` updated envelope parsing |
+| M3-US-03 logs/health/visibility | `/health`, `/health/live`, `/health/ready`, worker heartbeat, structured log events, runbook | `test_m3_security_ops.py`: health endpoints/ready; `test_worker.py`/M1 tests structured logs; `test_m3_stats.py` rejected/DLQ fields; runbook queries documented |
+| M3-US-04 auth/device identity/token rotation | HTTP Basic removed/banned; CSRF/same-origin always active; token field/auth in registry/channels/commands, rotate-token API, fake-device token, `operations-runbook` | `test_m3_security_ops.py`: console/API/docs/ops return 200 without `WWW-Authenticate`/401 and ignore old Authorization headers; production starts without login; CSRF rejects missing/wrong/cross-origin/cross-site writes with 403 and accepts same-origin; `issued_by` defaults to `operator` ignoring `X-Operator-Id`; missing/wrong token rejected `unauthorized`; rotation returns new token once `no-store`, old token invalid, new accepted, tokens absent from logs; `test_envelope.py` updated envelope parsing |
 | M3-US-05 guardrails/rate limits | existing size/schema/parser limits, `app/security.py` headers/body cap, `IngestRateLimiter`, bounded prefetch, env docs | `test_m3_security_ops.py`: burst 3 at rate 1/burst 2 drops third (`rate_limited` log, only 2 rows), refill after 1 s accepts; existing oversized/malformed tests; `test_security.py` headers/413 |
 | M3-US-06 DLQ/retry | `app/messaging/dlq.py`, `app/api/ops.py`, `retry_command`/API/`retry_of_id`/migration, dispatcher bounded failure, frontend retry button/API test | `test_m3_security_ops.py`: DLQ inspect depth/messages + requeue decrements; explicit retry creates new id with `retry_of_id`, enqueues, 409 for pending, 404 missing; dispatcher fails after 3 bounded attempts (2 nacks, 1 ack, status failed); frontend `api.test.ts` retry POST URL |
 | M3-US-07 performance/soak | `app/fake_device/soak.py`, CLI `soak`, `scripts/performance_benchmark.py`, `.docs/analysis/performance-report.md` | `test_m3_soak_dashboards.py`: 2 fake devices, 2 ticks deterministic seed -> 4 heartbeats + 4 channel messages, no rejected/duplicates; benchmark output recorded in report; gaps stated |
@@ -27,11 +27,14 @@ Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 |-----------|--------|----------|
 | Seeded data yields correct dashboard numbers | PASS (automated + live): host Grafana refreshed, 23/23 live panel queries pass against the provisioned datasource; 2 fleet panels fixed in `a23dfd1`/`f8df6cf`; resources reconciled with no duplicates | `test_m3_stats.py`, `test_m3_soak_dashboards.py`, live Grafana checks below |
 | Dashboards provisioned by deploy | PASS: observability deploy provisioned folder `Device Manager`, 3 dashboards and read-only datasource `device-manager-postgres` (health OK) | magicbox `f8df6cf`, `dashboards/`, live checks below |
-| TLS + ACL + token + rate/size limits verified | App-layer Basic auth, token enforcement/rotation, rate/size limits PASS automated and live (401/200, old token rejected, new accepted); per-device broker ACL/mTLS (Gate P) remains OPEN | `test_m3_security_ops.py`, `test_security.py`, live checks below |
+| TLS + ACL + token + rate/size limits verified | CSRF/Origin always active, token enforcement/rotation, rate/size limits PASS automated (old token rejected, new accepted); HTTP Basic removed/banned per owner/UI-UX directive; per-device broker ACL/mTLS (Gate P) remains OPEN | `test_m3_security_ops.py`, `test_security.py`, live checks below |
 | Soak at agreed fleet size | PASS live test-lab: 50 fake devices enrolled/online, 450 messages accepted, 0 errors in ~19 s; local synthetic benchmark PASS | live soak below, `.docs/analysis/performance-report.md` |
 | Security and QA sign-off recorded | Partial: Suurbier M3 security review delivered (application controls verified; Gate P open, no production sign-off); Krol test-lab acceptance v1.0. Pending Jongbloed M3 QA verdict and Cruyff co-acceptance | `.docs/analysis/m3-security-review.md`, `.docs/analysis/m3-acceptance-note.md`, `.docs/analysis/m1-m3-closure-checklist.md` |
 
 ## M3 deployment and live verification (2026-12-17)
+
+> Historical snapshot of the earlier Basic-auth build; superseded by the HTTP
+> Basic removal and live verification section at the end of this file.
 
 Deployed through Jenkins and Portainer behind Kong at
 `https://magicbox.local/device-manager`:
@@ -169,21 +172,19 @@ origin isolation M3-SEC-02, PostgreSQL TLS M3-SEC-07, deployed verification of
 this hardening commit, QA/owner sign-off). Deploy requires Neeskens/Cruyff and
 a fresh Jenkins build; local tests run on SQLite/in-memory.
 
-## Owner feedback change: single-user console without login (2026-12-18)
+## HTTP Basic removal and live verification (2026-12-18)
 
-- Owner rejected the browser Basic authentication dialog for the sole-user
-  console. `API_AUTH_ENABLED` now defaults to `false`; `API_AUTH_PASSWORD` is
-  ignored unless auth is explicitly enabled, so existing Portainer env cannot
-  trigger the login prompt and `ENVIRONMENT=production` starts without login.
-- Optional opt-in HTTP Basic remains available with
-  `API_AUTH_ENABLED=true` + `API_AUTH_PASSWORD`; when enabled without a password
-  startup fails closed, and CSRF protection remains active. `/health` reports
-  `auth.enabled` (`false` default, `true` opt-in).
-- Tests: `test_production_single_user_console_has_no_login_prompt` verifies
-  production startup with a stale password returns 200 on `/health`,
-  `/api/v1/devices` and `/docs` with `auth.enabled: false` and no
-  `WWW-Authenticate` header; `test_enabled_api_auth_requires_password` verifies
-  opt-in fail-closed. Full suite: **162 Python tests**, ruff clean; frontend
-  19 tests unchanged. Device token verification, rotation, security headers,
-  rate limits, DLQ/retry and audit logs are unchanged; Gate P and
-  M3-SEC-08/02/07 remain open for real devices/production.
+- Owner rejected the browser Basic login dialog; UI/UX directive bans HTTP
+  Basic for device-manager, including opt-in. Basic auth code/settings
+  (`API_AUTH_*`), `WWW-Authenticate` and the 401 login path were removed from
+  the app; old Portainer Basic env is ignored. `/health` has no auth block.
+- CSRF/same-origin protection remains always active on unsafe methods
+  (`X-Device-Manager-CSRF: 1` + same-origin `Origin`/`Sec-Fetch-Site`).
+- Tests: `test_console_and_api_have_no_basic_auth_challenge` verifies console/API
+  paths return 200 without `WWW-Authenticate` and ignore stale/malformed
+  Authorization headers; `test_production_single_user_console_has_no_login_prompt`
+  verifies production startup; `test_csrf_protection_rejects_cross_site_and_missing_header`
+  verifies 403 without Basic and 200 for same-origin writes. Full suite:
+  **161 Python tests**, ruff clean; frontend 19 tests unchanged.
+- Live verification: filled in after Jenkins deployment of this commit; see
+  response headers and `/health` output below.

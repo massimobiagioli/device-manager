@@ -77,7 +77,7 @@ def test_m2_fake_device_channels_commands_and_failure_paths_e2e(
         name="Fake M2 device",
         timeout_s=1.0,
     )
-    with TestClient(stack["app"]) as api:
+    with TestClient(stack["app"], headers={"X-Device-Manager-CSRF": "1"}) as api:
         assert device.enroll()["status"] == "accepted"
         device.send_heartbeat(uptime_s=1)
         assert api.get(f"/api/v1/devices/{device.device_id}").json()["online"] is True
@@ -220,7 +220,7 @@ def test_duplicate_command_delivery_executes_once_on_fake_device(
         state_file=tmp_path / "dup-state.json",
         timeout_s=1.0,
     )
-    with TestClient(stack["app"]) as api:
+    with TestClient(stack["app"], headers={"X-Device-Manager-CSRF": "1"}) as api:
         assert device.enroll()["status"] == "accepted"
         device.send_heartbeat(uptime_s=1)
         response = _post_command(api, device.device_id, "set_relay", {"on": True})
@@ -279,7 +279,7 @@ def test_m2_channel_ingest_commands_history_api_and_openapi(
         state_file=tmp_path / "api-state.json",
         timeout_s=1.0,
     )
-    with TestClient(stack["app"]) as api:
+    with TestClient(stack["app"], headers={"X-Device-Manager-CSRF": "1"}) as api:
         assert device.enroll()["status"] == "accepted"
         device.send_heartbeat(uptime_s=1)
         device.send_simulated_channels(seed=2)
