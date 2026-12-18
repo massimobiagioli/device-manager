@@ -367,4 +367,8 @@ compatibility.
 - `tests/test_migrations.py` updated to assert 3 hardware rows / 6 firmware
   rows, active state, release dates and RobotFile compatibility for both new
   versions. Suites unchanged: **175 Python**, **32 frontend / 8 files**;
-  ruff/eslint/typecheck/build green. Live verification recorded after deploy.
+  ruff/eslint/typecheck/build green.
+- Live verification (`dcf8886`, bundle `index-Df4-lMrR.js`): `/api/v1/hardware`
+  returns 3 active rows (`ESP32_C3`, `ESP8266`, `RPI_PICO`), `/api/v1/firmware`
+  returns 6 active rows including `ESP32_C3` `5.5.1` and `6.1.1` with dates;
+  `?hardware=ESP32_C3` returns 200 total 0; console 200 and `/health` ok.

@@ -202,3 +202,16 @@ adds the current RISC-V family:
 Both firmware rows are active and compatible with RobotFiles using hardware
 `ESP32_C3` and the matching version. The migration test verifies the new rows,
 active state, release dates and RobotFile compatibility for both versions.
+
+### Live verification of the newer fixture (2026-12-18)
+
+- Deployed `dcf8886`; live bundle `index-Df4-lMrR.js`; console `200`,
+  `/health` ok.
+- `GET /api/v1/hardware` returns **3** active rows: `ESP8266`, `RPI_PICO`,
+  `ESP32_C3` (`Espressif ESP32-C3 RISC-V Wi-Fi 4 + Bluetooth 5 (LE) SoC
+  (current Espressif Wi-Fi MCU family)`).
+- `GET /api/v1/firmware` returns **6** active rows: the six previous
+  ESP8266/Pico versions plus `ESP32_C3` `5.5.1` (`ESP-IDF v5.5.1 (released
+  2025-09-01)`) and `6.1.1` (`ESP-IDF v6.1.1 (released 2026-11-16)`).
+- `GET /api/v1/devices?hardware=ESP32_C3` returns `200` with `total: 0`
+  (catalog code accepted; no fixture device inserted).
