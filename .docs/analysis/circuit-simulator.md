@@ -111,4 +111,14 @@ and owner/security sign-off.
 - Totals: **192 Python tests**, **58 frontend tests in 10 files**;
   ruff/ESLint/typecheck/`npm run build` and `VITE_BASE_PATH=/device-manager/`
   build green.
-- Live verification recorded after Jenkins deploy.
+- Live verification (commit `5b1aef7`, console bundle `index-UkT00eb5.js` /
+  `index-D-h2EwBx.css`): bundle contains `Simulatore di circuiti`, `Flash
+  firmware`, `Promuovi a virtual device`, `Template firmware`, `Collega fili`,
+  `sim-canvas-surface`, `flash-overlay` and the `Simulatore` menu entry;
+  `GET /api/v1/simulator/templates` returns 6 active templates
+  (ESP32_C3/ESP8266 C++, RPI_PICO MicroPython, versions 1.0.0/1.1.0); live
+  compile of the ESP8266 1.0.0 template succeeds (`simfw-esp8266-1.0.0-...`,
+  501 bytes, `simulated: true`) and broken C++ returns success false with
+  diagnostic `(1, 14, Parentesi \`{\` non chiusa)`; migration `0008` applied
+  (`GET /api/v1/simulator/devices` total 0); 2 existing devices, 3 hardware,
+  6 firmware and `/health` remain intact.

@@ -607,4 +607,9 @@ simulator and firmware RAD/IDE:
   `src/pages/SimulatorPage.test.tsx` (4 workspace/virtual/Flash tests) plus
   App route/menu test; total **192 Python tests** and **58 frontend tests in
   10 files**; ruff/ESLint/typecheck/build green.
-- Live deployment evidence: recorded after Jenkins deploy.
+- Live deployment evidence (commit `5b1aef7`, bundle `index-UkT00eb5.js` /
+  `index-D-h2EwBx.css`): simulator menu/workspace/Flash strings live; 6 active
+  templates (ESP32_C3/ESP8266 C++, RPI_PICO MicroPython); live compile ESP8266
+  1.0.0 success 501 bytes `simulated: true`, broken C++ returns diagnostic line
+  1 col 14; simulator devices total 0; 2 devices, 3 hardware, 6 firmware and
+  `/health` unchanged ok.
