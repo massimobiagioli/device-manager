@@ -147,4 +147,16 @@ on the virtual workbench.
   warnings/links/download/close and Italian error/Riprova tests; total
   **74 frontend tests in 10 files**; ESLint, typecheck, build and
   `VITE_BASE_PATH=/device-manager/` build green.
-- Live verification: recorded in `.docs/m3-test-evidence.md` after deployment.
+- Live verification (commit `edc349f`, bundle `index-Cj8LIDWo.js` /
+  `index-BN7aoizh.css`): live POST for ESP8266 1.0.0 project generated
+  revision 1 (11 pieces, 11 steps) saved in storage; second POST reused it
+  (`200`, same playbook_id, `created: false`); stored HTML view returns 73 KB
+  with kit/step/final content, no scripts/external URLs, CSP inline-style +
+  nosniff headers; stored PDF returns 83 KB valid PDF (15 A4 pages parsed by
+  pypdf with kit, step and final text); bundle/CSS contain Playbook panel,
+  "Apri in nuova scheda", "Scarica PDF", "Preparo il Playbook" and Italian error
+  mappings; sim devices still 0; `/health` ok.
+- Infra note: the live container writes snapshots under
+  `/app/storage/playbooks` (set by Dockerfile default `PLAYBOOK_STORAGE_DIR`)
+  and mirrors HTML/PDF/manifest in PostgreSQL; Neeskens/Cruyff can point
+  `PLAYBOOK_STORAGE_DIR` at the MagicBox storage mount without code changes.

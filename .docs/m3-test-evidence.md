@@ -593,7 +593,14 @@ catalog remains 3 hardware / 6 firmware with natural `1.0.0`/`1.1.0` order.
   (attachment PDF).
 - Tests: **205 Python tests**, **74 frontend tests in 10 files**; ruff,
   ESLint, typecheck, build/base-path build green.
-- Live verification: pending deployment below.
+- Live verification (commit `edc349f`, bundle `index-Cj8LIDWo.js` /
+  `index-BN7aoizh.css`): generated stored Playbook revision 1 (ESP8266 1.0.0,
+  kit 11 pieces, 11 steps), idempotent reuse `200 created:false` same id;
+  HTML view stored/content/CSP inline-style+nonsniff, no scripts/external URLs;
+  PDF 83 KB valid 15 pages parsed by pypdf with kit/steps/final text; panel
+  strings live; sim devices 0; `/health` ok. Snapshots stored under
+  `PLAYBOOK_STORAGE_DIR=/app/storage/playbooks` + PostgreSQL mirror; infra can
+  mount MagicBox storage at that setting.
 
 ## Simulator MicroPython + static RobotFile compatibility (2026-12-18)
 
