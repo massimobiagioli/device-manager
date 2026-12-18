@@ -98,4 +98,12 @@ specification.
   D1 with 220 Ω and MicroPython firmware returned a valid MicroPython project
   with static `ROBOTFILE_YAML`, board/resistor/LED circuit, compile success
   (1559 bytes) and full compatibility valid.
-- Live verification: recorded in `.docs/m3-test-evidence.md` after deployment.
+- Live verification (commit `dd833d0`, bundle `index-BGWBq2PK.js` /
+  `index-CNd7xoWc.css`): all 6 live templates (ESP32_C3/ESP8266/RPI_PICO ×
+  1.0.0/1.1.0) are `python` with static `ROBOTFILE_YAML` and runnable
+  descriptor names; live compile ESP8266 1.0.0 with valid circuit succeeds
+  (1463 bytes); missing RobotFile, `cpp`, invalid wire pin `D99` and missing
+  circuit are blocked with Italian diagnostics; live promotion with wrong
+  board returns 422 `compile_failed` and simulator/devices count remains 0;
+  bundle/CSS contain MicroPython labels, static RobotFile note, legacy
+  regeneration banner/action and no old C++ UI strings; `/health` ok.

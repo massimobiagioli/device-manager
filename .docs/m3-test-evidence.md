@@ -589,7 +589,13 @@ templates, compile, promotion, Flash and AI assistant.
   Italian banner and **Rigenera dal template MicroPython** button.
 - Tests: **201 Python tests**, **72 frontend tests in 10 files**; ruff,
   ESLint, typecheck, build and base-path build green.
-- Live verification: pending deployment of commit below; recorded after check.
+- Live verification (commit `dd833d0`, bundle `index-BGWBq2PK.js` /
+  `index-CNd7xoWc.css`): 6/6 live templates MicroPython with static
+  `ROBOTFILE_YAML`; compile ESP8266 1.0.0 valid circuit success 1463 bytes;
+  missing RobotFile / `cpp` / bad pin `D99` / missing circuit blocked; wrong
+  board promotion 422 `compile_failed` with 0 simulator devices before/after;
+  bundle/CSS contain MicroPython/static RobotFile/legacy regenerate strings and
+  no `C++ / Arduino` / `void setup()`; `/health` ok.
 
 ## Circuit simulator RAD/IDE (2026-12-18)
 
