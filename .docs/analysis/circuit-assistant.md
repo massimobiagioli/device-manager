@@ -153,6 +153,18 @@ embedded virtual assistant that refines the simulator circuit from a prompt.
   board + LED + 220 Ω resistor, static `ROBOTFILE_YAML`, validation `valid`).
   Earlier `deepseek-chat` runs failed with truncated reasoning under the old
   4096-token output budget; `deepseek-flash` needs the raised 32768 limit.
+- Live verification after the photo/vision update (commit `86c4e82`, bundle
+  `index-DXukTxFO.js` / `index-BG1RuItq.css`): bundle contains `Allega file o
+  foto`, `Fino a 3 file`, `foto PNG/JPG/WebP`, `analizzate direttamente dal
+  modello visivo`, `Allegati selezionati`, `Rimuovi tutti gli allegati`,
+  `attachment_count_exceeded`, and no OCR-unavailable string; live
+  `/api/v1/simulator/assistant/status` returns provider `deepseek`, model
+  `deepseek-flash`, base URL `https://api.deepseek.com`, `ready: false`,
+  `api_key_configured: false` with the Italian key-missing message; live POST
+  with a valid PNG photo passes attachment validation and then returns 503
+  `assistant_api_key_missing`; live POST with a fake PNG returns 422
+  `attachment_invalid` ("L'immagine allegata non è un file PNG, JPEG o WebP
+  valido."); `/health` ok.
 - Deployed container env still needs `DEEPSEEK_API_KEY` in the Portainer stack
   environment (infra-owned by Neeskens/Cruyff) to make the live endpoint ready;
   until then live status is `ready: false` and propose returns 503
