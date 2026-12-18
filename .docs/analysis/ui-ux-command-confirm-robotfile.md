@@ -25,7 +25,10 @@ Owner: Rep (Lead Dev), following owner feedback.
   contenuto** opens a native collapsed `<details>` that lazy-loads the stored
   RobotFile with loading, error/retry and focusable scrollable code region.
   JSON-formatted RobotFiles are pretty-printed for readability; YAML is shown
-  as stored. Empty state when no active descriptor exists.
+  as stored. Empty state when no active descriptor exists. The download
+  endpoint detects the stored source format and returns a matching media type
+  and filename (`<name>-v<version>.robot.json` or `.robot.yaml`), with the
+  browser taking the filename from `Content-Disposition`.
 - No secrets or token exposed; API endpoint/schema unchanged.
 
 ## Verification
@@ -34,8 +37,8 @@ Owner: Rep (Lead Dev), following owner feedback.
   download headers, exact stored content, token absence and 404s.
 - Frontend `CommandForm.test.tsx` covers no-params confirmation (no "con
   parametri", no `{}`, no Parametri line) and non-empty parameter line;
-  `DevicePage.test.tsx` covers RobotFile card, download link attributes, lazy
-  fetch, accessible region, YAML and pretty-printed JSON; `CommandPage.test.tsx`
+  `DevicePage.test.tsx` covers RobotFile card, download link, lazy fetch,
+  accessible region, YAML and pretty-printed JSON; `CommandPage.test.tsx`
   covers omitting empty parameters block.
 - Suites: **163 Python tests**, **27 frontend tests in 6 files**; ruff, eslint,
   typecheck and builds (including `VITE_BASE_PATH=/device-manager/`) green.

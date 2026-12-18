@@ -244,8 +244,6 @@ export function DevicePage() {
   const nextStatusLabel = device.status === 'disabled' ? 'Abilita' : 'Disabilita';
   const messagesFiltersActive = Boolean(channelFilter || outcomeFilter);
   const activeDescriptor = device.active_descriptor;
-  const robotfileName = descriptor?.name || 'robotfile';
-  const robotfileFilename = `${robotfileName}-v${activeDescriptor?.version ?? 1}.robot.yaml`;
 
   return (
     <section aria-labelledby="device-heading" className="stack">
@@ -431,7 +429,6 @@ export function DevicePage() {
             <a
               className="button-link secondary robotfile-download"
               href={robotfileDownloadUrl(device.id, activeDescriptor.id)}
-              download={robotfileFilename}
             >
               <DownloadIcon />
               Scarica RobotFile

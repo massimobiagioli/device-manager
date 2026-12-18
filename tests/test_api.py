@@ -172,20 +172,24 @@ def test_descriptor_robotfile_download(client, settings, session_factory, robotf
 
     response = client.get(f"/api/v1/devices/{device_id}/descriptors/{descriptor_id}/robotfile")
     assert response.status_code == 200
-    assert response.headers["content-type"].startswith("application/yaml")
-    assert (
-        response.headers["content-disposition"]
-        == 'attachment; filename="greenhouse-thermostat-v1.robot.yaml"'
-    )
-    assert response.headers["x-content-type-options"] == "nosniff"
-    assert response.headers["cache-control"] == "no-store"
-    assert "greenhouse-thermostat" in response.text
-    assert token not in response.text
-
     with session_factory() as session:
         stored = session.get(RobotFileVersion, uuid.UUID(descriptor_id))
         assert stored is not None
-        assert response.text == stored.raw_yaml
+        raw = stored.raw_yaml
+    is_json = raw.lstrip().startswith(("{", "["))
+    assert response.headers["content-type"].startswith(
+        "application/json" if is_json else "application/yaml"
+    )
+    expected_ext = "json" if is_json else "yaml"
+    assert (
+        response.headers["content-disposition"]
+        == f'attachment; filename="greenhouse-thermostat-v1.robot.{expected_ext}"'
+    )
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.text == raw
+    assert "greenhouse-thermostat" in response.text
+    assert token not in response.text
 
     missing = uuid.uuid4()
     _assert_problem(

@@ -449,7 +449,6 @@ describe('DevicePage RobotFile panel', () => {
       'href',
       `/api/v1/devices/${DEVICE_ID}/descriptors/${descriptorId}/robotfile`,
     );
-    expect(download).toHaveAttribute('download', 'greenhouse-thermostat-v2.robot.yaml');
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/robotfile'))).toBe(false);
 
     await user.click(within(panel).getByText('Visualizza contenuto'));

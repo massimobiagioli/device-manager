@@ -405,10 +405,13 @@ def download_robotfile(
         )
     raw_name = str(descriptor.parsed.get("name") or "robotfile")
     safe_name = raw_name if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", raw_name) else "robotfile"
-    filename = f"{safe_name}-v{descriptor.version}.robot.yaml"
+    is_json = descriptor.raw_yaml.lstrip().startswith(("{", "["))
+    extension = "json" if is_json else "yaml"
+    media_type = "application/json" if is_json else "application/yaml"
+    filename = f"{safe_name}-v{descriptor.version}.robot.{extension}"
     return Response(
         content=descriptor.raw_yaml,
-        media_type="application/yaml; charset=utf-8",
+        media_type=f"{media_type}; charset=utf-8",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Content-Type-Options": "nosniff",
