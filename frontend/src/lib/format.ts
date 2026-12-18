@@ -93,3 +93,75 @@ export function payloadPreview(payload: unknown): string {
     return String(payload);
   }
 }
+
+export function formatPayload(payload: unknown): string {
+  if (payload === null || payload === undefined) {
+    return '';
+  }
+  try {
+    return JSON.stringify(payload, null, 2);
+  } catch {
+    return String(payload);
+  }
+}
+
+function formatSummaryValue(value: unknown): string {
+  if (value === null) {
+    return 'null';
+  }
+  if (Array.isArray(value)) {
+    return `[${value.length}]`;
+  }
+  if (typeof value === 'object') {
+    return `{${Object.keys(value as Record<string, unknown>).length}}`;
+  }
+  return String(value);
+}
+
+export function payloadSummary(payload: unknown): string {
+  if (payload === null || payload === undefined) {
+    return 'Nessun payload';
+  }
+  if (Array.isArray(payload)) {
+    return `${payload.length} elementi`;
+  }
+  if (typeof payload !== 'object') {
+    return String(payload);
+  }
+
+  const record = payload as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (keys.length === 0) {
+    return 'Oggetto vuoto';
+  }
+
+  if (typeof record.hardware_uid === 'string') {
+    const robotfile = record.robotfile;
+    if (robotfile && typeof robotfile === 'object' && !Array.isArray(robotfile)) {
+      const name = (robotfile as Record<string, unknown>).name;
+      if (typeof name === 'string' && name) {
+        return `${record.hardware_uid} · ${name}`;
+      }
+    }
+    return record.hardware_uid;
+  }
+
+  if ('uptime_s' in record || 'firmware_version' in record) {
+    const parts: string[] = [];
+    if (typeof record.uptime_s === 'number') {
+      parts.push(`uptime ${record.uptime_s} s`);
+    }
+    if (typeof record.firmware_version === 'string') {
+      parts.push(`firmware ${record.firmware_version}`);
+    }
+    if (parts.length > 0) {
+      return parts.join(' · ');
+    }
+  }
+
+  const shown = keys.slice(0, 3).map((key) => `${key}: ${formatSummaryValue(record[key])}`);
+  if (keys.length > 3) {
+    shown.push(`+${keys.length - 3} campi`);
+  }
+  return shown.join(' · ');
+}

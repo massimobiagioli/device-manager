@@ -9,12 +9,12 @@ import {
 } from '../api';
 import { CommandForm } from '../components/CommandForm';
 import { CommandStatusBadge, DeviceStatusBadge } from '../components/Badges';
+import { MessageDetails } from '../components/MessageDetails';
 import {
   formatDate,
   hardwareLabel,
   messageKindLabel,
   messageOutcomeLabel,
-  payloadPreview,
   statusLabel,
 } from '../lib/format';
 import type {
@@ -545,7 +545,7 @@ export function DevicePage() {
             aria-label="Messaggi recenti"
             tabIndex={0}
           >
-            <table>
+            <table className="messages-table">
               <caption className="sr-only">Messaggi recenti del dispositivo</caption>
               <thead>
                 <tr>
@@ -567,10 +567,8 @@ export function DevicePage() {
                         {messageOutcomeLabel(message.outcome)}
                       </span>
                     </td>
-                    <td>
-                      <code className="payload">
-                        {message.error || payloadPreview(message.payload)}
-                      </code>
+                    <td className="message-detail-cell">
+                      <MessageDetails message={message} />
                     </td>
                   </tr>
                 ))}

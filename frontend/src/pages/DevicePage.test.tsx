@@ -180,6 +180,132 @@ describe('DevicePage status change', () => {
 });
 
 
+describe('DevicePage message details', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows compact summaries and expands full payloads on demand', async () => {
+    const device = {
+      id: DEVICE_ID,
+      hardware_uid: 'fake-ui-0001',
+      name: 'Serra',
+      hardware: 'esp32',
+      firmware_version: '1.0.0',
+      status: 'active',
+      online: true,
+      state: 'online',
+      last_seen_at: SENT_AT,
+      last_heartbeat_at: SENT_AT,
+      enrolled_at: ISSUED_AT,
+      updated_at: SENT_AT,
+      active_descriptor_id: null,
+      descriptor_version: null,
+      active_descriptor: null,
+      last_command: null,
+    };
+    const messages = [
+      {
+        id: 1,
+        message_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        device_id: DEVICE_ID,
+        kind: 'heartbeat',
+        channel: null,
+        topic: null,
+        payload: { uptime_s: 0, firmware_version: '1.0.0' },
+        received_at: SENT_AT,
+        outcome: 'ok',
+        error: null,
+      },
+      {
+        id: 2,
+        message_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        device_id: DEVICE_ID,
+        kind: 'enroll',
+        channel: null,
+        topic: null,
+        payload: {
+          hardware_uid: 'fake-deploy-001',
+          robotfile: { robotfile: '1', name: 'greenhouse-thermostat', version: '1.0.0' },
+        },
+        received_at: ISSUED_AT,
+        outcome: 'ok',
+        error: null,
+      },
+      {
+        id: 3,
+        message_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        device_id: DEVICE_ID,
+        kind: 'channel_data',
+        channel: 'telemetry',
+        topic: null,
+        payload: { temperature: 21.5, relay_on: false },
+        received_at: COMPLETED_AT,
+        outcome: 'rejected',
+        error: 'field temperature out of range',
+      },
+    ];
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith(`/api/v1/devices/${DEVICE_ID}`)) {
+        return Promise.resolve(jsonResponse(device));
+      }
+      if (url.includes(`/api/v1/devices/${DEVICE_ID}/commands`)) {
+        return Promise.resolve(jsonResponse({ items: [], total: 0, limit: 20, offset: 0 }));
+      }
+      if (url.includes(`/api/v1/devices/${DEVICE_ID}/messages`)) {
+        return Promise.resolve(
+          jsonResponse({ items: messages, total: messages.length, limit: 20, offset: 0 }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[`/devices/${DEVICE_ID}`]}>
+        <Routes>
+          <Route path="/devices/:id" element={<DevicePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const messagesHeading = await screen.findByRole('heading', { name: 'Messaggi recenti' });
+    const section = messagesHeading.closest('section') as HTMLElement;
+    expect(await within(section).findByText('uptime 0 s · firmware 1.0.0')).toBeInTheDocument();
+    expect(
+      within(section).getByText('fake-deploy-001 · greenhouse-thermostat'),
+    ).toBeInTheDocument();
+
+    const enrollPreview = within(section).getByText('fake-deploy-001 · greenhouse-thermostat');
+    expect(enrollPreview).toHaveClass('message-preview');
+    expect(enrollPreview).not.toHaveTextContent('robotfile');
+    const enrollDetails = enrollPreview.closest('details') as HTMLDetailsElement;
+    expect(enrollDetails).not.toBeNull();
+    expect(enrollDetails.open).toBe(false);
+    const enrollPayload = enrollDetails.querySelector('.message-payload');
+    expect(enrollPayload?.textContent).toContain('\n  "robotfile": {');
+    await user.click(within(enrollDetails).getByText('Dettagli'));
+    expect(enrollDetails.open).toBe(true);
+    expect(
+      within(enrollDetails).getByRole('region', { name: /Payload JSON di Registrazione/ }),
+    ).toBeInTheDocument();
+
+    const errorPreview = section.querySelector('.message-preview.is-error') as HTMLElement;
+    expect(errorPreview).toHaveTextContent('field temperature out of range');
+    const errorDetails = errorPreview.closest('details') as HTMLDetailsElement;
+    expect(errorDetails.open).toBe(false);
+    await user.click(within(errorDetails).getByText('Dettagli'));
+    expect(errorDetails.open).toBe(true);
+    expect(within(errorDetails).getByRole('region', { name: /Payload JSON di Dati canale/ })).toBeInTheDocument();
+    expect(errorDetails.querySelector('.message-payload')).toHaveTextContent('"temperature": 21.5');
+    expect(errorDetails.querySelector('.message-error')).toHaveTextContent(
+      'field temperature out of range',
+    );
+  });
+});
+
 describe('DevicePage message outcome filter', () => {
   afterEach(() => {
     vi.restoreAllMocks();

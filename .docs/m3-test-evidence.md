@@ -3,7 +3,7 @@
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
 - **162 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **19 frontend tests passing** in 6 files; `npm run lint`, `npm run typecheck`,
+- **23 frontend tests passing** in 6 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -241,3 +241,15 @@ older-style edge buttons.
     `pagination-controls`, `sort-button`, `.devices-table` and `.uid-chip`.
   - With the current 2-device fleet the paginator is intentionally hidden (single
     page); multi-page numbered navigation is covered by frontend tests.
+
+## Recent messages payload collapse (2026-12-18)
+
+Owner feedback: the "Messaggi recenti" table showed every JSON payload in full,
+creating very tall rows. Message payload/error cells now use a native
+`<details>` disclosure (`MessageDetails`), collapsed by default with a compact
+single-line summary (enrollment `uid · robotfile name`, heartbeat
+`uptime · firmware`, generic key/value preview, or error text). Expanding shows
+the formatted JSON in a labelled scrollable region capped at 280 px and the
+error text when present. Tests in `DevicePage.test.tsx` cover closed default,
+summary previews, expansion and error display. Frontend suite: **23 tests / 6
+files**, lint/typecheck/build green; backend unchanged (162 Python tests).
