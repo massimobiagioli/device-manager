@@ -12,8 +12,10 @@ EXPECTED_TABLES = {
     "device_credentials",
     "device_state",
     "devices",
+    "firmware",
     "fleet_rollup_hourly",
     "fleet_samples_minute",
+    "hardware",
     "message_rollup_hourly",
     "messages",
     "robotfiles",
@@ -56,6 +58,15 @@ def test_alembic_upgrade_is_idempotent_on_sqlite(tmp_path) -> None:
         assert {"ix_commands_issued_at", "ix_commands_retry_of"} <= command_indexes
         state_columns = {column["name"] for column in inspect(engine).get_columns("device_state")}
         assert "contact_required_from" in state_columns
+        assert {"code", "description", "active"} <= {
+            column["name"] for column in inspect(engine).get_columns("hardware")
+        }
+        assert {"hardware_id", "version", "description", "active"} <= {
+            column["name"] for column in inspect(engine).get_columns("firmware")
+        }
+        assert "compatibility_disabled" in {
+            column["name"] for column in inspect(engine).get_columns("devices")
+        }
     finally:
         engine.dispose()
 

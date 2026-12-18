@@ -9,6 +9,7 @@ from app.config import Settings
 from app.descriptor import parse_robotfile_yaml
 from app.main import create_app
 from app.persistence import Base, create_db_engine, create_session_factory
+from app.persistence.models import Firmware, Hardware
 from tests.support import (
     FakeClock,
     MemoryCommandPublisher,
@@ -46,6 +47,33 @@ def settings(tmp_path) -> Settings:
 def engine(settings):
     engine = create_db_engine(settings)
     Base.metadata.create_all(engine)
+    # Baseline catalog for existing enrollment/command tests. New catalog tests
+    # create their own dedicated codes and versions.
+    session_factory = create_session_factory(engine)
+    with session_factory() as session:
+        hardware = {
+            "esp32": Hardware(code="esp32", description="ESP32 test hardware", active=True),
+            "rpi_pico": Hardware(
+                code="rpi_pico", description="Raspberry Pi Pico test hardware", active=True
+            ),
+        }
+        session.add_all(hardware.values())
+        session.flush()
+        versions = {
+            "esp32": ["0.9.0", "1.0.0", "1.1.0", "1.2.0", "1.10.0"],
+            "rpi_pico": ["1.0.0", "1.2.0"],
+        }
+        for code, firmware_versions in versions.items():
+            for version in firmware_versions:
+                session.add(
+                    Firmware(
+                        hardware_id=hardware[code].id,
+                        version=version,
+                        description=f"{code} {version} test firmware",
+                        active=True,
+                    )
+                )
+        session.commit()
     yield engine
     engine.dispose()
 

@@ -187,7 +187,13 @@ name: broken-fake
 hardware: unknown-board
 firmware_version: "1.0.0"
 heartbeat_interval_s: 30
-channels: []
+channels:
+  - name: telemetry
+    direction: uplink
+    qos: 0
+    fields:
+      - key: value
+        type: integer
 commands: []
 """
         invalid_client = FakeDeviceClient(

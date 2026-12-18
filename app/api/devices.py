@@ -25,11 +25,12 @@ from app.api.schemas import (
     MessageListResponse,
     TokenRotateResponse,
 )
+from app.catalog.service import active_compatibility_map, is_compatible
 from app.clock import Clock, ensure_utc
 from app.commands.service import CommandError, set_device_status
 from app.config import Settings
 from app.descriptor import normalize_robotfile_yaml
-from app.descriptor.parser import HARDWARE_VALUES
+from app.descriptor.parser import HARDWARE_CODE_RE
 from app.identity import operator_identity
 from app.messaging.envelope import (
     CHANNEL_NAME_RE,
@@ -41,6 +42,7 @@ from app.persistence.models import (
     Command,
     Device,
     DeviceState,
+    Hardware,
     Message,
     RobotFileVersion,
 )
@@ -150,6 +152,8 @@ def _device_item(
     state: DeviceState | None,
     settings: Settings,
     now: datetime,
+    *,
+    compatibility: dict[str, set[str]] | None = None,
 ) -> DeviceListItem:
     active = (
         session.get(RobotFileVersion, device.active_descriptor_id)
@@ -166,6 +170,7 @@ def _device_item(
         contact_required_from=state.contact_required_from if state else None,
     )
     descriptor_version = active.version if active else None
+    compat_map = compatibility if compatibility is not None else active_compatibility_map(session)
     return DeviceListItem(
         id=device.id,
         hardware_uid=device.hardware_uid,
@@ -173,6 +178,7 @@ def _device_item(
         hardware=device.hardware,
         firmware_version=device.firmware_version,
         status=device.status,
+        compatible=is_compatible(device.hardware, device.firmware_version, compat_map),
         online=online,
         state="online" if online else "offline",
         last_seen_at=(state.last_seen_at if state else None) or device.last_seen_at,
@@ -194,6 +200,7 @@ def list_devices(
     online: bool | None = None,
     hardware: str | None = None,
     firmware_version: str | None = None,
+    compatible: bool | None = None,
     sort: str | None = None,
     order: str = "asc",
     limit: Annotated[int | None, Query(ge=1)] = None,
@@ -221,13 +228,17 @@ def list_devices(
             "status must be one of: active, disabled.",
             "invalid_query",
         )
-    if hardware is not None and hardware not in HARDWARE_VALUES:
-        raise ProblemException(
-            422,
-            "Invalid filter",
-            f"hardware must be one of: {', '.join(sorted(HARDWARE_VALUES))}.",
-            "invalid_query",
+    if hardware is not None:
+        hardware_exists = HARDWARE_CODE_RE.fullmatch(hardware) is not None and session.scalar(
+            select(func.count()).select_from(Hardware).where(Hardware.code == hardware)
         )
+        if not hardware_exists:
+            raise ProblemException(
+                422,
+                "Invalid filter",
+                "hardware must be a code registered in the hardware catalog.",
+                "invalid_query",
+            )
     if firmware_version is not None and (
         not firmware_version.strip() or len(firmware_version) > 64
     ):
@@ -250,11 +261,14 @@ def list_devices(
     statement = statement.order_by(Device.enrolled_at.desc(), Device.hardware_uid.asc())
     devices = session.scalars(statement).all()
 
+    compatibility = active_compatibility_map(session)
     items: list[DeviceListItem] = []
     for device in devices:
         state = session.get(DeviceState, device.id)
-        item = _device_item(session, device, state, settings, now)
+        item = _device_item(session, device, state, settings, now, compatibility=compatibility)
         if online is not None and item.online != online:
+            continue
+        if compatible is not None and item.compatible != compatible:
             continue
         items.append(item)
 

@@ -1,7 +1,7 @@
 robotfile: "1"
 name: greenhouse-thermostat
 description: ESP32 thermostat with one relay and a temperature sensor.
-hardware: arduino
+hardware: "arduino!"
 firmware_version: "1.0.0"
 heartbeat_interval_s: 30
 

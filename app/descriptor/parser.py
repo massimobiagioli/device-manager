@@ -60,6 +60,7 @@ PARAM_KEYS = {
     "values",
 }
 HARDWARE_VALUES = {"esp32", "rpi_pico"}
+HARDWARE_CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$")
 SCALAR_TYPES = {"string", "integer", "number", "boolean", "enum"}
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
@@ -603,9 +604,9 @@ def validate_document(document: Any, *, raw_source: str = "") -> RobotFile:
 
     hardware_path = "hardware"
     hardware = doc["hardware"]
-    if not isinstance(hardware, str) or hardware not in HARDWARE_VALUES:
+    if not isinstance(hardware, str) or not HARDWARE_CODE_RE.fullmatch(hardware):
         raise _error(
-            f"`{hardware_path}` must be one of: {', '.join(sorted(HARDWARE_VALUES))}",
+            "`hardware` must be a hardware code (2-64 letters, digits, underscores or hyphens)",
             hardware_path,
         )
 

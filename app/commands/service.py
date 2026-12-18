@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.catalog.service import device_is_compatible
 from app.channels.validation import validate_fields
 from app.clock import ensure_utc, iso_utc, utcnow
 from app.config import Settings
@@ -184,6 +185,13 @@ def create_command(
             "Device disabled",
             f"Device {device_id} is disabled; command not queued.",
             "device_disabled",
+        )
+    if not device_is_compatible(session, device):
+        raise CommandError(
+            409,
+            "Device non compatibile",
+            "Hardware or firmware is not active in the catalog; command not queued.",
+            "device_incompatible",
         )
     state = session.get(DeviceState, device_id)
     interval = heartbeat_interval_for(session, device)
@@ -750,10 +758,18 @@ def set_device_status(
             f"Device {device_id} was not found.",
             "device_not_found",
         )
+    if new_status == "active" and not device_is_compatible(session, device):
+        raise CommandError(
+            409,
+            "Device non compatibile",
+            "Hardware or firmware is not active in the catalog; device cannot be enabled.",
+            "device_incompatible",
+        )
     if device.status == new_status:
         return device
     previous = device.status
     device.status = new_status
+    device.compatibility_disabled = False
     device.updated_at = current
     state = session.get(DeviceState, device_id)
     if state is None:

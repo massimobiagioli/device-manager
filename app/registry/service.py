@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.catalog.service import robotfile_compatibility_error
 from app.clock import ensure_utc, utcnow
 from app.config import Settings
 from app.descriptor import RobotFileError, parse_robotfile
@@ -334,6 +335,35 @@ def enroll(
             reply_topic=reply_topic,
         )
 
+    compatibility_error = robotfile_compatibility_error(session, robotfile)
+    if compatibility_error is not None:
+        _record_rejected(
+            session,
+            device_id=None,
+            dedupe_key=dedupe_key,
+            envelope=envelope,
+            now=current,
+            error=compatibility_error,
+        )
+        session.commit()
+        logger.info(
+            "enrollment rejected: hardware/firmware not compatible",
+            extra={
+                "event": "enrollment_rejected",
+                "message_id": str(envelope.message_id),
+                "hardware_uid": hardware_uid,
+                "error_code": compatibility_error.get("code"),
+                "error_path": compatibility_error.get("path"),
+            },
+        )
+        return EnrollmentResult(
+            status="rejected",
+            outcome="rejected",
+            error=compatibility_error,
+            hardware_uid=hardware_uid,
+            reply_topic=reply_topic,
+        )
+
     device_id = uuid.uuid4()
     descriptor_id = uuid.uuid4()
     token = generate_device_token(settings.token_bytes)
@@ -350,6 +380,7 @@ def enroll(
             status="active",
             active_descriptor_id=descriptor_id,
             enrolled_at=current,
+            compatibility_disabled=False,
             last_seen_at=None,
             created_at=current,
             updated_at=current,
@@ -576,6 +607,35 @@ def register_device(
             outcome="rejected",
             device_id=device_id,
             error=error,
+            reply_topic=reply_topic,
+        )
+
+    compatibility_error = robotfile_compatibility_error(session, robotfile)
+    if compatibility_error is not None:
+        _record_rejected(
+            session,
+            device_id=device_id,
+            dedupe_key=dedupe_key,
+            envelope=envelope,
+            now=current,
+            error=compatibility_error,
+        )
+        session.commit()
+        logger.info(
+            "registration rejected: hardware/firmware not compatible",
+            extra={
+                "event": "registration_rejected",
+                "message_id": str(envelope.message_id),
+                "device_id": str(device_id),
+                "error_code": compatibility_error.get("code"),
+                "error_path": compatibility_error.get("path"),
+            },
+        )
+        return RegistrationResult(
+            status="rejected",
+            outcome="rejected",
+            device_id=device_id,
+            error=compatibility_error,
             reply_topic=reply_topic,
         )
 

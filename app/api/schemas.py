@@ -36,6 +36,67 @@ class CommandSummary(BaseModel):
     expires_at: datetime
 
 
+class HardwareItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    code: str
+    description: str
+    active: bool
+
+
+class HardwareCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    description: str = ""
+    active: bool = True
+
+
+class HardwareUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str | None = None
+    description: str | None = None
+    active: bool | None = None
+
+
+class HardwareListResponse(BaseModel):
+    items: list[HardwareItem]
+    total: int
+
+
+class FirmwareItem(BaseModel):
+    id: uuid.UUID
+    hardware_id: uuid.UUID
+    hardware_code: str
+    version: str
+    description: str
+    active: bool
+
+
+class FirmwareCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    hardware_id: uuid.UUID
+    version: str
+    description: str = ""
+    active: bool = True
+
+
+class FirmwareUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: str | None = None
+    description: str | None = None
+    active: bool | None = None
+
+
+class FirmwareListResponse(BaseModel):
+    items: list[FirmwareItem]
+    total: int
+
+
 class DeviceListItem(BaseModel):
     id: uuid.UUID
     hardware_uid: str
@@ -43,6 +104,7 @@ class DeviceListItem(BaseModel):
     hardware: str
     firmware_version: str
     status: str
+    compatible: bool = True
     online: bool
     state: str
     last_seen_at: datetime | None

@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.api.catalog import router as catalog_router
 from app.api.commands import router as commands_router
 from app.api.devices import router as devices_router
 from app.api.errors import install_error_handlers
@@ -78,6 +79,7 @@ def create_app(
 
     install_error_handlers(application)
     install_security_middleware(application, settings)
+    application.include_router(catalog_router)
     application.include_router(devices_router)
     application.include_router(commands_router)
     application.include_router(ops_router)

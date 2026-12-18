@@ -324,3 +324,9 @@ def test_json_text_robotfile_is_rejected_and_legacy_json_normalizes_to_yaml() ->
     assert reparsed.canonical == original.canonical
     assert reparsed.content_hash == original.content_hash
     assert normalize_robotfile_yaml(original.raw_source) == original.raw_source
+
+
+def test_hardware_code_accepts_catalog_style_values() -> None:
+    text = VALID_PATH.read_text(encoding="utf-8").replace("hardware: esp32", "hardware: ESP32_2018")
+    descriptor = parse_robotfile_yaml(text)
+    assert descriptor.hardware == "ESP32_2018"
