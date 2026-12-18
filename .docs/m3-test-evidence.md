@@ -1134,3 +1134,10 @@ validation.
   verde; ESLint/typecheck/build/base-path/ruff/format puliti; sorgente composto
   verificato compilabile su ESP8266/RPI_PICO/MOCK. Nessun backend/DB/infra/Gate P
   toccato; nessun segreto.
+- Live verification (`a16c7a4`, bundle `index-CkKisy9e.js`, 447495 bytes):
+  bundle contains `magicbox.local:8883`,
+  `magicbox/devices/serra-intelligente/events`, `connesso a mqtt broker`,
+  `Invio messaggio al broker MQTT`, `MQTT non connesso`, `sim-file-tabs`;
+  `/health` 200. Old `sim/led/state` survives only as legacy migration marker
+  for stored broker config, not as active broker topic. No backend/DB/infra
+  changes.
