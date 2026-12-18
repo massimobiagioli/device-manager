@@ -211,3 +211,36 @@ pushbutton pressed state. Selecting a wire shows colour, bends and read-only
 from/to endpoints, bend count and id. Values persist in localStorage and in
 project payloads.
 
+
+
+## Breadboard, ESP8266 pinout and flexible wires (2026-12-18)
+
+- **Breadboard**: every physical hole is a pin. Properties include `rows` (2..10)
+  and `columns` (5..63) plus `orientation` and `showLabels`; inspector group
+  `Dimensione (R × C)` with Righe/Colonne inputs, presets 10×17 / 10×30 / 10×63,
+  derived point summary and grouped `Pin esposti` list. Default 10×30 exposes
+  400 unique holes (A1..J30 plus T+/T-/B+/B- rails 1..25); 10×17 = 270 and
+  10×63 = 730. The canvas draws all signal holes, rail bands and full pin targets,
+  solver connectivity follows column halves/rail strips, resizing with attached
+  wires asks confirmation and removes only affected wires on confirm.
+- **ESP8266 full 30-pin NodeMCU/LoLin pinout**: 2 rows × 15 unique keys
+  (A0, RSV1/2, SD0..SD3, CMD, CLK, GND1..4, 3V3_1..3, EN, RST, VIN, D0..D8,
+  RX, TX) with labels/tooltips and GPIO aliases (D4 = GPIO2, etc.). Every pad is
+  a wire target; inspector lists `Pin esposti · 30` chips; legacy `3V3`/`GND`
+  endpoints map to `3V3_1`/`GND1`; backend accepts Dn, GPIO aliases, numeric
+  GPIO and legacy aliases.
+- **Flexible wires**: natural cubic Bézier sag without bends; Catmull-Rom smooth
+  chain through up to 4 bends snapped to an 8 px grid; selected wire shows green
+  endpoint handles (re-plug by dragging near any pin with snap ring), dashed
+  `+` add handles at each segment midpoint (drag to create/move a bend), bend
+  handles with 8 px/1 px keyboard nudging and Delete removal, double-click add,
+  inspector add/remove/straighten/color/delete; component drag updates wire
+  curves live; max 4 bends enforced in UI and backend with Italian diagnostics.
+- **Tests**: backend validates full breadboard pins, ESP8266 aliases, invalid
+  breadboard/board pins, rows/columns bounds and max 4 bends; assistant schema
+  and validation accept dynamic breadboard dimensions/pins and reject missing
+  holes. Frontend tests cover 400/270/730 DOM pins, presets/persistence, resize
+  confirmation removing wires, 30 ESP8266 pads and inspector chips, wire sag,
+  segment handles, bend cap/re-plug and live component drag. Totals: **213
+  Python tests**, **84 frontend tests in 10 files**; ruff/ESLint/typecheck/build
+  and base-path build green.

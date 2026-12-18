@@ -4,7 +4,13 @@ import {
   BREADBOARD_COLOR_OPTIONS,
   WIDGET_COLOR_OPTIONS,
   WIRE_COLOR_OPTIONS,
+  ESP8266_PINS,
   addWireBendAtMidpoint,
+  breadboardBaseGeometry,
+  breadboardPinCount,
+  breadboardPinGroups,
+  breadboardGeometry,
+  componentDefinition,
   componentPorts,
   componentProperties,
   createComponentFromPalette,
@@ -15,14 +21,18 @@ import {
   normalizeCircuitState,
   paletteItems,
   removeWireBend,
+  replaceWireEndpoint,
+  resolvePortId,
   simulateCircuit,
+  snapWirePoint,
   updateWidgetProperties,
   validateProjectShape,
   wireColorLabel,
   wireMidpoint,
   wirePath,
+  wireSegmentMidpoints,
 } from './circuit';
-import type { CircuitState } from './types';
+import type { CircuitState, CircuitWire } from './types';
 
 describe('circuit simulator solver', () => {
   it('lights the starter LED through the resistor without warnings', () => {
@@ -137,10 +147,50 @@ describe('circuit simulator solver', () => {
       y: 0,
       rotation: 180,
       hardware: 'ESP8266',
-    }).find((item) => item.portId === 'GND');
+    }).find((item) => item.portId === 'GND1');
     expect(port).toBeDefined();
-    expect(port?.x).toBe(220);
-    expect(port?.y).toBeCloseTo(85);
+    expect(port?.x).toBe(222);
+    expect(port?.y).toBeCloseTo(131);
+  });
+
+  it('exposes the full 10x30 breadboard pin model and presets', () => {
+    expect(breadboardPinCount(10, 30)).toBe(400);
+    expect(breadboardPinCount(10, 17)).toBe(270);
+    expect(breadboardPinCount(10, 63)).toBe(730);
+    const base = breadboardBaseGeometry(10, 30);
+    const keys = Object.keys(base.ports);
+    expect(keys).toHaveLength(400);
+    expect(base.ports.A1).toBeDefined();
+    expect(base.ports.J30).toBeDefined();
+    expect(base.ports['T+25']).toBeDefined();
+    expect(base.ports['B-1']).toBeDefined();
+    expect(keys).toContain('A30');
+    expect(keys).toContain('J1');
+    expect(breadboardPinGroups(10, 30)).toHaveLength(14);
+    expect(breadboardPinGroups(10, 30)[0].pins).toHaveLength(30);
+    const vertical = breadboardGeometry({
+      ...defaultWidgetProperties('breadboard'),
+      rows: 10,
+      columns: 30,
+      orientation: 'vertical',
+    });
+    const horizontal = breadboardGeometry(defaultWidgetProperties('breadboard'));
+    expect(vertical.width).toBe(horizontal.height);
+    expect(vertical.height).toBe(horizontal.width);
+  });
+
+  it('exposes the complete 30-pin ESP8266 pinout with aliases and legacy aliases', () => {
+    expect(ESP8266_PINS).toHaveLength(30);
+    expect(new Set(ESP8266_PINS.map((pin) => pin.key)).size).toBe(30);
+    const definition = componentDefinition('board', {}, 'ESP8266');
+    expect(Object.keys(definition.ports)).toHaveLength(30);
+    for (const key of ['D4', 'D8', 'A0', 'RX', 'TX', 'GND1', 'GND4', '3V3_1', '3V3_3', 'RSV1', 'VIN']) {
+      expect(definition.ports[key]).toBeDefined();
+    }
+    expect(definition.ports.D4.title).toBe('D4 · GPIO2');
+    expect(resolvePortId({ id: 'b', kind: 'board', x: 0, y: 0, rotation: 0, hardware: 'ESP8266' }, '3V3')).toBe('3V3_1');
+    expect(resolvePortId({ id: 'b', kind: 'board', x: 0, y: 0, rotation: 0, hardware: 'ESP8266' }, 'GND')).toBe('GND1');
+    expect(resolvePortId({ id: 'bb', kind: 'breadboard', x: 0, y: 0, rotation: 0 }, 'a1')).toBe('A1');
   });
 
   it('offers catalog boards in the palette and validates stored projects', () => {
@@ -333,7 +383,7 @@ describe('elastic wires and bends', () => {
     const end = { x: 200, y: 0 };
     const first = insertWireBend(wire(), start, end, 50, 0);
     expect(first.wire.bends).toHaveLength(1);
-    expect(first.wire.bends?.[0]).toMatchObject({ x: 50, y: 0 });
+    expect(first.wire.bends?.[0]).toMatchObject({ x: 48, y: 0 });
 
     const startMoved = { x: 0, y: 0 };
     const endMoved = { x: 200, y: 0 };
@@ -345,14 +395,14 @@ describe('elastic wires and bends', () => {
       10,
     );
     expect(second.wire.bends).toHaveLength(2);
-    expect(second.wire.bends?.[0].x).toBe(50);
-    expect(second.wire.bends?.[1].x).toBe(150);
+    expect(second.wire.bends?.[0].x).toBe(48);
+    expect(second.wire.bends?.[1].x).toBe(152);
 
     const moved = moveWireBend(second.wire, second.bend.id, 165, 40);
     expect(moved.bends?.[1]).toMatchObject({ x: 165, y: 40 });
     const removed = removeWireBend(moved, second.bend.id);
     expect(removed.bends).toHaveLength(1);
-    expect(removed.bends?.[0].x).toBe(50);
+    expect(removed.bends?.[0].x).toBe(48);
     expect(removeWireBend(removed, first.bend.id).bends).toEqual([]);
   });
 
@@ -362,8 +412,8 @@ describe('elastic wires and bends', () => {
     const added = addWireBendAtMidpoint(wire(), start, end);
     const expected = wireMidpoint(start, end);
     expect(added.wire.bends).toHaveLength(1);
-    expect(added.bend.x).toBe(Math.round(expected.x / 5) * 5);
-    expect(added.bend.y).toBe(Math.round(expected.y / 5) * 5);
+    expect(added.bend.x).toBe(snapWirePoint(expected.x));
+    expect(added.bend.y).toBe(snapWirePoint(expected.y));
     expect(WIRE_COLOR_OPTIONS.map((option) => option.label)).toEqual([
       'Blu',
       'Rosso',
@@ -374,5 +424,41 @@ describe('elastic wires and bends', () => {
     ]);
     expect(wireColorLabel('#dc2626')).toBe('Rosso');
     expect(wireColorLabel('#123456')).toBe('Personalizzato');
+  });
+});
+
+
+describe('flexible jumper wires', () => {
+  const makeWire = (): CircuitWire => ({
+    id: 'wire-test',
+    from: { componentId: 'a', portId: 'p1' },
+    to: { componentId: 'b', portId: 'p1' },
+    color: '#0b5cad',
+  });
+
+  it('draws a natural sag curve without bends and exposes segment handles', () => {
+    const start = { x: 0, y: 0 };
+    const end = { x: 200, y: 0 };
+    const path = wirePath(start, end);
+    expect(path).toMatch(/ C /);
+    expect(wireMidpoint(start, end).y).toBeGreaterThan(0);
+    const withBend = insertWireBend(makeWire(), start, end, 100, 60).wire;
+    expect(wireSegmentMidpoints(start, end, withBend.bends || [])).toHaveLength(2);
+    expect(wireSegmentMidpoints(start, end, [])).toHaveLength(1);
+  });
+
+  it('caps bends at 4 and re-plugs endpoints keeping bends', () => {
+    const start = { x: 0, y: 0 };
+    const end = { x: 200, y: 0 };
+    let current = makeWire();
+    for (let i = 0; i < 6; i += 1) {
+      current = insertWireBend(current, start, end, 20 + i * 30, 30 + i * 10).wire;
+    }
+    expect(current.bends).toHaveLength(4);
+    expect(addWireBendAtMidpoint(current, start, end).wire.bends).toHaveLength(4);
+    const endpoint = { componentId: 'led-2', portId: 'a' };
+    const moved = replaceWireEndpoint(current, 'to', endpoint);
+    expect(moved.to).toEqual(endpoint);
+    expect(moved.bends).toEqual(current.bends);
   });
 });

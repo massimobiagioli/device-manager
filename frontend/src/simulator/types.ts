@@ -12,6 +12,7 @@ export type WidgetColor = 'red' | 'green' | 'blue' | 'yellow' | 'white';
 export type BreadboardColor = 'white' | 'black' | 'blue';
 export type ContactType = 'NO' | 'NC';
 export type BoardColor = 'blue' | 'green' | 'black';
+export type BreadboardOrientation = 'horizontal' | 'vertical';
 
 /**
  * Editable properties of a palette widget. Every placed component keeps its
@@ -25,6 +26,10 @@ export interface WidgetProperties {
   voltage?: number;
   contactType?: ContactType;
   boardColor?: BoardColor;
+  rows?: number;
+  columns?: number;
+  orientation?: BreadboardOrientation;
+  showLabels?: boolean;
 }
 
 export interface CircuitComponent {

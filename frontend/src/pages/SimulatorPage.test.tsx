@@ -829,7 +829,7 @@ describe('Widget properties inspector', () => {
     expect(within(general).getByText('LED')).toBeInTheDocument();
     expect(within(general).getByText('led-1')).toBeInTheDocument();
     expect(within(general).getByText(/Posizione/)).toBeInTheDocument();
-    expect(within(general).getByText(/X 950 px · Y 100 px/)).toBeInTheDocument();
+    expect(within(general).getByText(/X 1040 px · Y 160 px/)).toBeInTheDocument();
     expect(within(general).getByText(/70 × 90 px/)).toBeInTheDocument();
     expect(within(general).getByText(/^0°$/)).toBeInTheDocument();
     expect(within(general).getByText(/A, K/)).toBeInTheDocument();
@@ -883,7 +883,7 @@ describe('Widget properties inspector', () => {
     const boardGeneral = within(inspector()).getByRole('region', { name: 'Proprietà generali' });
     expect(within(boardGeneral).getByText(/Scheda/)).toBeInTheDocument();
     expect(within(boardGeneral).getByText(/ESP8266 · modello dal template/)).toBeInTheDocument();
-    expect(within(boardGeneral).getByText(/3V3, GND, D1, D2, A0/)).toBeInTheDocument();
+    expect(within(boardGeneral).getByText(/30 piedini · 2 file da 15/)).toBeInTheDocument();
     await user.click(
       within(within(inspector()).getByRole('group', { name: 'Colore scheda' })).getByRole(
         'button',
@@ -1002,7 +1002,7 @@ describe('Elastic wire stretching', () => {
     await waitFor(() => {
       const bends = lastWire().bends || [];
       expect(bends).toHaveLength(1);
-      expect(bends[0]).toMatchObject({ x: 430, y: 330 });
+      expect(bends[0]).toMatchObject({ x: 432, y: 328 });
     });
 
     // Drag the handle to move the bend.
@@ -1015,13 +1015,13 @@ describe('Elastic wire stretching', () => {
     fireEvent.pointerDown(handle, { button: 0, clientX: 430, clientY: 330 });
     fireEvent.pointerMove(svg, { clientX: 470, clientY: 360 });
     fireEvent.pointerUp(svg);
-    await waitFor(() => expect(lastWire().bends?.[0]).toMatchObject({ x: 470, y: 360 }));
+    await waitFor(() => expect(lastWire().bends?.[0]).toMatchObject({ x: 472, y: 360 }));
 
     // Keyboard: arrows move the bend, Delete removes only the bend (not the wire).
     fireEvent.keyDown(handle, { key: 'ArrowRight' });
     await waitFor(() => expect(lastWire().bends?.[0].x).toBe(480));
     fireEvent.keyDown(handle, { key: 'ArrowDown', shiftKey: true });
-    await waitFor(() => expect(lastWire().bends?.[0].y).toBe(362));
+    await waitFor(() => expect(lastWire().bends?.[0].y).toBe(361));
 
     // Colour property changed from the wire inspector.
     const inspector = screen.getByRole('complementary', { name: 'Proprietà filo' });
@@ -1222,5 +1222,204 @@ describe('Playbook del circuito', () => {
     expect(within(dialog).queryByRole('link', { name: 'Apri in nuova scheda' })).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Riprova' }));
     await waitFor(() => expect(playbookRequests).toHaveLength(2));
+  });
+});
+
+
+function portCentre(container: HTMLElement, componentId: string, portId: string) {
+  const port = container.querySelector(
+    `[data-port-component="${componentId}"][data-port-id="${portId}"]`,
+  ) as Element;
+  const circle = port.querySelector('circle[r="9"]') as Element;
+  return {
+    x: Number(circle.getAttribute('cx')),
+    y: Number(circle.getAttribute('cy')),
+  };
+}
+
+function mockSvgRect(svg: SVGSVGElement) {
+  vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 1200,
+    bottom: 760,
+    width: 1200,
+    height: 760,
+    toJSON: () => ({}),
+  } as DOMRect);
+}
+
+describe('Breadboard complete pins and R x C dimensions', () => {
+  it('shows every hole as a pin and resizes with the R x C presets', async () => {
+    makeFetch();
+    const user = userEvent.setup();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    expect(
+      container.querySelectorAll('[data-port-component="breadboard-1"]'),
+    ).toHaveLength(400);
+    for (const pin of ['A1', 'J30', 'T+25', 'B-1']) {
+      expect(
+        container.querySelector(
+          `[data-port-component="breadboard-1"][data-port-id="${pin}"]`,
+        ),
+      ).not.toBeNull();
+    }
+    const breadboard = container.querySelector(
+      '[data-component-id="breadboard-1"]',
+    ) as SVGGElement;
+    fireEvent.click(breadboard);
+    const inspector = screen.getByRole('complementary', { name: 'Proprietà widget' });
+    const dimensions = within(inspector).getByRole('group', { name: 'Dimensione (R × C)' });
+    expect(within(dimensions).getByLabelText('Righe (R)')).toHaveValue(10);
+    expect(within(dimensions).getByLabelText('Colonne (C)')).toHaveValue(30);
+    expect(
+      within(dimensions).getByText(
+        /Dimensione 10 × 30 · 400 punti: 300 fori segnale \+ 100 fori binari/,
+      ),
+    ).toBeInTheDocument();
+    expect(within(inspector).getByText(/Pin esposti · 400/)).toBeInTheDocument();
+
+    await user.click(within(dimensions).getByRole('button', { name: '10 × 17' }));
+    expect(container.querySelectorAll('[data-port-component="breadboard-1"]')).toHaveLength(270);
+    expect(within(dimensions).getByText(/10 × 17 · 270 punti/)).toBeInTheDocument();
+    await user.click(within(dimensions).getByRole('button', { name: '10 × 63' }));
+    expect(container.querySelectorAll('[data-port-component="breadboard-1"]')).toHaveLength(730);
+    expect(within(dimensions).getByText(/10 × 63 · 730 punti/)).toBeInTheDocument();
+    expect(breadboard.getAttribute('aria-label')).toBe(
+      'Breadboard 63 colonne per 10 righe, 730 punti',
+    );
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as { components?: Array<{ id: string; properties?: Record<string, unknown> }> };
+      expect(stored.components?.find((item) => item.id === 'breadboard-1')?.properties).toMatchObject({
+        rows: 10,
+        columns: 63,
+        orientation: 'horizontal',
+        showLabels: true,
+      });
+    });
+  });
+
+  it('asks confirmation before removing wires on holes removed by resizing', async () => {
+    makeFetch();
+    const user = userEvent.setup();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    await user.click(screen.getByRole('button', { name: 'Collega fili' }));
+    fireEvent.click(
+      container.querySelector(
+        '[data-port-component="breadboard-1"][data-port-id="A10"]',
+      ) as Element,
+    );
+    fireEvent.click(
+      container.querySelector(
+        '[data-port-component="breadboard-1"][data-port-id="T+1"]',
+      ) as Element,
+    );
+    const breadboard = container.querySelector(
+      '[data-component-id="breadboard-1"]',
+    ) as SVGGElement;
+    fireEvent.click(breadboard);
+    const inspector = screen.getByRole('complementary', { name: 'Proprietà widget' });
+    const columnsInput = within(inspector).getByLabelText('Colonne (C)');
+    fireEvent.change(columnsInput, { target: { value: '5' } });
+    const alert = within(inspector).getByRole('alert');
+    expect(alert).toHaveTextContent(/Ridimensionare la breadboard a 10 × 5\? 1 collegamento verrà eliminato/);
+    await user.click(within(alert).getByRole('button', { name: 'Ridimensiona' }));
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-port-component="breadboard-1"]')).toHaveLength(150);
+    });
+    const stored = JSON.parse(
+      window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+    ) as {
+      components?: Array<{ id: string; properties?: Record<string, unknown> }>;
+      wires?: Array<{ from: { componentId: string; portId: string } }>;
+    };
+    expect(stored.components?.find((item) => item.id === 'breadboard-1')?.properties).toMatchObject({
+      rows: 10,
+      columns: 5,
+    });
+    expect(
+      stored.wires?.some(
+        (wire) =>
+          wire.from.componentId === 'breadboard-1' && wire.from.portId === 'A10',
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('ESP8266 full pinout and flexible wire endpoints', () => {
+  it('renders 30 individually addressable ESP8266 pads and lists them in the inspector', async () => {
+    makeFetch();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const boardPorts = container.querySelectorAll('[data-port-component="board-1"]');
+    expect(boardPorts).toHaveLength(30);
+    for (const pin of ['A0', 'D4', 'GND4', '3V3_3', 'VIN', 'RSV2', 'TX']) {
+      expect(
+        container.querySelector(`[data-port-component="board-1"][data-port-id="${pin}"]`),
+      ).not.toBeNull();
+    }
+    fireEvent.click(container.querySelector('[data-component-id="board-1"]') as Element);
+    const inspector = screen.getByRole('complementary', { name: 'Proprietà widget' });
+    expect(within(inspector).getByText(/Pin esposti · 30/)).toBeInTheDocument();
+    expect(within(inspector).getAllByText(/30 piedini · 2 file da 15/).length).toBeGreaterThan(0);
+    expect(within(inspector).getAllByText(/D4/).length).toBeGreaterThan(0);
+    expect(within(inspector).getAllByText(/GPIO2/).length).toBeGreaterThan(0);
+  });
+
+  it('re-plugs a wire endpoint by dragging it onto another pin with a snap ring', async () => {
+    makeFetch();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const svg = container.querySelector('.sim-svg') as SVGSVGElement;
+    mockSvgRect(svg);
+    fireEvent.click(
+      (container.querySelector('[data-wire-id="wire-1"] .sim-wire-hit') as Element),
+    );
+    expect(container.querySelectorAll('.sim-wire-endpoint-handle')).toHaveLength(2);
+    const handle = container.querySelector(
+      '[data-wire-id="wire-1"] [data-wire-endpoint="to"]',
+    ) as Element;
+    const target = portCentre(container, 'button-1', 'p2');
+    fireEvent.pointerDown(handle, { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(svg, { clientX: target.x, clientY: target.y });
+    expect(container.querySelector('.sim-wire-snap-ring')).not.toBeNull();
+    fireEvent.pointerUp(svg);
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as { wires?: Array<{ id: string; to: { componentId: string; portId: string } }> };
+      expect(stored.wires?.find((wire) => wire.id === 'wire-1')?.to).toEqual({
+        componentId: 'button-1',
+        portId: 'p2',
+      });
+    });
+  });
+
+  it('updates wire curves live while a component is dragged', async () => {
+    makeFetch();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const svg = container.querySelector('.sim-svg') as SVGSVGElement;
+    mockSvgRect(svg);
+    const beforePath = container
+      .querySelector('[data-wire-id="wire-1"] path.sim-wire-hit')
+      ?.getAttribute('d');
+    const component = container.querySelector('[data-component-id="resistor-1"]') as Element;
+    const port = portCentre(container, 'resistor-1', 'p1');
+    fireEvent.pointerDown(component, { button: 0, clientX: port.x, clientY: port.y });
+    fireEvent.pointerMove(svg, { clientX: port.x + 40, clientY: port.y + 30 });
+    await waitFor(() => {
+      const afterPath = container
+        .querySelector('[data-wire-id="wire-1"] path.sim-wire-hit')
+        ?.getAttribute('d');
+      expect(afterPath).not.toBe(beforePath);
+    });
+    fireEvent.pointerUp(svg);
   });
 });

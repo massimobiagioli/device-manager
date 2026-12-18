@@ -3292,3 +3292,191 @@ button.secondary-danger:hover:not(:disabled) {
     text-align: center;
   }
 }
+
+/* Breadboard / ESP8266 / flexible wires refinements */
+.sim-component {
+  transition: filter 0.12s ease, opacity 0.12s ease;
+  will-change: transform;
+}
+
+.sim-component:hover {
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.18));
+}
+
+.sim-component:active,
+.sim-component.is-dragging {
+  cursor: grabbing;
+  filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.28));
+}
+
+.sim-breadboard-label {
+  font-size: 5.5px;
+  font-weight: 700;
+  pointer-events: none;
+  user-select: none;
+}
+
+.sim-breadboard-caption {
+  font-size: 6px;
+  font-weight: 700;
+  pointer-events: none;
+  user-select: none;
+}
+
+.sim-board-pin-label {
+  fill: #f8fafc;
+  font-size: 6.5px;
+  font-weight: 700;
+  pointer-events: none;
+  user-select: none;
+}
+
+.sim-board-pin-label.sim-pin-role-power {
+  fill: #fecaca;
+}
+
+.sim-board-pin-label.sim-pin-role-flash {
+  fill: #fde68a;
+}
+
+.sim-board-pin-label.sim-pin-role-control {
+  fill: #bfdbfe;
+}
+
+.sim-usb-label {
+  fill: #0f172a;
+  font-size: 5px;
+  font-weight: 700;
+}
+
+.sim-wire-endpoint-ring {
+  fill: #ffffff;
+  stroke: #16a34a;
+  stroke-width: 3;
+}
+
+.sim-wire-endpoint-dot {
+  fill: #16a34a;
+  pointer-events: none;
+}
+
+.sim-wire-endpoint-handle:hover .sim-wire-endpoint-ring,
+.sim-wire-endpoint-handle:focus-visible .sim-wire-endpoint-ring {
+  fill: #dcfce7;
+  stroke: #15803d;
+}
+
+.sim-wire-snap-ring-outer {
+  fill: none;
+  stroke: #0b5cad;
+  stroke-width: 3;
+  stroke-dasharray: 4 3;
+}
+
+.sim-wire-snap-ring-inner {
+  fill: #0b5cad;
+  opacity: 0.35;
+}
+
+.sim-wire-snap-label {
+  fill: #0b3c6b;
+  font-size: 9px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 3;
+}
+
+.sim-dimension-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.4rem;
+  align-items: end;
+  margin-bottom: 0.5rem;
+}
+
+.sim-dimension-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.sim-dimension-row input {
+  width: 100%;
+  min-height: 36px;
+  padding: 0.3rem 0.45rem;
+}
+
+.sim-dimension-times {
+  padding-bottom: 0.45rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.sim-resize-warning {
+  margin-top: 0.5rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid #f59e0b;
+  border-radius: 8px;
+  background: #fffbeb;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.sim-resize-warning p {
+  margin: 0 0 0.45rem;
+}
+
+.sim-pin-groups {
+  margin-bottom: 0.8rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  font-size: 0.75rem;
+}
+
+.sim-pin-groups summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.sim-pin-group-list {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.5rem;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.sim-pin-group strong {
+  display: block;
+  margin-bottom: 0.2rem;
+}
+
+.sim-pin-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.22rem;
+}
+
+.sim-pin-chip-scroll {
+  max-height: 150px;
+  overflow: auto;
+  margin-top: 0.35rem;
+}
+
+.sim-pin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.08rem 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  font-size: 0.67rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}

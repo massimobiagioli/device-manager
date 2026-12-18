@@ -22,6 +22,10 @@ class AssistantWidgetProperties(BaseModel):
     voltage: Literal[3.3, 5] | None = None
     contactType: ContactType | None = None
     boardColor: BoardColor | None = None
+    rows: int | None = Field(default=None, ge=2, le=10)
+    columns: int | None = Field(default=None, ge=5, le=63)
+    orientation: Literal["horizontal", "vertical"] | None = None
+    showLabels: bool | None = None
 
 
 class AssistantComponent(BaseModel):
@@ -63,7 +67,7 @@ class AssistantWire(BaseModel):
     )
     to: AssistantWireEndpoint
     color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
-    bends: list[AssistantWireBend] = Field(default_factory=list, max_length=6)
+    bends: list[AssistantWireBend] = Field(default_factory=list, max_length=4)
 
 
 class AssistantCircuit(BaseModel):

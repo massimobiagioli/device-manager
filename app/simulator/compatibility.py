@@ -5,7 +5,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.simulator.boards import COMPONENT_PORTS, component_ports, pin_exists
+from app.simulator.boards import (
+    BREADBOARD_MAX_COLUMNS,
+    BREADBOARD_MAX_ROWS,
+    BREADBOARD_MIN_COLUMNS,
+    BREADBOARD_MIN_ROWS,
+    COMPONENT_PORTS,
+    breadboard_ports_for,
+    canonical_port_id,
+    component_ports,
+    pin_exists,
+)
 from app.simulator.c_source import CSourceError, extract_pin_uses, tokenize_c
 from app.simulator.robotfile import (
     RobotFileExtractionError,
@@ -61,6 +71,42 @@ def _circuit_errors(circuit: dict[str, Any], hardware: str) -> list[str]:
             )
             continue
         by_id[component_id] = raw
+        properties = raw.get("properties")
+        if properties is not None and not isinstance(properties, dict):
+            errors.append(f"Componente `{component_id}`: `properties` non valide.")
+            properties = {}
+        if kind == "breadboard" and isinstance(properties, dict):
+            rows = properties.get("rows", 10)
+            columns = properties.get("columns", 30)
+            if (
+                isinstance(rows, bool)
+                or not isinstance(rows, int)
+                or rows < BREADBOARD_MIN_ROWS
+                or rows > BREADBOARD_MAX_ROWS
+            ):
+                errors.append(
+                    f"Breadboard `{component_id}`: righe non valide (ammesse "
+                    f"{BREADBOARD_MIN_ROWS}..{BREADBOARD_MAX_ROWS})."
+                )
+            if (
+                isinstance(columns, bool)
+                or not isinstance(columns, int)
+                or columns < BREADBOARD_MIN_COLUMNS
+                or columns > BREADBOARD_MAX_COLUMNS
+            ):
+                errors.append(
+                    f"Breadboard `{component_id}`: colonne non valide (ammesse "
+                    f"{BREADBOARD_MIN_COLUMNS}..{BREADBOARD_MAX_COLUMNS})."
+                )
+            orientation = properties.get("orientation", "horizontal")
+            if orientation not in ("horizontal", "vertical"):
+                errors.append(
+                    f"Breadboard `{component_id}`: orientamento non valido "
+                    "(ammessi horizontal, vertical)."
+                )
+            show_labels = properties.get("showLabels", True)
+            if not isinstance(show_labels, bool):
+                errors.append(f"Breadboard `{component_id}`: showLabels deve essere booleano.")
         if kind == "board":
             boards.append(raw)
 
@@ -106,11 +152,21 @@ def _circuit_errors(circuit: dict[str, Any], hardware: str) -> list[str]:
                 errors.append(f"Filo {label}: porta mancante su `{component_id}`.")
                 continue
             kind = component["kind"]
+            properties = (
+                component.get("properties") if isinstance(component.get("properties"), dict) else {}
+            )
             if kind == "board":
                 allowed = component_ports("board", hardware)
-                if port_id not in allowed:
+                if canonical_port_id(hardware, port_id) not in allowed:
                     errors.append(
                         f"Filo {label}: pin `{port_id}` inesistente sulla board `{hardware}`."
+                    )
+            elif kind == "breadboard":
+                allowed = breadboard_ports_for(properties)  # type: ignore[arg-type]
+                if port_id.upper() not in allowed:
+                    errors.append(
+                        f"Filo {label}: foro `{port_id}` inesistente sulla breadboard "
+                        f"`{component_id}`."
                     )
             else:
                 allowed = COMPONENT_PORTS.get(kind, ())
@@ -122,6 +178,35 @@ def _circuit_errors(circuit: dict[str, Any], hardware: str) -> list[str]:
             endpoints.append((side, (component_id, port_id)))
         if len(endpoints) == 2 and endpoints[0][1] == endpoints[1][1]:
             errors.append(f"Filo {label}: non può collegare una porta a sé stessa.")
+        bends = wire.get("bends", [])
+        if bends is None:
+            bends = []
+        if not isinstance(bends, list):
+            errors.append(f"Filo {label}: `bends` deve essere una lista.")
+        else:
+            if len(bends) > 4:
+                errors.append(f"Filo {label}: massimo 4 pieghe.")
+            seen_bends: set[str] = set()
+            for bend in bends:
+                if not isinstance(bend, dict):
+                    errors.append(f"Filo {label}: piega non valida.")
+                    continue
+                bend_id = bend.get("id")
+                if not isinstance(bend_id, str) or not bend_id:
+                    errors.append(f"Filo {label}: piega senza id valido.")
+                elif bend_id in seen_bends:
+                    errors.append(f"Filo {label}: ID piega duplicato `{bend_id}`.")
+                else:
+                    seen_bends.add(bend_id)
+                bx, by = bend.get("x"), bend.get("y")
+                if (
+                    isinstance(bx, bool)
+                    or isinstance(by, bool)
+                    or not isinstance(bx, (int, float))
+                    or not isinstance(by, (int, float))
+                    or not (-10000 <= float(bx) <= 10000 and -10000 <= float(by) <= 10000)
+                ):
+                    errors.append(f"Filo {label}: coordinate piega non valide.")
     return errors
 
 

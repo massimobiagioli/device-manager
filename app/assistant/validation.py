@@ -11,12 +11,17 @@ from app.assistant.schemas import (
     AssistantTemplateInfo,
     AssistantWire,
 )
-from app.simulator.boards import COMPONENT_PORTS, component_ports
+from app.simulator.boards import (
+    COMPONENT_PORTS,
+    breadboard_ports_for,
+    canonical_port_id,
+    component_ports,
+)
 from app.simulator.compatibility import validate_project_compatibility
 from app.simulator.compiler import compile_firmware
 
 ALLOWED_PROPERTIES: dict[str, tuple[str, ...]] = {
-    "breadboard": ("breadboardColor",),
+    "breadboard": ("breadboardColor", "rows", "columns", "orientation", "showLabels"),
     "board": ("boardColor",),
     "led": ("color",),
     "resistor": ("resistanceOhm",),
@@ -24,7 +29,13 @@ ALLOWED_PROPERTIES: dict[str, tuple[str, ...]] = {
     "power": ("voltage",),
 }
 DEFAULT_PROPERTIES: dict[str, dict[str, object]] = {
-    "breadboard": {"breadboardColor": "white"},
+    "breadboard": {
+        "breadboardColor": "white",
+        "rows": 10,
+        "columns": 30,
+        "orientation": "horizontal",
+        "showLabels": True,
+    },
     "board": {"boardColor": "blue"},
     "led": {"color": "red"},
     "resistor": {"resistanceOhm": 220},
@@ -149,6 +160,13 @@ def validate_proposal(
             voltage = component.properties.voltage
             if voltage is not None and voltage not in (3.3, 5):
                 errors.append(f"Tensione non supportata sul componente `{component.id}`.")
+        if component.kind == "breadboard":
+            rows = component.properties.rows
+            columns = component.properties.columns
+            if rows is not None and not (2 <= rows <= 10):
+                errors.append(f"Breadboard `{component.id}`: righe non valide (2..10).")
+            if columns is not None and not (5 <= columns <= 63):
+                errors.append(f"Breadboard `{component.id}`: colonne non valide (5..63).")
 
     if len(boards) != 1:
         errors.append(
@@ -168,16 +186,27 @@ def validate_proposal(
                     f"`{endpoint.componentId}`."
                 )
                 continue
-            allowed_ports = (
-                component_ports("board", proposal.hardware)
-                if component.kind == "board"
-                else COMPONENT_PORTS[component.kind]
-            )
-            if endpoint.portId not in allowed_ports:
+            component_props = component.properties.model_dump(exclude_none=True)
+            if component.kind == "board":
+                allowed_ports = component_ports("board", proposal.hardware)
+                port_ok = canonical_port_id(proposal.hardware, endpoint.portId) in allowed_ports
+                valid_ports = allowed_ports
+            elif component.kind == "breadboard":
+                allowed_ports = breadboard_ports_for(component_props)
+                port_ok = endpoint.portId.upper() in allowed_ports
+                valid_ports = allowed_ports
+            else:
+                allowed_ports = COMPONENT_PORTS[component.kind]
+                port_ok = endpoint.portId in allowed_ports
+                valid_ports = allowed_ports
+            if not port_ok:
+                shown = list(valid_ports)
+                preview = ", ".join(shown[:24]) + (
+                    f" … (+{len(shown) - 24} pin)" if len(shown) > 24 else ""
+                )
                 errors.append(
                     f"Filo `{wire.id}`: porta `{endpoint.portId}` inesistente sul componente "
-                    f"`{component.id}` ({component.kind}). Porte valide: "
-                    f"{', '.join(allowed_ports)}."
+                    f"`{component.id}` ({component.kind}). Porte valide: {preview}."
                 )
         if wire.from_.componentId == wire.to.componentId and wire.from_.portId == wire.to.portId:
             errors.append(f"Filo `{wire.id}`: non può collegare una porta a sé stessa.")
@@ -188,8 +217,8 @@ def validate_proposal(
             if bend.id in bend_ids:
                 errors.append(f"Filo `{wire.id}`: ID piega duplicato `{bend.id}`.")
             bend_ids.add(bend.id)
-        if len(wire.bends) > 6:
-            errors.append(f"Filo `{wire.id}`: massimo 6 pieghe.")
+        if len(wire.bends) > 4:
+            errors.append(f"Filo `{wire.id}`: massimo 4 pieghe.")
 
     if errors:
         return ValidationResult(errors)

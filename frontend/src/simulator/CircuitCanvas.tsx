@@ -11,16 +11,23 @@ import {
 import { hardwareLabel } from '../lib/format';
 import { WidgetInspector } from './WidgetInspector';
 import {
+  ESP8266_HEIGHT,
+  ESP8266_PINS,
+  ESP8266_WIDTH,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   addWireBendAtMidpoint,
   boardColorOption,
+  breadboardBaseGeometry,
   breadboardColorOption,
+  clampBreadboardColumns,
+  clampBreadboardRows,
   componentDefinition,
   componentDisplayLabel,
   componentPorts,
   componentProperties,
   createComponentFromPalette,
+  findPortNear,
   findWireEndpoint,
   formatVoltage,
   insertWireBend,
@@ -30,11 +37,14 @@ import {
   paletteItems,
   portPosition,
   removeWireBend,
+  replaceWireEndpoint,
   rotateComponent,
+  snapWirePoint,
+  wireCanAddBend,
+  wireSegmentMidpoints,
   simulateCircuit,
   widgetColorOption,
   wireColorLabel,
-  wireMidpoint,
   wirePath,
   type PaletteItem,
 } from './circuit';
@@ -62,10 +72,14 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [pointerWorld, setPointerWorld] = useState<{ x: number; y: number } | null>(null);
+  const [snapTarget, setSnapTarget] = useState<{ x: number; y: number; label: string } | null>(null);
   const dragRef = useRef<{
-    type: 'component' | 'pan' | 'wire-pending' | 'wire-bend';
+    type: 'component' | 'pan' | 'wire-pending' | 'wire-bend' | 'wire-endpoint' | 'wire-add';
     id?: string;
     bendId?: string;
+    endpointSide?: 'from' | 'to';
+    originalEndpoint?: WireEndpoint;
+    snappedEndpoint?: WireEndpoint | null;
     offsetX: number;
     offsetY: number;
     startX: number;
@@ -163,8 +177,10 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
     });
   }
 
+
+
   function handleAddWireBend() {
-    if (!selectedWire) {
+    if (!selectedWire || !wireCanAddBend(selectedWire)) {
       return;
     }
     const endpoints = findWireEndpoint(circuit.components, selectedWire);
@@ -173,6 +189,70 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
     }
     const result = addWireBendAtMidpoint(selectedWire, endpoints.start, endpoints.end);
     updateWire(result.wire);
+  }
+
+  function handleAddWireSegmentBend(
+    event: PointerEvent<SVGGElement>,
+    wire: CircuitWire,
+    _segment: number,
+    midpoint: { x: number; y: number },
+  ) {
+    if (mode !== 'select' || event.button !== 0 || !wireCanAddBend(wire)) {
+      return;
+    }
+    event.stopPropagation();
+    event.preventDefault();
+    const endpoints = findWireEndpoint(circuit.components, wire);
+    if (!endpoints.start || !endpoints.end) {
+      return;
+    }
+    const result = insertWireBend(
+      wire,
+      endpoints.start,
+      endpoints.end,
+      midpoint.x,
+      midpoint.y,
+    );
+    updateWire(result.wire);
+    setSelectedWireId(wire.id);
+    setSelectedId(null);
+    dragRef.current = {
+      type: 'wire-add',
+      id: wire.id,
+      bendId: result.bend.id,
+      offsetX: 0,
+      offsetY: 0,
+      startX: event.clientX,
+      startY: event.clientY,
+      panX: pan.x,
+      panY: pan.y,
+    };
+  }
+
+  function handleWireEndpointPointerDown(
+    event: PointerEvent<SVGGElement>,
+    wire: CircuitWire,
+    side: 'from' | 'to',
+  ) {
+    if (mode !== 'select' || event.button !== 0) {
+      return;
+    }
+    event.stopPropagation();
+    setSelectedWireId(wire.id);
+    setSelectedId(null);
+    dragRef.current = {
+      type: 'wire-endpoint',
+      id: wire.id,
+      endpointSide: side,
+      originalEndpoint: { ...wire[side] },
+      snappedEndpoint: null,
+      offsetX: 0,
+      offsetY: 0,
+      startX: event.clientX,
+      startY: event.clientY,
+      panX: pan.x,
+      panY: pan.y,
+    };
   }
 
   function handleRemoveWireBend(bendId: string) {
@@ -252,7 +332,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
       updateWire(removeWireBend(wire, bendId));
       return;
     }
-    const step = event.shiftKey ? 2 : 10;
+    const step = event.shiftKey ? 1 : 8;
     let dx = 0;
     let dy = 0;
     if (event.key === 'ArrowLeft') {
@@ -381,8 +461,12 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
         dragRef.current = null;
         return;
       }
-      const x = Math.round(world.x / 5) * 5;
-      const y = Math.round(world.y / 5) * 5;
+      const x = snapWirePoint(world.x);
+      const y = snapWirePoint(world.y);
+      if (!wireCanAddBend(wire)) {
+        dragRef.current = null;
+        return;
+      }
       const result = insertWireBend(wire, endpoints.start, endpoints.end, x, y);
       updateWire(result.wire);
       dragRef.current = {
@@ -399,9 +483,46 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
       if (!wire) {
         return;
       }
-      const x = Math.round((world.x - drag.offsetX) / 5) * 5;
-      const y = Math.round((world.y - drag.offsetY) / 5) * 5;
+      const x = snapWirePoint(world.x - drag.offsetX);
+      const y = snapWirePoint(world.y - drag.offsetY);
       updateWire(moveWireBend(wire, drag.bendId, x, y));
+      return;
+    }
+    if (drag.type === 'wire-add' && drag.id) {
+      const wire = circuit.wires.find((item) => item.id === drag.id);
+      if (!wire) {
+        return;
+      }
+      const x = snapWirePoint(world.x);
+      const y = snapWirePoint(world.y);
+      if (drag.bendId) {
+        updateWire(moveWireBend(wire, drag.bendId, x, y));
+      }
+      return;
+    }
+    if (drag.type === 'wire-endpoint' && drag.id && drag.endpointSide) {
+      const wire = circuit.wires.find((item) => item.id === drag.id);
+      if (!wire) {
+        return;
+      }
+      const near = findPortNear(circuit.components, world.x, world.y, 26);
+      if (near) {
+        const target = { componentId: near.componentId, portId: near.portId };
+        drag.snappedEndpoint = target;
+        setSnapTarget({
+          x: near.x,
+          y: near.y,
+          label: near.title || near.label,
+        });
+        if (
+          JSON.stringify(wire[drag.endpointSide]) !== JSON.stringify(target)
+        ) {
+          updateWire(replaceWireEndpoint(wire, drag.endpointSide, target));
+        }
+      } else {
+        drag.snappedEndpoint = null;
+        setSnapTarget(null);
+      }
       return;
     }
     if (drag.type === 'component' && drag.id) {
@@ -417,6 +538,22 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
   }
 
   function handlePointerUp() {
+    const drag = dragRef.current;
+    if (drag?.type === 'wire-endpoint' && drag.id && drag.endpointSide) {
+      const wire = circuit.wires.find((item) => item.id === drag.id);
+      if (wire) {
+        if (drag.snappedEndpoint) {
+          updateWire(replaceWireEndpoint(wire, drag.endpointSide, drag.snappedEndpoint));
+          setSelectedWireId(wire.id);
+        } else if (drag.originalEndpoint) {
+          updateWire(replaceWireEndpoint(wire, drag.endpointSide, drag.originalEndpoint));
+        }
+      }
+      setSnapTarget(null);
+    }
+    if (drag?.type === 'wire-add') {
+      setSelectedWireId(drag.id || null);
+    }
     dragRef.current = null;
   }
 
@@ -490,9 +627,12 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
   }
 
   function renderComponent(component: CircuitComponent) {
-    const definition = componentDefinition(component.kind);
+    const definition = componentDefinition(
+      component.kind,
+      component.properties,
+      component.hardware,
+    );
     const selected = component.id === selectedId;
-    const ports = componentPorts(component);
     const lit = Boolean(simulation.litLeds[component.id]);
     const label = componentDisplayLabel(component);
     const properties = componentProperties(component);
@@ -521,7 +661,11 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
         }}
         tabIndex={0}
         role="button"
-        aria-label={`${label}${component.kind === 'pushbutton' ? `${properties.contactType === 'NC' ? ', normalmente chiuso' : ', normalmente aperto'}, ${component.pressed ? 'premuto' : 'non premuto'}` : ''}`}
+        aria-label={
+          component.kind === 'breadboard'
+            ? `Breadboard ${clampBreadboardColumns(properties.columns ?? 30)} colonne per ${clampBreadboardRows(properties.rows ?? 10)} righe, ${(properties.rows ?? 10) * (properties.columns ?? 30) + 100} punti`
+            : `${label}${component.kind === 'pushbutton' ? `${properties.contactType === 'NC' ? ', normalmente chiuso' : ', normalmente aperto'}, ${component.pressed ? 'premuto' : 'non premuto'}` : ''}`
+        }
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
@@ -544,55 +688,200 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
         data-component-id={component.id}
         data-component-kind={component.kind}
       >
-        {component.kind === 'breadboard' && (
+        {component.kind === 'breadboard' && (() => {
+          const rows = clampBreadboardRows(properties.rows ?? 10);
+          const columns = clampBreadboardColumns(properties.columns ?? 30);
+          const base = breadboardBaseGeometry(rows, columns);
+          const topRows = Math.ceil(rows / 2);
+          const topStart = 58;
+          const pitch = 14;
+          const bottomStart = topStart + topRows * pitch + 10;
+          const ravineY = topStart + (topRows - 1) * pitch + 4;
+          const showLabels = properties.showLabels !== false;
+          const vertical = (properties.orientation || 'horizontal') === 'vertical';
+          const totalPoints = rows * columns + 100;
+          const columnStep = columns <= 30 ? 1 : 5;
+          return (
+            <g
+              transform={
+                vertical ? `translate(${definition.width} 0) rotate(90)` : undefined
+              }
+            >
+              <rect
+                x={0}
+                y={0}
+                width={base.width}
+                height={base.height}
+                rx={12}
+                fill={breadboardColors.fill}
+                stroke={breadboardColors.stroke}
+                strokeWidth={2}
+              />
+              <rect
+                x={6}
+                y={7}
+                width={base.width - 12}
+                height={29}
+                rx={5}
+                fill={properties.breadboardColor === 'white' ? '#fee2e2' : '#7f1d1d'}
+                opacity={0.45}
+              />
+              <rect
+                x={6}
+                y={base.height - 43}
+                width={base.width - 12}
+                height={29}
+                rx={5}
+                fill={properties.breadboardColor === 'white' ? '#dbeafe' : '#1e3a8a'}
+                opacity={0.45}
+              />
+              <line
+                x1={12}
+                y1={ravineY}
+                x2={base.width - 12}
+                y2={ravineY}
+                stroke={breadboardColors.divider}
+                strokeWidth={2}
+                strokeDasharray="6 6"
+              />
+              {showLabels && (
+                <>
+                  <text x={10} y={20} className="sim-mini-label" fill={breadboardColors.text}>
+                    +
+                  </text>
+                  <text x={10} y={33} className="sim-mini-label" fill={breadboardColors.text}>
+                    −
+                  </text>
+                  <text
+                    x={10}
+                    y={base.height - 31}
+                    className="sim-mini-label"
+                    fill={breadboardColors.text}
+                  >
+                    +
+                  </text>
+                  <text
+                    x={10}
+                    y={base.height - 18}
+                    className="sim-mini-label"
+                    fill={breadboardColors.text}
+                  >
+                    −
+                  </text>
+                  {Array.from({ length: rows }, (_, index) => {
+                    const letter = 'ABCDEFGHIJ'[index];
+                    const y =
+                      index < topRows
+                        ? topStart + index * pitch
+                        : bottomStart + (index - topRows) * pitch;
+                    return (
+                      <text
+                        key={letter}
+                        x={18}
+                        y={y + 3}
+                        textAnchor="middle"
+                        className="sim-breadboard-label"
+                        fill={breadboardColors.text}
+                      >
+                        {letter}
+                      </text>
+                    );
+                  })}
+                  {Array.from({ length: columns }, (_, index) => {
+                    const column = index + 1;
+                    if (
+                      column !== 1 &&
+                      column !== columns &&
+                      column % columnStep !== 0 &&
+                      columns > 30
+                    ) {
+                      return null;
+                    }
+                    if (columns > 30 && column !== 1 && column !== columns && column % 5 !== 0) {
+                      return null;
+                    }
+                    const x = base.ports[`A${column}`]?.x ?? 34;
+                    return (
+                      <text
+                        key={`col-${column}`}
+                        x={x}
+                        y={49}
+                        textAnchor="middle"
+                        className="sim-breadboard-label"
+                        fill={breadboardColors.text}
+                      >
+                        {column}
+                      </text>
+                    );
+                  })}
+                </>
+              )}
+              <text
+                x={14}
+                y={base.height - 8}
+                className="sim-breadboard-caption"
+                fill={breadboardColors.text}
+              >
+                {label}
+              </text>
+              <text
+                x={base.width - 14}
+                y={base.height - 8}
+                textAnchor="end"
+                className="sim-breadboard-caption"
+                fill={breadboardColors.text}
+              >
+                {columns} × {rows} · {totalPoints} punti
+              </text>
+            </g>
+          );
+        })()}
+        {component.kind === 'board' && (component.hardware || '').toUpperCase() === 'ESP8266' && (
           <>
             <rect
               x={0}
               y={0}
-              width={definition.width}
-              height={definition.height}
-              rx={12}
-              fill={breadboardColors.fill}
-              stroke={breadboardColors.stroke}
+              width={ESP8266_WIDTH}
+              height={ESP8266_HEIGHT}
+              rx={16}
+              fill={boardColors.fill}
+              stroke={boardColors.stroke}
               strokeWidth={2}
             />
-            <line
-              x1={22}
-              y1={70}
-              x2={definition.width - 22}
-              y2={70}
-              stroke={breadboardColors.divider}
-              strokeWidth={2}
-              strokeDasharray="6 6"
-            />
-            <text x={12} y={26} className="sim-part-label" fill={breadboardColors.text}>
+            <rect x={10} y={8} width={44} height={42} rx={4} fill="#0b2239" stroke="#7dd3fc" strokeDasharray="4 3" />
+            <path d="M 18 40 V 22 H 28 V 34 H 38 V 14 H 46" fill="none" stroke="#fbbf24" strokeWidth={1.5} />
+            <rect x={58} y={112} width={120} height={128} rx={8} fill="#0f172a" stroke="#94a3b8" />
+            <text x={118} y={168} textAnchor="middle" className="sim-chip-label">
+              ESP8266EX
+            </text>
+            <text x={118} y={186} textAnchor="middle" className="sim-chip-sub">
+              Wi-Fi SoC
+            </text>
+            <rect x={70} y={264} width={96} height={58} rx={6} fill="#1f2937" stroke="#cbd5e1" />
+            <text x={118} y={288} textAnchor="middle" className="sim-chip-sub">
+              NodeMCU · LoLin
+            </text>
+            <text x={118} y={304} textAnchor="middle" className="sim-chip-sub">
               {label}
             </text>
-            <text x={14} y={40} className="sim-mini-label" fill={breadboardColors.text}>
-              A
+            <rect x={92} y={ESP8266_HEIGHT - 28} width={52} height={20} rx={5} fill="#cbd5e1" stroke="#64748b" />
+            <text x={118} y={ESP8266_HEIGHT - 14} textAnchor="middle" className="sim-usb-label">
+              Micro-USB
             </text>
-            <text x={14} y={88} className="sim-mini-label" fill={breadboardColors.text}>
-              B
-            </text>
-            {ports.map((port) => (
-              <g key={port.portId}>
-                <circle
-                  cx={port.x - component.x}
-                  cy={port.y - component.y}
-                  r={5}
-                  fill={properties.breadboardColor === 'white' ? '#3b4a59' : '#cbd5e1'}
-                />
-                <circle
-                  cx={port.x - component.x}
-                  cy={port.y - component.y}
-                  r={2}
-                  fill={properties.breadboardColor === 'white' ? '#f8fafc' : '#0f172a'}
-                />
-              </g>
+            {ESP8266_PINS.map((pin) => (
+              <text
+                key={`label-${pin.key}`}
+                x={pin.side === 'left' ? 29 : ESP8266_WIDTH - 29}
+                y={32 + (pin.row - 1) * 21 + 2.4}
+                textAnchor={pin.side === 'left' ? 'start' : 'end'}
+                className={`sim-board-pin-label sim-pin-role-${pin.role}`}
+              >
+                {pin.label}
+              </text>
             ))}
           </>
         )}
-        {component.kind === 'board' && (
+        {component.kind === 'board' && (component.hardware || '').toUpperCase() !== 'ESP8266' && (
           <>
             <rect
               x={0}
@@ -624,12 +913,6 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
             <circle cx={175} cy={125} r={6} fill={simulation.powered ? '#22c55e' : '#64748b'} />
             <text x={110} y={132} textAnchor="middle" className="sim-part-label-light">
               {label}
-            </text>
-            <text x={16} y={26} className="sim-pin-label">
-              3V3
-            </text>
-            <text x={16} y={78} className="sim-pin-label">
-              GND
             </text>
           </>
         )}
@@ -910,6 +1193,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
             onPointerUp={handlePointerUp}
             onPointerLeave={() => {
               setPointerWorld(null);
+              setSnapTarget(null);
               dragRef.current = null;
             }}
             onWheel={(event) => {
@@ -944,11 +1228,15 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
                 const bends = wire.bends || [];
                 const path = wirePath(endpoints.start, endpoints.end, bends);
                 const selected = wire.id === selectedWireId;
-                const midpoint = selected
-                  ? wireMidpoint(endpoints.start, endpoints.end, bends)
-                  : null;
+                const segmentMidpoints = selected
+                  ? wireSegmentMidpoints(endpoints.start, endpoints.end, bends)
+                  : [];
                 return (
-                  <g key={wire.id} className="sim-wire" data-wire-id={wire.id}>
+                  <g
+                    key={wire.id}
+                    className={`sim-wire${selected ? ' is-selected' : ''}`}
+                    data-wire-id={wire.id}
+                  >
                     <path
                       d={path}
                       fill="none"
@@ -956,6 +1244,12 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
                       strokeWidth={16}
                       className="sim-wire-hit"
                       onPointerDown={(event) => handleWirePointerDown(event, wire)}
+                      onDoubleClick={(event) => {
+                        event.stopPropagation();
+                        if (mode === 'select' && wireCanAddBend(wire)) {
+                          handleAddWireBend();
+                        }
+                      }}
                       onClick={(event) => {
                         event.stopPropagation();
                         if (mode === 'select') {
@@ -963,15 +1257,6 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
                           setSelectedId(null);
                         }
                       }}
-                    />
-                    <path
-                      d={path}
-                      fill="none"
-                      stroke={wire.color}
-                      strokeWidth={selected ? 5 : 3}
-                      strokeLinecap="round"
-                      opacity={selected ? 1 : 0.9}
-                      pointerEvents="none"
                     />
                     {selected && (
                       <path
@@ -984,46 +1269,100 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
                         pointerEvents="none"
                       />
                     )}
+                    <path
+                      d={path}
+                      fill="none"
+                      stroke={wire.color}
+                      strokeWidth={selected ? 4.2 : 2.8}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      opacity={selected ? 1 : 0.92}
+                      pointerEvents="none"
+                    />
                     <circle
                       cx={endpoints.start.x}
                       cy={endpoints.start.y}
-                      r={3.5}
+                      r={4}
                       fill={wire.color}
+                      stroke="#ffffff"
+                      strokeWidth={1.2}
                       pointerEvents="none"
                     />
                     <circle
                       cx={endpoints.end.x}
                       cy={endpoints.end.y}
-                      r={3.5}
+                      r={4}
                       fill={wire.color}
+                      stroke="#ffffff"
+                      strokeWidth={1.2}
                       pointerEvents="none"
                     />
-                    {selected && mode === 'select' && bends.length === 0 && midpoint && (
-                      <g
-                        className="sim-wire-add-handle"
-                        transform={`translate(${midpoint.x} ${midpoint.y})`}
-                        role="button"
-                        tabIndex={0}
-                        aria-label="Aggiungi piega al filo"
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          handleAddWireBend();
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            handleAddWireBend();
+                    {selected && mode === 'select' && (
+                      <>
+                        <g
+                          className="sim-wire-handle sim-wire-endpoint-handle"
+                          transform={`translate(${endpoints.start.x} ${endpoints.start.y})`}
+                          role="button"
+                          tabIndex={0}
+                          aria-label="Estremo A: trascina su un pin per ricollegare"
+                          data-wire-endpoint="from"
+                          onPointerDown={(event) =>
+                            handleWireEndpointPointerDown(event, wire, 'from')
                           }
-                        }}
-                      >
-                        <circle r={15} fill="transparent" />
-                        <circle r={10} className="sim-wire-handle-ring" />
-                        <path d="M -4 0 L 4 0 M 0 -4 L 0 4" className="sim-wire-handle-plus" />
-                        <title>Trascina il filo o clicca per aggiungere una piega</title>
-                      </g>
+                        >
+                          <circle r={18} fill="transparent" />
+                          <circle r={10} className="sim-wire-endpoint-ring" />
+                          <circle r={3.5} className="sim-wire-endpoint-dot" />
+                        </g>
+                        <g
+                          className="sim-wire-handle sim-wire-endpoint-handle"
+                          transform={`translate(${endpoints.end.x} ${endpoints.end.y})`}
+                          role="button"
+                          tabIndex={0}
+                          aria-label="Estremo B: trascina su un pin per ricollegare"
+                          data-wire-endpoint="to"
+                          onPointerDown={(event) =>
+                            handleWireEndpointPointerDown(event, wire, 'to')
+                          }
+                        >
+                          <circle r={18} fill="transparent" />
+                          <circle r={10} className="sim-wire-endpoint-ring" />
+                          <circle r={3.5} className="sim-wire-endpoint-dot" />
+                        </g>
+                      </>
                     )}
+                    {selected &&
+                      mode === 'select' &&
+                      wireCanAddBend(wire) &&
+                      segmentMidpoints.map(({ segment, point }) => (
+                        <g
+                          key={`add-${segment}`}
+                          className="sim-wire-add-handle"
+                          transform={`translate(${point.x} ${point.y})`}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Aggiungi piega al segmento ${segment + 1}`}
+                          data-wire-segment={segment}
+                          onPointerDown={(event) =>
+                            handleAddWireSegmentBend(event, wire, segment, point)
+                          }
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              handleAddWireBend();
+                            }
+                          }}
+                        >
+                          <circle r={16} fill="transparent" />
+                          <circle r={9} className="sim-wire-handle-ring" />
+                          <path
+                            d="M -4 0 L 4 0 M 0 -4 L 0 4"
+                            className="sim-wire-handle-plus"
+                          />
+                          <title>Trascina per creare una piega</title>
+                        </g>
+                      ))}
                     {selected &&
                       mode === 'select' &&
                       bends.map((bend, index) => (
@@ -1059,7 +1398,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
                             )
                           }
                         >
-                          <circle r={16} fill="transparent" />
+                          <circle r={18} fill="transparent" />
                           <circle r={9} className="sim-wire-handle-ring" />
                           <circle r={3} className="sim-wire-handle-dot" />
                         </g>
@@ -1083,6 +1422,14 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
                   const isPending =
                     pendingPort?.componentId === port.componentId &&
                     pendingPort?.portId === port.portId;
+                  const isBreadboard = component.kind === 'breadboard';
+                  const isBoard = component.kind === 'board';
+                  const isRail =
+                    isBreadboard &&
+                    (port.portId.startsWith('T+') ||
+                      port.portId.startsWith('T-') ||
+                      port.portId.startsWith('B+') ||
+                      port.portId.startsWith('B-'));
                   return (
                     <g
                       key={`${port.componentId}:${port.portId}`}
@@ -1095,19 +1442,88 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
                       data-port-component={port.componentId}
                       data-port-id={port.portId}
                     >
-                      <circle
-                        cx={port.x}
-                        cy={port.y}
-                        r={mode === 'wire' ? 10 : 6}
-                        fill={isPending ? '#f59e0b' : mode === 'wire' ? '#dbeafe' : '#ffffff'}
-                        stroke={mode === 'wire' ? '#0b5cad' : '#64748b'}
-                        strokeWidth={mode === 'wire' ? 2 : 1.5}
-                        opacity={mode === 'wire' ? 0.95 : 0.65}
-                      />
-                      <title>{`${port.label} · ${component.label || component.kind}`}</title>
+                      {mode === 'wire' && (
+                        <circle
+                          cx={port.x}
+                          cy={port.y}
+                          r={10}
+                          fill={isPending ? '#f59e0b' : '#dbeafe'}
+                          stroke={isPending ? '#b45309' : '#0b5cad'}
+                          strokeWidth={2}
+                          opacity={0.9}
+                        />
+                      )}
+                      {mode !== 'wire' && isBreadboard && (
+                        <>
+                          <circle
+                            cx={port.x}
+                            cy={port.y}
+                            r={3.4}
+                            fill={
+                              component.properties?.breadboardColor === 'white'
+                                ? isRail
+                                  ? '#64748b'
+                                  : '#3b4a59'
+                                : '#cbd5e1'
+                            }
+                          />
+                          <circle
+                            cx={port.x}
+                            cy={port.y}
+                            r={1.2}
+                            fill={
+                              component.properties?.breadboardColor === 'white'
+                                ? '#f8fafc'
+                                : '#0f172a'
+                            }
+                          />
+                        </>
+                      )}
+                      {mode !== 'wire' && isBoard && (
+                        <>
+                          <circle
+                            cx={port.x}
+                            cy={port.y}
+                            r={(component.hardware || '').toUpperCase() === 'ESP8266' ? 5.6 : 4}
+                            fill="#d4a017"
+                            stroke="#7c5a00"
+                            strokeWidth={1.1}
+                          />
+                          <circle
+                            cx={port.x}
+                            cy={port.y}
+                            r={(component.hardware || '').toUpperCase() === 'ESP8266' ? 2.1 : 1.6}
+                            fill="#3b2a00"
+                          />
+                        </>
+                      )}
+                      {mode !== 'wire' && !isBreadboard && !isBoard && (
+                        <circle
+                          cx={port.x}
+                          cy={port.y}
+                          r={3.5}
+                          fill="#64748b"
+                          opacity={0.8}
+                        />
+                      )}
+                      <circle cx={port.x} cy={port.y} r={9} fill="transparent" />
+                      <title>{`${port.title || port.label} · ${component.label || component.kind}`}</title>
                     </g>
                   );
                 }),
+              )}
+              {snapTarget && (
+                <g
+                  className="sim-wire-snap-ring"
+                  transform={`translate(${snapTarget.x} ${snapTarget.y})`}
+                  pointerEvents="none"
+                >
+                  <circle r={13} className="sim-wire-snap-ring-outer" />
+                  <circle r={5} className="sim-wire-snap-ring-inner" />
+                  <text y={-18} textAnchor="middle" className="sim-wire-snap-label">
+                    {snapTarget.label}
+                  </text>
+                </g>
               )}
             </g>
           </svg>
@@ -1136,6 +1552,20 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
         component={selectedComponent}
         wire={selectedWire}
         components={circuit.components}
+        wires={circuit.wires}
+        onResizeBreadboard={(next, wireIds) => {
+          const removed = new Set(wireIds);
+          onChange({
+            ...circuit,
+            components: circuit.components.map((component) =>
+              component.id === next.id ? next : component,
+            ),
+            wires: circuit.wires.filter((wire) => !removed.has(wire.id)),
+          });
+          if (selectedWireId && removed.has(selectedWireId)) {
+            setSelectedWireId(null);
+          }
+        }}
         onUpdate={(next) => {
           onChange({
             ...circuit,

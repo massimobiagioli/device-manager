@@ -18,6 +18,7 @@ export interface PortDefinition {
   x: number;
   y: number;
   label: string;
+  title?: string;
 }
 
 export interface ComponentDefinition {
@@ -217,7 +218,13 @@ export function defaultWidgetProperties(kind: ComponentKind): WidgetProperties {
     case 'pushbutton':
       return { color: 'red', contactType: 'NO' };
     case 'breadboard':
-      return { breadboardColor: 'white' };
+      return {
+        breadboardColor: 'white',
+        rows: 10,
+        columns: 30,
+        orientation: 'horizontal',
+        showLabels: true,
+      };
     case 'resistor':
       return { resistanceOhm: 220 };
     case 'power':
@@ -228,7 +235,15 @@ export function defaultWidgetProperties(kind: ComponentKind): WidgetProperties {
 }
 
 export function componentProperties(component: CircuitComponent): WidgetProperties {
-  return { ...defaultWidgetProperties(component.kind), ...component.properties };
+  const merged = { ...defaultWidgetProperties(component.kind), ...component.properties };
+  if (component.kind === 'breadboard') {
+    merged.rows = clampBreadboardRows(merged.rows ?? 10);
+    merged.columns = clampBreadboardColumns(merged.columns ?? 30);
+    merged.orientation =
+      merged.orientation === 'vertical' ? 'vertical' : 'horizontal';
+    merged.showLabels = merged.showLabels !== false;
+  }
+  return merged;
 }
 
 export function normalizeResistance(component: CircuitComponent): number {
@@ -272,23 +287,213 @@ export const DEFAULT_BOARD_HARDWARE = ['ESP8266', 'RPI_PICO', 'ESP32_C3'];
 export const WORLD_WIDTH = 1200;
 export const WORLD_HEIGHT = 760;
 
+export const BREADBOARD_ROW_LETTERS = 'ABCDEFGHIJ';
+export const BREADBOARD_RAIL_HOLES = 25;
+export const BREADBOARD_MIN_ROWS = 2;
+export const BREADBOARD_MAX_ROWS = 10;
+export const BREADBOARD_MIN_COLUMNS = 5;
+export const BREADBOARD_MAX_COLUMNS = 63;
+export const BREADBOARD_PRESETS = [
+  { rows: 10, columns: 17 },
+  { rows: 10, columns: 30 },
+  { rows: 10, columns: 63 },
+] as const;
+
+export function clampBreadboardRows(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 10;
+  }
+  return Math.max(BREADBOARD_MIN_ROWS, Math.min(BREADBOARD_MAX_ROWS, Math.round(value)));
+}
+
+export function clampBreadboardColumns(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 30;
+  }
+  return Math.max(
+    BREADBOARD_MIN_COLUMNS,
+    Math.min(BREADBOARD_MAX_COLUMNS, Math.round(value)),
+  );
+}
+
+export function breadboardPinCount(rows: number, columns: number): number {
+  return rows * columns + 4 * BREADBOARD_RAIL_HOLES;
+}
+
+export function breadboardPinGroups(
+  rows: number,
+  columns: number,
+): Array<{ id: string; label: string; pins: string[] }> {
+  const groups: Array<{ id: string; label: string; pins: string[] }> = [];
+  for (let rowIndex = 0; rowIndex < rows; rowIndex += 1) {
+    const letter = BREADBOARD_ROW_LETTERS[rowIndex];
+    const pins: string[] = [];
+    for (let column = 1; column <= columns; column += 1) {
+      pins.push(`${letter}${column}`);
+    }
+    groups.push({ id: `row-${letter}`, label: `Segnale ${letter}`, pins });
+  }
+  const railLabels: Array<[string, string]> = [
+    ['T+', 'Binario alto +'],
+    ['T-', 'Binario alto -'],
+    ['B+', 'Binario basso +'],
+    ['B-', 'Binario basso -'],
+  ];
+  for (const [prefix, label] of railLabels) {
+    groups.push({
+      id: `rail-${prefix}`,
+      label,
+      pins: Array.from({ length: BREADBOARD_RAIL_HOLES }, (_, index) => `${prefix}${index + 1}`),
+    });
+  }
+  return groups;
+}
+
+export function breadboardBaseGeometry(
+  rowsInput: number,
+  columnsInput: number,
+): ComponentDefinition & { rows: number; columns: number } {
+  const rows = clampBreadboardRows(rowsInput);
+  const columns = clampBreadboardColumns(columnsInput);
+  const width = Math.max(240, 68 + Math.max(1, columns - 1) * 15);
+  const topRows = Math.ceil(rows / 2);
+  const bottomRows = rows - topRows;
+  const topStart = 58;
+  const pitch = 14;
+  const bottomStart = topStart + topRows * pitch + 10;
+  const lastY = bottomStart + Math.max(0, bottomRows - 1) * pitch;
+  const height = lastY + 48;
+  const ports: Record<string, PortDefinition> = {};
+  const columnX = (column: number) =>
+    columns <= 1 ? width / 2 : 34 + ((column - 1) * (width - 68)) / (columns - 1);
+  for (let rowIndex = 0; rowIndex < rows; rowIndex += 1) {
+    const letter = BREADBOARD_ROW_LETTERS[rowIndex];
+    const y =
+      rowIndex < topRows
+        ? topStart + rowIndex * pitch
+        : bottomStart + (rowIndex - topRows) * pitch;
+    for (let column = 1; column <= columns; column += 1) {
+      const key = `${letter}${column}`;
+      ports[key] = {
+        x: columnX(column),
+        y,
+        label: key,
+        title: `Foro ${key}`,
+      };
+    }
+  }
+  const railY: Record<string, number> = {
+    'T+': 16,
+    'T-': 29,
+    'B+': height - 34,
+    'B-': height - 21,
+  };
+  const railNames: Record<string, string> = {
+    'T+': 'Binario alto +',
+    'T-': 'Binario alto -',
+    'B+': 'Binario basso +',
+    'B-': 'Binario basso -',
+  };
+  for (const prefix of ['T+', 'T-', 'B+', 'B-']) {
+    for (let index = 0; index < BREADBOARD_RAIL_HOLES; index += 1) {
+      ports[`${prefix}${index + 1}`] = {
+        x: 20 + (index * (width - 40)) / (BREADBOARD_RAIL_HOLES - 1),
+        y: railY[prefix],
+        label: `${prefix}${index + 1}`,
+        title: `${railNames[prefix]} · foro ${index + 1}`,
+      };
+    }
+  }
+  return { width, height, ports, rows, columns };
+}
+
+export function breadboardGeometry(properties: WidgetProperties): ComponentDefinition {
+  const rows = clampBreadboardRows(properties.rows ?? 10);
+  const columns = clampBreadboardColumns(properties.columns ?? 30);
+  const base = breadboardBaseGeometry(rows, columns);
+  if ((properties.orientation || 'horizontal') !== 'vertical') {
+    return { width: base.width, height: base.height, ports: base.ports };
+  }
+  const ports: Record<string, PortDefinition> = {};
+  for (const [key, port] of Object.entries(base.ports)) {
+    ports[key] = {
+      ...port,
+      x: base.height - port.y,
+      y: port.x,
+    };
+  }
+  return { width: base.height, height: base.width, ports };
+}
+
+export interface BoardPin {
+  key: string;
+  label: string;
+  alias: string;
+  gpio: number | null;
+  role: 'power' | 'signal' | 'flash' | 'control';
+  side: 'left' | 'right';
+  row: number;
+}
+
+export const ESP8266_PINS: BoardPin[] = [
+  { key: 'A0', label: 'A0', alias: 'ADC0', gpio: 0, role: 'signal', side: 'left', row: 1 },
+  { key: 'RSV1', label: 'RSV', alias: 'riservato', gpio: null, role: 'control', side: 'left', row: 2 },
+  { key: 'RSV2', label: 'RSV', alias: 'riservato', gpio: null, role: 'control', side: 'left', row: 3 },
+  { key: 'SD3', label: 'SD3', alias: 'GPIO10', gpio: 10, role: 'flash', side: 'left', row: 4 },
+  { key: 'SD2', label: 'SD2', alias: 'GPIO9', gpio: 9, role: 'flash', side: 'left', row: 5 },
+  { key: 'SD1', label: 'SD1', alias: 'GPIO8', gpio: 8, role: 'flash', side: 'left', row: 6 },
+  { key: 'CMD', label: 'CMD', alias: 'GPIO11', gpio: 11, role: 'flash', side: 'left', row: 7 },
+  { key: 'SD0', label: 'SD0', alias: 'GPIO7', gpio: 7, role: 'flash', side: 'left', row: 8 },
+  { key: 'CLK', label: 'CLK', alias: 'GPIO6', gpio: 6, role: 'flash', side: 'left', row: 9 },
+  { key: 'GND1', label: 'GND', alias: 'terra', gpio: null, role: 'power', side: 'left', row: 10 },
+  { key: '3V3_1', label: '3V3', alias: 'alimentazione', gpio: null, role: 'power', side: 'left', row: 11 },
+  { key: 'EN', label: 'EN', alias: 'chip enable', gpio: null, role: 'control', side: 'left', row: 12 },
+  { key: 'RST', label: 'RST', alias: 'reset', gpio: null, role: 'control', side: 'left', row: 13 },
+  { key: 'GND2', label: 'GND', alias: 'terra', gpio: null, role: 'power', side: 'left', row: 14 },
+  { key: 'VIN', label: 'VIN', alias: 'alimentazione 5 V', gpio: null, role: 'power', side: 'left', row: 15 },
+  { key: 'D0', label: 'D0', alias: 'GPIO16', gpio: 16, role: 'signal', side: 'right', row: 1 },
+  { key: 'D1', label: 'D1', alias: 'GPIO5', gpio: 5, role: 'signal', side: 'right', row: 2 },
+  { key: 'D2', label: 'D2', alias: 'GPIO4', gpio: 4, role: 'signal', side: 'right', row: 3 },
+  { key: 'D3', label: 'D3', alias: 'GPIO0', gpio: 0, role: 'signal', side: 'right', row: 4 },
+  { key: 'D4', label: 'D4', alias: 'GPIO2', gpio: 2, role: 'signal', side: 'right', row: 5 },
+  { key: '3V3_2', label: '3V3', alias: 'alimentazione', gpio: null, role: 'power', side: 'right', row: 6 },
+  { key: 'GND3', label: 'GND', alias: 'terra', gpio: null, role: 'power', side: 'right', row: 7 },
+  { key: 'D5', label: 'D5', alias: 'GPIO14', gpio: 14, role: 'signal', side: 'right', row: 8 },
+  { key: 'D6', label: 'D6', alias: 'GPIO12', gpio: 12, role: 'signal', side: 'right', row: 9 },
+  { key: 'D7', label: 'D7', alias: 'GPIO13', gpio: 13, role: 'signal', side: 'right', row: 10 },
+  { key: 'D8', label: 'D8', alias: 'GPIO15', gpio: 15, role: 'signal', side: 'right', row: 11 },
+  { key: 'RX', label: 'RX', alias: 'GPIO3', gpio: 3, role: 'signal', side: 'right', row: 12 },
+  { key: 'TX', label: 'TX', alias: 'GPIO1', gpio: 1, role: 'signal', side: 'right', row: 13 },
+  { key: 'GND4', label: 'GND', alias: 'terra', gpio: null, role: 'power', side: 'right', row: 14 },
+  { key: '3V3_3', label: '3V3', alias: 'alimentazione', gpio: null, role: 'power', side: 'right', row: 15 },
+];
+
+export const ESP8266_WIDTH = 236;
+export const ESP8266_HEIGHT = 352;
+
+export function esp8266BoardDefinition(): ComponentDefinition {
+  const ports: Record<string, PortDefinition> = {};
+  for (const pin of ESP8266_PINS) {
+    ports[pin.key] = {
+      x: pin.side === 'left' ? 14 : ESP8266_WIDTH - 14,
+      y: 32 + (pin.row - 1) * 21,
+      label: pin.label,
+      title: `${pin.label} · ${pin.alias}`,
+    };
+  }
+  return { width: ESP8266_WIDTH, height: ESP8266_HEIGHT, ports };
+}
+
+export function boardPinAliasTitle(hardware: string | undefined, portId: string): string {
+  if ((hardware || '').toUpperCase() !== 'ESP8266') {
+    return portId;
+  }
+  const pin = ESP8266_PINS.find((item) => item.key === portId);
+  return pin ? `${pin.key} ${pin.alias}` : portId;
+}
+
 const DEFINITIONS: Record<ComponentKind, ComponentDefinition> = {
-  breadboard: {
-    width: 320,
-    height: 140,
-    ports: {
-      a1: { x: 42, y: 46, label: 'A1' },
-      a2: { x: 100, y: 46, label: 'A2' },
-      a3: { x: 158, y: 46, label: 'A3' },
-      a4: { x: 216, y: 46, label: 'A4' },
-      a5: { x: 274, y: 46, label: 'A5' },
-      b1: { x: 42, y: 94, label: 'B1' },
-      b2: { x: 100, y: 94, label: 'B2' },
-      b3: { x: 158, y: 94, label: 'B3' },
-      b4: { x: 216, y: 94, label: 'B4' },
-      b5: { x: 274, y: 94, label: 'B5' },
-    },
-  },
+  breadboard: breadboardBaseGeometry(10, 30),
   board: {
     width: 220,
     height: 150,
@@ -298,6 +503,13 @@ const DEFINITIONS: Record<ComponentKind, ComponentDefinition> = {
       D1: { x: 0, y: 95, label: 'D1' },
       D2: { x: 0, y: 125, label: 'D2' },
       A0: { x: 220, y: 35, label: 'A0' },
+      D0: { x: 0, y: 20, label: 'D0' },
+      D3: { x: 0, y: 110, label: 'D3' },
+      D4: { x: 0, y: 125, label: 'D4' },
+      D5: { x: 0, y: 140, label: 'D5' },
+      D6: { x: 0, y: 155, label: 'D6' },
+      D7: { x: 0, y: 170, label: 'D7' },
+      D8: { x: 0, y: 185, label: 'D8' },
     },
   },
   led: {
@@ -355,7 +567,35 @@ export function nextBendId(): string {
   return `bend-${Date.now().toString(36)}-${idCounter}`;
 }
 
-export function componentDefinition(kind: ComponentKind): ComponentDefinition {
+export function componentDefinition(
+  kind: ComponentKind,
+  properties?: WidgetProperties,
+  hardware?: string,
+): ComponentDefinition {
+  if (kind === 'breadboard') {
+    return breadboardGeometry(properties || defaultWidgetProperties('breadboard'));
+  }
+  if (kind === 'board' && (hardware || '').toUpperCase() === 'ESP8266') {
+    return esp8266BoardDefinition();
+  }
+  if (kind === 'board') {
+    const pins: Record<string, PortDefinition> = { ...DEFINITIONS.board.ports };
+    if ((hardware || '').toUpperCase() === 'ESP32_C3') {
+      let offset = 0;
+      for (const key of ['D0', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9', 'D10', 'RX', 'TX', 'EN', 'BOOT']) {
+        pins[key] = { x: offset % 2 === 0 ? 0 : 220, y: 20 + Math.floor(offset / 2) * 20, label: key };
+        offset += 1;
+      }
+    }
+    if ((hardware || '').toUpperCase() === 'RPI_PICO') {
+      let offset = 0;
+      for (const key of ['GP0', 'GP1', 'GP2', 'GP3', 'GP4', 'GP5', 'GP6', 'GP7', 'GP8', 'GP9', 'GP10', 'GP11', 'GP12', 'GP13', 'GP14', 'GP15', 'GP16', 'GP17', 'GP18', 'GP19', 'GP20', 'GP21', 'GP22', 'GP26', 'GP27', 'GP28', 'VBUS', 'VSYS', '3V3_EN', 'RUN']) {
+        pins[key] = { x: offset % 2 === 0 ? 0 : 220, y: 15 + Math.floor(offset / 2) * 16, label: key };
+        offset += 1;
+      }
+    }
+    return { ...DEFINITIONS.board, ports: pins };
+  }
   return DEFINITIONS[kind];
 }
 
@@ -501,8 +741,30 @@ export function rotateLocalPoint(
   };
 }
 
+export function resolvePortId(component: CircuitComponent, portId: string): string {
+  if (component.kind === 'breadboard') {
+    return portId.toUpperCase();
+  }
+  if (component.kind === 'board' && (component.hardware || '').toUpperCase() === 'ESP8266') {
+    if (portId === '3V3') return '3V3_1';
+    if (portId === 'GND') return 'GND1';
+  }
+  return portId;
+}
+
+export function canonicalEndpoint(
+  components: CircuitComponent[],
+  endpoint: WireEndpoint,
+): WireEndpoint {
+  const component = components.find((item) => item.id === endpoint.componentId);
+  if (!component) {
+    return endpoint;
+  }
+  return { ...endpoint, portId: resolvePortId(component, endpoint.portId) };
+}
+
 export function componentPorts(component: CircuitComponent): PositionedPort[] {
-  const definition = componentDefinition(component.kind);
+  const definition = componentDefinition(component.kind, component.properties, component.hardware);
   return Object.entries(definition.ports).map(([portId, port]) => {
     const rotated = rotateLocalPoint(
       port.x,
@@ -529,8 +791,9 @@ export function portPosition(
   if (!component) {
     return null;
   }
+  const resolved = resolvePortId(component, endpoint.portId);
   return (
-    componentPorts(component).find((port) => port.portId === endpoint.portId) || null
+    componentPorts(component).find((port) => port.portId === resolved) || null
   );
 }
 
@@ -594,21 +857,41 @@ function portKey(endpoint: WireEndpoint): string {
 
 function buildGraph(circuit: CircuitState, includeResistors: boolean): DisjointSet {
   const graph = new DisjointSet();
-  const connect = (a: WireEndpoint, b: WireEndpoint) => graph.union(portKey(a), portKey(b));
+  const connect = (a: WireEndpoint, b: WireEndpoint) =>
+    graph.union(portKey(canonicalEndpoint(circuit.components, a)), portKey(canonicalEndpoint(circuit.components, b)));
   for (const wire of circuit.wires) {
     connect(wire.from, wire.to);
   }
   for (const component of circuit.components) {
     if (component.kind === 'breadboard') {
-      const top = ['a1', 'a2', 'a3', 'a4', 'a5'];
-      const bottom = ['b1', 'b2', 'b3', 'b4', 'b5'];
-      for (const row of [top, bottom]) {
-        for (let index = 1; index < row.length; index += 1) {
+      const props = componentProperties(component);
+      const rows = clampBreadboardRows(props.rows ?? 10);
+      const columns = clampBreadboardColumns(props.columns ?? 30);
+      const topRows = Math.ceil(rows / 2);
+      const connectStrip = (pins: string[]) => {
+        for (let index = 1; index < pins.length; index += 1) {
           connect(
-            { componentId: component.id, portId: row[0] },
-            { componentId: component.id, portId: row[index] },
+            { componentId: component.id, portId: pins[0] },
+            { componentId: component.id, portId: pins[index] },
           );
         }
+      };
+      for (let column = 1; column <= columns; column += 1) {
+        connectStrip(
+          BREADBOARD_ROW_LETTERS.slice(0, topRows)
+            .split('')
+            .map((letter) => `${letter}${column}`),
+        );
+        connectStrip(
+          BREADBOARD_ROW_LETTERS.slice(topRows, rows)
+            .split('')
+            .map((letter) => `${letter}${column}`),
+        );
+      }
+      for (const prefix of ['T+', 'T-', 'B+', 'B-']) {
+        connectStrip(
+          Array.from({ length: BREADBOARD_RAIL_HOLES }, (_, index) => `${prefix}${index + 1}`),
+        );
       }
     } else if (component.kind === 'resistor') {
       const ohms = normalizeResistance(component);
@@ -649,8 +932,8 @@ export function simulateCircuit(circuit: CircuitState): SimulationState {
       });
     } else if (component.kind === 'board') {
       sources.push({
-        positive: { componentId: component.id, portId: '3V3' },
-        negative: { componentId: component.id, portId: 'GND' },
+        positive: { componentId: component.id, portId: resolvePortId(component, '3V3') },
+        negative: { componentId: component.id, portId: resolvePortId(component, 'GND') },
       });
     }
   }
@@ -714,8 +997,8 @@ export function defaultStarterCircuit(): CircuitState {
       {
         id: 'board-1',
         kind: 'board',
-        x: 70,
-        y: 90,
+        x: 30,
+        y: 70,
         rotation: 0,
         label: 'ESP8266',
         hardware: 'ESP8266',
@@ -724,17 +1007,23 @@ export function defaultStarterCircuit(): CircuitState {
       {
         id: 'breadboard-1',
         kind: 'breadboard',
-        x: 380,
-        y: 100,
+        x: 300,
+        y: 70,
         rotation: 0,
         label: 'Breadboard',
-        properties: { breadboardColor: 'white' },
+        properties: {
+          breadboardColor: 'white',
+          rows: 10,
+          columns: 30,
+          orientation: 'horizontal',
+          showLabels: true,
+        },
       },
       {
         id: 'resistor-1',
         kind: 'resistor',
-        x: 760,
-        y: 120,
+        x: 850,
+        y: 180,
         rotation: 0,
         label: '220 Ω',
         properties: { resistanceOhm: 220 },
@@ -742,8 +1031,8 @@ export function defaultStarterCircuit(): CircuitState {
       {
         id: 'led-1',
         kind: 'led',
-        x: 950,
-        y: 100,
+        x: 1040,
+        y: 160,
         rotation: 0,
         label: 'LED',
         properties: { color: 'red' },
@@ -751,8 +1040,8 @@ export function defaultStarterCircuit(): CircuitState {
       {
         id: 'button-1',
         kind: 'pushbutton',
-        x: 480,
-        y: 340,
+        x: 520,
+        y: 430,
         rotation: 0,
         label: 'Pulsante',
         pressed: false,
@@ -775,7 +1064,7 @@ export function defaultStarterCircuit(): CircuitState {
       {
         id: 'wire-3',
         from: { componentId: 'led-1', portId: 'k' },
-        to: { componentId: 'board-1', portId: 'GND' },
+        to: { componentId: 'board-1', portId: 'GND1' },
         color: '#16a34a',
       },
       {
@@ -787,7 +1076,7 @@ export function defaultStarterCircuit(): CircuitState {
       {
         id: 'wire-5',
         from: { componentId: 'button-1', portId: 'p2' },
-        to: { componentId: 'board-1', portId: 'GND' },
+        to: { componentId: 'board-1', portId: 'GND1' },
         color: '#16a34a',
       },
     ],
@@ -826,10 +1115,20 @@ export interface Point {
 }
 
 function defaultWireControls(start: Point, end: Point): { cp1: Point; cp2: Point } {
-  const dx = Math.max(40, Math.abs(end.x - start.x) * 0.45);
+  const distance = Math.hypot(end.x - start.x, end.y - start.y);
+  const sag = Math.min(50, Math.max(8, distance * 0.16));
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  if (Math.abs(dy) > Math.abs(dx) * 1.4) {
+    const side = dx >= 0 ? sag : -sag;
+    return {
+      cp1: { x: start.x + side, y: start.y + dy * 0.25 },
+      cp2: { x: end.x + side, y: end.y - dy * 0.25 },
+    };
+  }
   return {
-    cp1: { x: start.x + dx, y: start.y },
-    cp2: { x: end.x - dx, y: end.y },
+    cp1: { x: start.x + dx * 0.28, y: start.y + sag },
+    cp2: { x: end.x - dx * 0.28, y: end.y + sag },
   };
 }
 
@@ -934,6 +1233,43 @@ function distanceToSegment(point: Point, a: Point, b: Point): number {
   return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
 }
 
+export const MAX_WIRE_BENDS = 4;
+
+export function snapWirePoint(value: number): number {
+  return Math.round(value / 8) * 8;
+}
+
+export function wireCanAddBend(wire: CircuitWire): boolean {
+  return (wire.bends || []).length < MAX_WIRE_BENDS;
+}
+
+export function wireSegmentMidpoints(
+  start: Point,
+  end: Point,
+  bends: WireBend[] = [],
+): Array<{ segment: number; point: Point }> {
+  const points = wireAnchors(start, end, bends);
+  const midpoints: Array<{ segment: number; point: Point }> = [];
+  for (let index = 0; index < points.length - 1; index += 1) {
+    midpoints.push({
+      segment: index,
+      point: {
+        x: (points[index].x + points[index + 1].x) / 2,
+        y: (points[index].y + points[index + 1].y) / 2,
+      },
+    });
+  }
+  return midpoints;
+}
+
+export function replaceWireEndpoint(
+  wire: CircuitWire,
+  side: 'from' | 'to',
+  endpoint: WireEndpoint,
+): CircuitWire {
+  return { ...wire, [side]: { ...endpoint } };
+}
+
 export function insertWireBend(
   wire: CircuitWire,
   start: Point,
@@ -942,6 +1278,11 @@ export function insertWireBend(
   y: number,
 ): { wire: CircuitWire; bend: WireBend } {
   const bends = wire.bends || [];
+  const snappedX = snapWirePoint(x);
+  const snappedY = snapWirePoint(y);
+  if (bends.length >= MAX_WIRE_BENDS) {
+    return { wire, bend: bends[bends.length - 1] };
+  }
   const points = wireAnchors(start, end, bends);
   const point = { x, y };
   let segment = 0;
@@ -953,7 +1294,7 @@ export function insertWireBend(
       segment = index;
     }
   }
-  const bend: WireBend = { id: nextBendId(), x, y };
+  const bend: WireBend = { id: nextBendId(), x: snappedX, y: snappedY };
   const nextBends = [...bends];
   nextBends.splice(segment, 0, bend);
   return { wire: { ...wire, bends: nextBends }, bend };
@@ -964,11 +1305,14 @@ export function moveWireBend(
   bendId: string,
   x: number,
   y: number,
+  snap = false,
 ): CircuitWire {
+  const nextX = snap ? snapWirePoint(x) : x;
+  const nextY = snap ? snapWirePoint(y) : y;
   return {
     ...wire,
     bends: (wire.bends || []).map((bend) =>
-      bend.id === bendId ? { ...bend, x, y } : bend,
+      bend.id === bendId ? { ...bend, x: nextX, y: nextY } : bend,
     ),
   };
 }
@@ -985,13 +1329,17 @@ export function addWireBendAtMidpoint(
   start: Point,
   end: Point,
 ): { wire: CircuitWire; bend: WireBend } {
-  const midpoint = wireMidpoint(start, end, wire.bends || []);
+  const bends = wire.bends || [];
+  if (bends.length >= MAX_WIRE_BENDS) {
+    return { wire, bend: bends[bends.length - 1] };
+  }
+  const midpoint = wireMidpoint(start, end, bends);
   const bend: WireBend = {
     id: nextBendId(),
-    x: Math.round(midpoint.x / 5) * 5,
-    y: Math.round(midpoint.y / 5) * 5,
+    x: snapWirePoint(midpoint.x),
+    y: snapWirePoint(midpoint.y),
   };
-  return { wire: { ...wire, bends: [...(wire.bends || []), bend] }, bend };
+  return { wire: { ...wire, bends: [...bends, bend] }, bend };
 }
 
 export function findWireEndpoint(
@@ -1005,14 +1353,17 @@ export function findWireEndpoint(
 }
 
 export function normalizeCircuitState(circuit: CircuitState): CircuitState {
+  const components = circuit.components.map((component) => ({
+    ...component,
+    properties: componentProperties(component),
+  }));
   return {
-    components: circuit.components.map((component) => ({
-      ...component,
-      properties: componentProperties(component),
-    })),
+    components,
     wires: circuit.wires.map((wire) => ({
       ...wire,
-      bends: (wire.bends || []).map((bend) => ({ ...bend })),
+      from: canonicalEndpoint(components, wire.from),
+      to: canonicalEndpoint(components, wire.to),
+      bends: (wire.bends || []).slice(0, MAX_WIRE_BENDS).map((bend) => ({ ...bend })),
     })),
   };
 }

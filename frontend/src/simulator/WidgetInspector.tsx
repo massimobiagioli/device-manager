@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ToggleSwitch } from '../components/ToggleSwitch';
 import {
   BOARD_COLOR_OPTIONS,
   BREADBOARD_COLOR_OPTIONS,
@@ -6,8 +7,13 @@ import {
   VOLTAGE_OPTIONS,
   WIDGET_COLOR_OPTIONS,
   WIRE_COLOR_OPTIONS,
+  ESP8266_PINS,
   autoDerivedLabel,
   breadboardColorOption,
+  breadboardPinCount,
+  breadboardPinGroups,
+  clampBreadboardColumns,
+  clampBreadboardRows,
   componentDefinition,
   componentDisplayLabel,
   componentPorts,
@@ -16,6 +22,7 @@ import {
   defaultWidgetProperties,
   formatResistance,
   formatVoltage,
+  resolvePortId,
   updateWidgetProperties,
   widgetColorOption,
   wireColorLabel,
@@ -33,7 +40,9 @@ interface WidgetInspectorProps {
   component: CircuitComponent | null;
   wire: CircuitWire | null;
   components: CircuitComponent[];
+  wires: CircuitWire[];
   onUpdate: (next: CircuitComponent) => void;
+  onResizeBreadboard: (next: CircuitComponent, wireIds: string[]) => void;
   onUpdateWire: (next: CircuitWire) => void;
   onAddWireBend: () => void;
   onRemoveWireBend: (bendId: string) => void;
@@ -71,7 +80,9 @@ export function WidgetInspector({
   component,
   wire,
   components,
+  wires,
   onUpdate,
+  onResizeBreadboard,
   onUpdateWire,
   onAddWireBend,
   onRemoveWireBend,
@@ -80,6 +91,14 @@ export function WidgetInspector({
   onDelete,
 }: WidgetInspectorProps) {
   const [resistanceDraft, setResistanceDraft] = useState('220');
+  const [rowsDraft, setRowsDraft] = useState('10');
+  const [columnsDraft, setColumnsDraft] = useState('30');
+  const [pendingResize, setPendingResize] = useState<{
+    rows: number;
+    columns: number;
+    wireIds: string[];
+    removedCount: number;
+  } | null>(null);
 
   const componentId = component?.id;
   const resistance = component ? componentProperties(component).resistanceOhm || 220 : 220;
@@ -87,6 +106,17 @@ export function WidgetInspector({
   useEffect(() => {
     setResistanceDraft(String(resistance));
   }, [componentId, resistance]);
+
+  const breadboardRows = clampBreadboardRows(componentProperties(component || { kind: 'breadboard', id: '', x: 0, y: 0, rotation: 0 }).rows ?? 10);
+  const breadboardColumns = clampBreadboardColumns(componentProperties(component || { kind: 'breadboard', id: '', x: 0, y: 0, rotation: 0 }).columns ?? 30);
+
+  useEffect(() => {
+    if (component?.kind === 'breadboard') {
+      setRowsDraft(String(breadboardRows));
+      setColumnsDraft(String(breadboardColumns));
+      setPendingResize(null);
+    }
+  }, [componentId, component?.kind, breadboardRows, breadboardColumns]);
 
   if (!component && wire) {
     const bends = wire.bends || [];
@@ -190,7 +220,15 @@ export function WidgetInspector({
               </ol>
             )}
             <div className="button-row sim-wire-bend-actions">
-              <button type="button" className="secondary" onClick={onAddWireBend}>
+              <button
+                type="button"
+                className="secondary"
+                onClick={onAddWireBend}
+                disabled={bends.length >= 4}
+                title={
+                  bends.length >= 4 ? 'Massimo 4 pieghe per filo' : 'Aggiungi una piega'
+                }
+              >
                 Aggiungi piega
               </button>
               <button
@@ -238,8 +276,59 @@ export function WidgetInspector({
     props,
     component.hardware,
   );
-  const definition = componentDefinition(component.kind);
+  const definition = componentDefinition(
+    component.kind,
+    component.properties,
+    component.hardware,
+  );
   const portLabels = componentPorts(component).map((port) => port.label);
+
+  function applyBreadboardSize(rowsValue: number, columnsValue: number) {
+    if (!component || component.kind !== 'breadboard') {
+      return;
+    }
+    const rows = clampBreadboardRows(rowsValue);
+    const columns = clampBreadboardColumns(columnsValue);
+    if (rows === breadboardRows && columns === breadboardColumns) {
+      setRowsDraft(String(rows));
+      setColumnsDraft(String(columns));
+      return;
+    }
+    const nextPins = new Set(
+      breadboardPinGroups(rows, columns).flatMap((group) => group.pins),
+    );
+    const wireIds = wires
+      .filter((item) => {
+        const endpointUses = (endpoint: { componentId: string; portId: string }) =>
+          endpoint.componentId === component.id &&
+          !nextPins.has(resolvePortId(component, endpoint.portId));
+        return endpointUses(item.from) || endpointUses(item.to);
+      })
+      .map((item) => item.id);
+    const removedCount =
+      breadboardPinCount(breadboardRows, breadboardColumns) -
+      breadboardPinCount(rows, columns);
+    if (wireIds.length > 0) {
+      setPendingResize({ rows, columns, wireIds, removedCount });
+      return;
+    }
+    patchComponent({ rows, columns });
+  }
+
+  function confirmResize() {
+    if (!pendingResize) {
+      return;
+    }
+    if (!component) {
+      return;
+    }
+    const next = updateWidgetProperties(component, {
+      rows: pendingResize.rows,
+      columns: pendingResize.columns,
+    });
+    onResizeBreadboard(next, pendingResize.wireIds);
+    setPendingResize(null);
+  }
 
   function patchComponent(patch: Partial<WidgetProperties> & { label?: string }) {
     if (!component) {
@@ -333,6 +422,148 @@ export function WidgetInspector({
           </div>
         </div>
 
+        {component.kind === 'breadboard' && (
+          <>
+            <fieldset className="sim-property-group sim-breadboard-dimensions">
+              <legend>Dimensione (R × C)</legend>
+              <div className="sim-dimension-row">
+                <label htmlFor="breadboard-rows">
+                  Righe (R)
+                  <input
+                    id="breadboard-rows"
+                    type="number"
+                    min={2}
+                    max={10}
+                    step={1}
+                    value={rowsDraft}
+                    onChange={(event) => {
+                      const raw = event.target.value;
+                      setRowsDraft(raw);
+                      const parsed = Number(raw);
+                      if (raw.trim() !== '' && Number.isFinite(parsed)) {
+                        applyBreadboardSize(parsed, breadboardColumns);
+                      }
+                    }}
+                    onBlur={() => setRowsDraft(String(breadboardRows))}
+                  />
+                </label>
+                <span className="sim-dimension-times" aria-hidden="true">
+                  ×
+                </span>
+                <label htmlFor="breadboard-columns">
+                  Colonne (C)
+                  <input
+                    id="breadboard-columns"
+                    type="number"
+                    min={5}
+                    max={63}
+                    step={1}
+                    value={columnsDraft}
+                    onChange={(event) => {
+                      const raw = event.target.value;
+                      setColumnsDraft(raw);
+                      const parsed = Number(raw);
+                      if (raw.trim() !== '' && Number.isFinite(parsed)) {
+                        applyBreadboardSize(breadboardRows, parsed);
+                      }
+                    }}
+                    onBlur={() => setColumnsDraft(String(breadboardColumns))}
+                  />
+                </label>
+              </div>
+              <div className="sim-preset-row" role="group" aria-label="Dimensioni breadboard comuni">
+                {[
+                  { rows: 10, columns: 17 },
+                  { rows: 10, columns: 30 },
+                  { rows: 10, columns: 63 },
+                ].map((preset) => (
+                  <button
+                    key={`${preset.rows}x${preset.columns}`}
+                    type="button"
+                    className={`secondary sim-preset-button${
+                      breadboardRows === preset.rows &&
+                      breadboardColumns === preset.columns
+                        ? ' is-active'
+                        : ''
+                    }`}
+                    aria-pressed={
+                      breadboardRows === preset.rows &&
+                      breadboardColumns === preset.columns
+                    }
+                    onClick={() => applyBreadboardSize(preset.rows, preset.columns)}
+                  >
+                    {preset.rows} × {preset.columns}
+                  </button>
+                ))}
+              </div>
+              <p className="sim-property-help">
+                Dimensione {breadboardRows} × {breadboardColumns} ·{' '}
+                {breadboardPinCount(breadboardRows, breadboardColumns)} punti:{' '}
+                {breadboardRows * breadboardColumns} fori segnale + 100 fori binari (25 per
+                ciascuno dei 4 binari). Tutti i fori sono pin collegabili.
+              </p>
+              {pendingResize && (
+                <div className="sim-resize-warning" role="alert">
+                  <p>
+                    Ridimensionare la breadboard a {pendingResize.rows} ×{' '}
+                    {pendingResize.columns}? {pendingResize.wireIds.length}{' '}
+                    {pendingResize.wireIds.length === 1
+                      ? 'collegamento verrà eliminato'
+                      : 'collegamenti verranno eliminati'}{' '}
+                    perché usa fori rimossi.
+                  </p>
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        setPendingResize(null);
+                        setRowsDraft(String(breadboardRows));
+                        setColumnsDraft(String(breadboardColumns));
+                      }}
+                    >
+                      Annulla
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-danger"
+                      onClick={confirmResize}
+                    >
+                      Ridimensiona
+                    </button>
+                  </div>
+                </div>
+              )}
+            </fieldset>
+            <div className="sim-property-field">
+              <label htmlFor="breadboard-orientation">Orientamento</label>
+              <select
+                id="breadboard-orientation"
+                value={props.orientation || 'horizontal'}
+                onChange={(event) =>
+                  patchComponent({
+                    orientation:
+                      event.target.value === 'vertical' ? 'vertical' : 'horizontal',
+                  })
+                }
+              >
+                <option value="horizontal">Orizzontale</option>
+                <option value="vertical">Verticale</option>
+              </select>
+            </div>
+            <div className="sim-property-field">
+              <ToggleSwitch
+                id="breadboard-show-labels"
+                checked={props.showLabels !== false}
+                onChange={(checked) => patchComponent({ showLabels: checked })}
+                activeLabel="Etichette visibili"
+                inactiveLabel="Etichette nascoste"
+                ariaLabel="Mostra etichette breadboard"
+              />
+            </div>
+          </>
+        )}
+
         <div className="sim-property-field">
           <label htmlFor="widget-label">Nome widget</label>
           <input
@@ -387,7 +618,13 @@ export function WidgetInspector({
             )}
             <div>
               <dt>Pin</dt>
-              <dd>{portLabels.join(', ') || '—'}</dd>
+              <dd>
+                {component.kind === 'breadboard'
+                  ? `${breadboardPinCount(breadboardRows, breadboardColumns)} fori collegabili`
+                  : component.kind === 'board' && (component.hardware || '').toUpperCase() === 'ESP8266'
+                    ? '30 piedini · 2 file da 15'
+                    : portLabels.join(', ') || '—'}
+              </dd>
             </div>
             {component.kind === 'pushbutton' && (
               <div>
@@ -397,6 +634,56 @@ export function WidgetInspector({
             )}
           </dl>
         </section>
+
+        {component.kind === 'breadboard' && (
+          <details className="sim-pin-groups">
+            <summary>
+              Pin esposti · {breadboardPinCount(breadboardRows, breadboardColumns)}
+            </summary>
+            <div className="sim-pin-group-list">
+              {breadboardPinGroups(breadboardRows, breadboardColumns).map((group) => (
+                <div key={group.id} className="sim-pin-group">
+                  <strong>
+                    {group.label} <span className="muted">· {group.pins.length}</span>
+                  </strong>
+                  <div className="sim-pin-chip-row">
+                    {group.pins.map((pin) => (
+                      <span key={pin} className="sim-pin-chip">
+                        {pin}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+
+        {component.kind === 'board' && (
+          <div className="sim-pin-groups sim-board-pins">
+            <strong>
+              Pin esposti · {componentPorts(component).length}
+            </strong>
+            {(component.hardware || '').toUpperCase() === 'ESP8266' && (
+              <p className="sim-property-help">
+                30 piedini · 2 file da 15 · alimentazione, segnali, flash/SD, USB seriale.
+              </p>
+            )}
+            <div className="sim-pin-chip-row sim-pin-chip-scroll">
+              {(component.hardware || '').toUpperCase() === 'ESP8266'
+                ? ESP8266_PINS.map((pin) => (
+                    <span key={pin.key} className="sim-pin-chip">
+                      {pin.key} <span className="muted">{pin.alias}</span>
+                    </span>
+                  ))
+                : componentPorts(component).map((port) => (
+                    <span key={port.portId} className="sim-pin-chip">
+                      {port.label}
+                    </span>
+                  ))}
+            </div>
+          </div>
+        )}
 
         {component.kind === 'led' && (
           <fieldset className="sim-property-group">

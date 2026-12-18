@@ -707,3 +707,85 @@ def test_assistant_output_validator_retries_and_rejects_invalid_proposal(
         )
         assert response.status_code == 422
         assert response.json()["code"] == "assistant_invalid_proposal"
+
+
+def test_assistant_validates_breadboard_dimensions_and_dynamic_pins() -> None:
+    from app.assistant.schemas import AssistantProposal, AssistantTemplateInfo
+    from app.assistant.validation import validate_proposal
+
+    template = AssistantTemplateInfo(
+        hardware="ESP8266",
+        firmware_version="1.0.0",
+        language="c",
+        description="C template",
+    )
+    code = (
+        'static const char ROBOTFILE_YAML[] = "robotfile: \\"1\\"\\nname: bb\\n'
+        'hardware: ESP8266\\nfirmware_version: 1.0.0\\n";\n'
+        '#include "bsp.h"\nint main(void) { for (;;) { bsp_watchdog_kick(); } }'
+    )
+    proposal = AssistantProposal.model_validate(
+        {
+            "name": "Breadboard test",
+            "summary": "Test",
+            "hardware": "ESP8266",
+            "firmware_version": "1.0.0",
+            "language": "c",
+            "code": code,
+            "components": [
+                {
+                    "id": "board-1",
+                    "kind": "board",
+                    "x": 20,
+                    "y": 20,
+                    "rotation": 0,
+                    "hardware": "ESP8266",
+                    "properties": {"boardColor": "blue"},
+                },
+                {
+                    "id": "bb-1",
+                    "kind": "breadboard",
+                    "x": 300,
+                    "y": 40,
+                    "rotation": 0,
+                    "properties": {
+                        "breadboardColor": "white",
+                        "rows": 10,
+                        "columns": 30,
+                        "orientation": "horizontal",
+                        "showLabels": True,
+                    },
+                },
+            ],
+            "wires": [
+                {
+                    "id": "w1",
+                    "from": {"componentId": "board-1", "portId": "D4"},
+                    "to": {"componentId": "bb-1", "portId": "T+25"},
+                    "color": "#dc2626",
+                },
+                {
+                    "id": "w2",
+                    "from": {"componentId": "bb-1", "portId": "A1"},
+                    "to": {"componentId": "bb-1", "portId": "J30"},
+                    "color": "#16a34a",
+                },
+            ],
+        }
+    )
+    result = validate_proposal(proposal, [template])
+    # Only RobotFile coherence/compile errors are allowed here; breadboard pins must be accepted.
+    assert not any("T+25" in error or "J30" in error for error in result.errors)
+
+    bad_payload = proposal.model_dump(by_alias=True)
+    bad_payload["wires"] = [
+        {
+            "id": "w1",
+            "from": {"componentId": "board-1", "portId": "D4"},
+            "to": {"componentId": "bb-1", "portId": "A99"},
+            "color": "#dc2626",
+        }
+    ]
+    bad = AssistantProposal.model_validate(bad_payload)
+    bad_result = validate_proposal(bad, [template])
+    assert any("A99" in error and "inesistente" in error for error in bad_result.errors)

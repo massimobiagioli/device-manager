@@ -2,8 +2,8 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **211 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **75 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
+- **213 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **84 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -914,3 +914,23 @@ validation.
   ESLint/typecheck/build and base-path build green. No backend changes.
 
 - Live verification (commit `9b59540`, bundle `index-ojrt1GJa.js`): bundle contains `Tutte le proprietà`, `Proprietà generali`, `Posizione`, `Dimensioni`, `Rotazione`, `Identificativo`, `modello dal template firmware`, `A riposo`, `Premuto`, `Proprietà generali filo`; `/health` ok.
+
+
+## Breadboard full pins, ESP8266 30-pin board and flexible wires (2026-12-18)
+
+- Breadboard properties now carry `rows` (2..10) and `columns` (5..63) plus
+  `orientation`/`showLabels`; 10×30 = 400 pins (A1..J30 + 100 rail holes),
+  10×17 = 270, 10×63 = 730; all holes are visible and individually wireable
+  targets; inspector group `Dimensione (R × C)` with presets, derived count,
+  grouped pin list and resize confirmation removing only wires on removed holes.
+- ESP8266 board exposes complete NodeMCU/LoLin 30-pad pinout (2×15 unique keys
+  with GPIO aliases, tooltips, labels and inspector chip list); `3V3`/`GND`
+  legacy aliases map to `3V3_1`/`GND1`; backend accepts Dn, GPIO aliases and
+  numeric GPIO values.
+- Flexible wires: natural cubic sag, Catmull-Rom bends up to 4 on 8 px grid,
+  green endpoint handles for drag re-plug with snap ring, dashed + segment
+  handles to create/drag bends, keyboard nudging 8/1 px, live wire updates while
+  dragging components. Backend validates full breadboard/ESP8266 pins,
+  dimension bounds, wire bends max 4 and finite coordinates.
+- Tests: 213 Python / 84 frontend in 10 files green; ruff/ESLint/typecheck/build
+  and base-path build clean. Docs synced in Shared/device-manager.

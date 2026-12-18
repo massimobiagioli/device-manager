@@ -743,3 +743,237 @@ def test_catalog_hardware_codes_use_c_bare_metal_static_robotfile_and_require_ci
     assert body["hardware"] == "ESP32_C3"
     assert body["language"] == "c"
     assert body["compatible"] is True
+
+
+def test_breadboard_full_pins_and_wire_bend_validation(client, session_factory) -> None:
+    from app.persistence.models import Firmware, Hardware
+    from app.simulator.boards import breadboard_ports, component_ports, pin_exists
+
+    with session_factory() as session:
+        hw = Hardware(code="ESP8266", description="ESP8266 30-pin test", active=True)
+        session.add(hw)
+        session.flush()
+        session.add(
+            Firmware(
+                hardware_id=hw.id,
+                version="1.0.0",
+                description="ESP8266 C template",
+                active=True,
+            )
+        )
+        session.commit()
+
+    assert len(breadboard_ports(10, 30)) == 400
+    assert len(breadboard_ports(10, 17)) == 270
+    assert len(breadboard_ports(10, 63)) == 730
+    assert "A1" in breadboard_ports(10, 30)
+    assert "J30" in breadboard_ports(10, 30)
+    assert "T+25" in breadboard_ports(10, 30)
+    assert "B-1" in breadboard_ports(10, 30)
+    assert len(component_ports("breadboard", properties={"rows": 2, "columns": 5})) == 110
+
+    # ESP8266 30-pin NodeMCU/LoLin pinout + GPIO/legacy aliases
+    assert len(component_ports("board", "ESP8266")) == 30
+    for pin in (
+        "A0",
+        "RSV1",
+        "RSV2",
+        "SD0",
+        "SD1",
+        "SD2",
+        "SD3",
+        "CMD",
+        "CLK",
+        "GND1",
+        "GND4",
+        "3V3_1",
+        "3V3_3",
+        "EN",
+        "RST",
+        "VIN",
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7",
+        "D8",
+        "RX",
+        "TX",
+    ):
+        assert pin in component_ports("board", "ESP8266")
+    assert pin_exists("ESP8266", "GPIO2")
+    assert pin_exists("ESP8266", "D4")
+    assert pin_exists("ESP8266", 2)
+    assert not pin_exists("ESP8266", "GPIO99")
+    assert not pin_exists("ESP8266", "D99")
+
+    esp = _template(client, "ESP8266", "1.0.0")
+    code = esp["code"]
+
+    def compile_with(circuit: dict):
+        return client.post(
+            "/api/v1/simulator/compile",
+            json={
+                "hardware": "ESP8266",
+                "firmware_version": "1.0.0",
+                "language": "c",
+                "code": code,
+                "circuit": circuit,
+            },
+        ).json()
+
+    base_components = [
+        {
+            "id": "board-1",
+            "kind": "board",
+            "x": 20,
+            "y": 20,
+            "rotation": 0,
+            "hardware": "ESP8266",
+            "properties": {"boardColor": "blue"},
+        },
+        {
+            "id": "breadboard-1",
+            "kind": "breadboard",
+            "x": 300,
+            "y": 40,
+            "rotation": 0,
+            "properties": {"breadboardColor": "white", "rows": 10, "columns": 30},
+        },
+        {
+            "id": "led-1",
+            "kind": "led",
+            "x": 800,
+            "y": 80,
+            "rotation": 0,
+            "properties": {"color": "red"},
+        },
+    ]
+
+    full_pin_wires = [
+        {
+            "id": "w1",
+            "from": {"componentId": "board-1", "portId": "D4"},
+            "to": {"componentId": "led-1", "portId": "a"},
+            "color": "#dc2626",
+        },
+        {
+            "id": "w2",
+            "from": {"componentId": "board-1", "portId": "3V3"},
+            "to": {"componentId": "breadboard-1", "portId": "T+1"},
+            "color": "#dc2626",
+        },
+        {
+            "id": "w3",
+            "from": {"componentId": "board-1", "portId": "GND4"},
+            "to": {"componentId": "breadboard-1", "portId": "B-1"},
+            "color": "#16a34a",
+        },
+        {
+            "id": "w4",
+            "from": {"componentId": "board-1", "portId": "RSV1"},
+            "to": {"componentId": "breadboard-1", "portId": "A1"},
+            "color": "#0b5cad",
+        },
+        {
+            "id": "w5",
+            "from": {"componentId": "breadboard-1", "portId": "J30"},
+            "to": {"componentId": "breadboard-1", "portId": "T+25"},
+            "color": "#f59e0b",
+        },
+    ]
+    ok = compile_with({"components": base_components, "wires": full_pin_wires})
+    assert ok["success"] is True, ok["diagnostics"]
+
+    bad_board_pin = compile_with(
+        {
+            "components": base_components,
+            "wires": [
+                {
+                    "id": "w1",
+                    "from": {"componentId": "board-1", "portId": "Z99"},
+                    "to": {"componentId": "led-1", "portId": "a"},
+                    "color": "#dc2626",
+                },
+            ],
+        }
+    )
+    assert bad_board_pin["success"] is False
+    assert any("Z99" in d["message"] for d in bad_board_pin["diagnostics"])
+
+    bad_breadboard_pin = compile_with(
+        {
+            "components": base_components,
+            "wires": [
+                {
+                    "id": "w1",
+                    "from": {"componentId": "breadboard-1", "portId": "A31"},
+                    "to": {"componentId": "led-1", "portId": "a"},
+                    "color": "#dc2626",
+                },
+            ],
+        }
+    )
+    assert bad_breadboard_pin["success"] is False
+    assert any("A31" in d["message"] for d in bad_breadboard_pin["diagnostics"])
+
+    bad_rows = compile_with(
+        {
+            "components": [
+                {**base_components[0]},
+                {**base_components[1], "properties": {"rows": 11, "columns": 5}},
+            ],
+            "wires": [],
+        }
+    )
+    assert bad_rows["success"] is False
+    assert any("righe non valide" in d["message"] for d in bad_rows["diagnostics"])
+
+    bad_columns = compile_with(
+        {
+            "components": [
+                {**base_components[0]},
+                {**base_components[1], "properties": {"rows": 10, "columns": 4}},
+            ],
+            "wires": [],
+        }
+    )
+    assert bad_columns["success"] is False
+    assert any("colonne non valide" in d["message"] for d in bad_columns["diagnostics"])
+
+    five_bends = [{"id": f"bend-{i}", "x": 100 + i * 10, "y": 120 + i * 5} for i in range(5)]
+    too_many_bends = compile_with(
+        {
+            "components": base_components,
+            "wires": [
+                {
+                    "id": "w1",
+                    "from": {"componentId": "board-1", "portId": "D4"},
+                    "to": {"componentId": "led-1", "portId": "a"},
+                    "color": "#dc2626",
+                    "bends": five_bends,
+                },
+            ],
+        }
+    )
+    assert too_many_bends["success"] is False
+    assert any("massimo 4 pieghe" in d["message"] for d in too_many_bends["diagnostics"])
+
+    four_bends = compile_with(
+        {
+            "components": base_components,
+            "wires": [
+                {
+                    "id": "w1",
+                    "from": {"componentId": "board-1", "portId": "D4"},
+                    "to": {"componentId": "led-1", "portId": "a"},
+                    "color": "#dc2626",
+                    "bends": five_bends[:4],
+                },
+            ],
+        }
+    )
+    assert four_bends["success"] is True, four_bends["diagnostics"]

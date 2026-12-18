@@ -45,7 +45,6 @@ from app.assistant.schemas import (
     AssistantTemplateInfo,
 )
 from app.assistant.validation import (
-    COMPONENT_PORTS,
     normalize_proposal,
     validate_proposal,
 )
@@ -59,7 +58,7 @@ from app.simulator.service import (
 
 MAX_PROMPT_CHARS = 4000
 
-SYSTEM_INSTRUCTIONS = f"""
+SYSTEM_INSTRUCTIONS = """
 Sei l'assistente circuiti integrato nel simulatore di Device Manager.
 L'operatore descrive in linguaggio naturale il circuito che vuole o le modifiche da fare al
 progetto corrente; tu restituisci SEMPRE una proposta completa e pronta da revisionare, mai
@@ -76,10 +75,14 @@ REGOLE VINCOLANTI (la proposta viene rifiutata se non le rispetta):
    all'hardware scelto per il progetto. I fili devono usare pin esistenti nel pinout di quella
    board; non inventare pin o collegamenti.
 3. Widget supportati (kind) e porte valide:
-   - breadboard: porte {", ".join(COMPONENT_PORTS["breadboard"])}; proprietà breadboardColor
-     (white/black/blue).
-   - board: porte del pinout della board scelta (inclusi 3V3, GND, D1, D2, A0); proprietà
-     boardColor (blue/green/black).
+   - breadboard: fori di segnale `A1..J{R}` × colonne `1..{C}` (default 10×30 = 300 fori)
+     più 100 fori binari `T+1..25`, `T-1..25`, `B+1..25`, `B-1..25`; proprietà breadboardColor
+     (white/black/blue), rows (2..10), columns (5..63), orientation (horizontal/vertical),
+     showLabels (booleano). Usa solo fori esistenti per le dimensioni scelte.
+   - board: pinout completo della board scelta (ESP8266: 30 pin NodeMCU con chiavi uniche
+     A0, RSV1/2, SD0..SD3, CMD, CLK, GND1..4, 3V3_1..3, EN, RST, VIN, D0..D8, RX, TX e alias
+     GPIO; sono accettati anche 3V3 e GND come alias di 3V3_1/GND1); proprietà boardColor
+     (blue/green/black).
    - led: porte a, k; proprietà color (red/green/blue/yellow/white).
    - resistor: porte p1, p2; proprietà resistanceOhm (numero 1..1000000).
    - pushbutton: porte p1, p2; proprietà color e contactType (NO/NC); pressed booleano.
@@ -96,8 +99,8 @@ REGOLE VINCOLANTI (la proposta viene rifiutata se non le rispetta):
    canale e comando dichiarati (per esempio con costanti stringa C).
 5. Ogni filo ha id univoco, `from` e `to` con componentId/portId esistenti, colore esadecimale
    #RRGGBB (usa la palette blu #0b5cad, rosso #dc2626, verde #16a34a, giallo #f59e0b, viola
-   #7c3aed, azzurro #0891b2) e al massimo 6 bends {{id,x,y}}. Non collegare una porta a sé
-   stessa. Gli id dei componenti e dei fili devono essere unici.
+   #7c3aed, azzurro #0891b2) e al massimo 4 bends {id,x,y} (coordinate sulla griglia 8 px).
+   Non collegare una porta a sé stessa. Gli id dei componenti e dei fili devono essere unici.
 6. Posiziona i componenti sulla canvas 1200x760 con coordinate sensate e distanziate (griglia
    circa 10 px), evitando sovrapposizioni; usa rotation 0/90/180/270.
 7. Il campo `code` deve essere un progetto C11 bare-metal valido:
