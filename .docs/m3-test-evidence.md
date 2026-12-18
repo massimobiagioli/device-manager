@@ -2,8 +2,8 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **162 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **23 frontend tests passing** in 6 files; `npm run lint`, `npm run typecheck`,
+- **163 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **27 frontend tests passing** in 6 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -256,3 +256,24 @@ files**, lint/typecheck/build green; backend unchanged (162 Python tests).
 Live deploy `0a9af26`: console 200; bundles `index-CxrzY3yI.js` /
 `index-DDxcXA_-.css` contain the message details component and styles; live
 message API returns payloads that render collapsed by default.
+
+## Command confirmation simplification and RobotFile panel (2026-12-18)
+
+Owner feedback: confirmation showed "con parametri {}" for commands with no
+parameters, and a RobotFile view/download point was missing on the device page.
+
+- Confirmation now always reads `Confermi l'invio del comando <name>?`; actual
+  parameters appear in a separate `Parametri: ...` line only when present, never
+  `{}`. Command detail hides an empty parameters block; descriptor command list
+  drops the "senza parametri" suffix.
+- Device detail includes a visible **RobotFile** panel with download link to the
+  existing `.../descriptors/{descriptor_id}/robotfile` attachment endpoint and a
+  lazy-loaded collapsed viewer (loading/error/retry states, focusable scroll
+  region, pretty-printed JSON when source is JSON, YAML otherwise).
+- Backend download endpoint and test (`test_descriptor_robotfile_download`) verify
+  attachment headers, stored content, no token and 404s.
+- Frontend tests (27 / 6 files): no-params confirmation and non-empty parameter
+  line, RobotFile panel lazy fetch/download/region with YAML and JSON pretty
+  print, empty params omitted on CommandPage. Python: **163 tests** green;
+  ruff/eslint/typecheck/build green.
+- Live verification: recorded after Jenkins deployment of this change.

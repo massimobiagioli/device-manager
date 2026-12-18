@@ -364,3 +364,191 @@ describe('DevicePage message outcome filter', () => {
     });
   });
 });
+
+describe('DevicePage RobotFile panel', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the active RobotFile with download link and lazy content viewer', async () => {
+    const descriptorId = '22222222-2222-4222-8222-222222222222';
+    const rawRobotfile = `robotfile: "1"\nname: greenhouse-thermostat\ncommands:\n  - name: read_sensor\n`;
+    const device = {
+      id: DEVICE_ID,
+      hardware_uid: 'fake-ui-0001',
+      name: 'Serra',
+      hardware: 'esp32',
+      firmware_version: '1.0.0',
+      status: 'active',
+      online: true,
+      state: 'online',
+      last_seen_at: SENT_AT,
+      last_heartbeat_at: SENT_AT,
+      enrolled_at: ISSUED_AT,
+      updated_at: SENT_AT,
+      active_descriptor_id: descriptorId,
+      descriptor_version: 2,
+      active_descriptor: {
+        id: descriptorId,
+        version: 2,
+        schema_version: '1',
+        hardware: 'esp32',
+        firmware_version: '1.0.0',
+        content_hash: 'a'.repeat(64),
+        created_at: ISSUED_AT,
+        is_active: true,
+        parsed: {
+          robotfile: '1',
+          name: 'greenhouse-thermostat',
+          hardware: 'esp32',
+          firmware_version: '1.0.0',
+          heartbeat_interval_s: 30,
+          channels: [],
+          commands: [],
+        },
+      },
+      last_command: null,
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith(`/api/v1/devices/${DEVICE_ID}`)) {
+        return Promise.resolve(jsonResponse(device));
+      }
+      if (url.includes(`/api/v1/devices/${DEVICE_ID}/descriptors/${descriptorId}/robotfile`)) {
+        return Promise.resolve(
+          new Response(rawRobotfile, {
+            status: 200,
+            headers: { 'Content-Type': 'application/yaml; charset=utf-8' },
+          }),
+        );
+      }
+      if (url.includes(`/api/v1/devices/${DEVICE_ID}/commands`)) {
+        return Promise.resolve(jsonResponse({ items: [], total: 0, limit: 20, offset: 0 }));
+      }
+      if (url.includes(`/api/v1/devices/${DEVICE_ID}/messages`)) {
+        return Promise.resolve(jsonResponse({ items: [], total: 0, limit: 20, offset: 0 }));
+      }
+      return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[`/devices/${DEVICE_ID}`]}>
+        <Routes>
+          <Route path="/devices/:id" element={<DevicePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const heading = await screen.findByRole('heading', { name: 'RobotFile' });
+    const panel = heading.closest('section') as HTMLElement;
+    expect(within(panel).getByText(/greenhouse-thermostat · versione 2/)).toBeInTheDocument();
+    const download = within(panel).getByRole('link', { name: 'Scarica RobotFile' });
+    expect(download).toHaveAttribute(
+      'href',
+      `/api/v1/devices/${DEVICE_ID}/descriptors/${descriptorId}/robotfile`,
+    );
+    expect(download).toHaveAttribute('download', 'greenhouse-thermostat-v2.robot.yaml');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/robotfile'))).toBe(false);
+
+    await user.click(within(panel).getByText('Visualizza contenuto'));
+    expect(
+      await within(panel).findByRole('region', {
+        name: 'Contenuto RobotFile greenhouse-thermostat versione 2',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      await within(panel).findByText(/name: greenhouse-thermostat/),
+    ).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/robotfile'))).toBe(true);
+  });
+});
+describe('DevicePage RobotFile JSON viewer', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('pretty-prints a JSON RobotFile when expanded', async () => {
+    const descriptorId = '22222222-2222-4222-8222-222222222222';
+    const rawRobotfile = JSON.stringify({
+      robotfile: '1',
+      name: 'greenhouse-thermostat',
+      hardware: 'esp32',
+    });
+    const device = {
+      id: DEVICE_ID,
+      hardware_uid: 'fake-ui-0001',
+      name: 'Serra',
+      hardware: 'esp32',
+      firmware_version: '1.0.0',
+      status: 'active',
+      online: true,
+      state: 'online',
+      last_seen_at: SENT_AT,
+      last_heartbeat_at: SENT_AT,
+      enrolled_at: ISSUED_AT,
+      updated_at: SENT_AT,
+      active_descriptor_id: descriptorId,
+      descriptor_version: 1,
+      active_descriptor: {
+        id: descriptorId,
+        version: 1,
+        schema_version: '1',
+        hardware: 'esp32',
+        firmware_version: '1.0.0',
+        content_hash: 'b'.repeat(64),
+        created_at: ISSUED_AT,
+        is_active: true,
+        parsed: {
+          robotfile: '1',
+          name: 'greenhouse-thermostat',
+          hardware: 'esp32',
+          firmware_version: '1.0.0',
+          heartbeat_interval_s: 30,
+          channels: [],
+          commands: [],
+        },
+      },
+      last_command: null,
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith(`/api/v1/devices/${DEVICE_ID}`)) {
+        return Promise.resolve(jsonResponse(device));
+      }
+      if (url.includes(`/api/v1/devices/${DEVICE_ID}/descriptors/${descriptorId}/robotfile`)) {
+        return Promise.resolve(
+          new Response(rawRobotfile, {
+            status: 200,
+            headers: { 'Content-Type': 'application/yaml; charset=utf-8' },
+          }),
+        );
+      }
+      if (url.includes(`/api/v1/devices/${DEVICE_ID}/commands`)) {
+        return Promise.resolve(jsonResponse({ items: [], total: 0, limit: 20, offset: 0 }));
+      }
+      if (url.includes(`/api/v1/devices/${DEVICE_ID}/messages`)) {
+        return Promise.resolve(jsonResponse({ items: [], total: 0, limit: 20, offset: 0 }));
+      }
+      return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[`/devices/${DEVICE_ID}`]}>
+        <Routes>
+          <Route path="/devices/:id" element={<DevicePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const heading = await screen.findByRole('heading', { name: 'RobotFile' });
+    const panel = heading.closest('section') as HTMLElement;
+    await user.click(within(panel).getByText('Visualizza contenuto'));
+    const region = await within(panel).findByRole('region', {
+      name: /Contenuto RobotFile greenhouse-thermostat versione 1/,
+    });
+    expect(region.querySelector('pre')?.textContent).toContain('\n  "name": "greenhouse-thermostat"');
+  });
+});

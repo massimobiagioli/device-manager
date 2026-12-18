@@ -3,15 +3,19 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ApiError,
   getDevice,
+  getRobotfile,
   listCommands,
   listMessages,
   patchDeviceStatus,
+  robotfileDownloadUrl,
 } from '../api';
 import { CommandForm } from '../components/CommandForm';
 import { CommandStatusBadge, DeviceStatusBadge } from '../components/Badges';
 import { MessageDetails } from '../components/MessageDetails';
+import { ChevronRightIcon, DownloadIcon } from '../components/Icons';
 import {
   formatDate,
+  formatRobotFile,
   hardwareLabel,
   messageKindLabel,
   messageOutcomeLabel,
@@ -54,6 +58,10 @@ export function DevicePage() {
   const [busy, setBusy] = useState(false);
   const [statusConfirm, setStatusConfirm] = useState(false);
   const confirmStatusRef = useRef<HTMLButtonElement>(null);
+  const activeDescriptorId = device?.active_descriptor?.id ?? null;
+  const [robotfileText, setRobotfileText] = useState<string | null>(null);
+  const [robotfileError, setRobotfileError] = useState<string | null>(null);
+  const [robotfileLoading, setRobotfileLoading] = useState(false);
 
   const loadDevice = useCallback(async () => {
     try {
@@ -112,6 +120,12 @@ export function DevicePage() {
   }, [loadMessages]);
 
   useEffect(() => {
+    setRobotfileText(null);
+    setRobotfileError(null);
+    setRobotfileLoading(false);
+  }, [id, activeDescriptorId]);
+
+  useEffect(() => {
     if (statusConfirm) {
       confirmStatusRef.current?.focus();
     }
@@ -139,6 +153,25 @@ export function DevicePage() {
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [loadDevice, loadCommands, loadMessages]);
+
+  const loadRobotfile = useCallback(async () => {
+    const descriptorId = device?.active_descriptor?.id;
+    if (!device || !descriptorId) {
+      return;
+    }
+    setRobotfileLoading(true);
+    setRobotfileError(null);
+    try {
+      const content = await getRobotfile(device.id, descriptorId);
+      setRobotfileText(content);
+    } catch (err) {
+      setRobotfileError(
+        err instanceof ApiError ? err.message : 'Errore nel caricamento del RobotFile.',
+      );
+    } finally {
+      setRobotfileLoading(false);
+    }
+  }, [device]);
 
   function requestStatusChange() {
     setActionError(null);
@@ -210,6 +243,9 @@ export function DevicePage() {
     availableCommands.find((item) => item.name === effectiveName) || availableCommands[0];
   const nextStatusLabel = device.status === 'disabled' ? 'Abilita' : 'Disabilita';
   const messagesFiltersActive = Boolean(channelFilter || outcomeFilter);
+  const activeDescriptor = device.active_descriptor;
+  const robotfileName = descriptor?.name || 'robotfile';
+  const robotfileFilename = `${robotfileName}-v${activeDescriptor?.version ?? 1}.robot.yaml`;
 
   return (
     <section aria-labelledby="device-heading" className="stack">
@@ -374,6 +410,79 @@ export function DevicePage() {
             : 'I nuovi comandi potrebbero essere rifiutati finché il dispositivo non torna online.'}
         </div>
       )}
+
+
+      <section className="panel robotfile-panel" aria-labelledby="robotfile-heading">
+        <div className="section-header robotfile-header">
+          <div>
+            <h2 id="robotfile-heading">RobotFile</h2>
+            {activeDescriptor && descriptor ? (
+              <p className="muted robotfile-meta">
+                {descriptor.name} · versione {activeDescriptor.version} · hash{' '}
+                <code title={activeDescriptor.content_hash}>
+                  {activeDescriptor.content_hash.slice(0, 12)}…
+                </code>
+              </p>
+            ) : (
+              <p className="muted">Nessun RobotFile attivo per questo dispositivo.</p>
+            )}
+          </div>
+          {activeDescriptor && descriptor && (
+            <a
+              className="button-link secondary robotfile-download"
+              href={robotfileDownloadUrl(device.id, activeDescriptor.id)}
+              download={robotfileFilename}
+            >
+              <DownloadIcon />
+              Scarica RobotFile
+            </a>
+          )}
+        </div>
+        {activeDescriptor && descriptor && (
+          <details
+            className="robotfile-details"
+            onToggle={(event) => {
+              if (event.currentTarget.open && robotfileText === null && !robotfileLoading) {
+                void loadRobotfile();
+              }
+            }}
+          >
+            <summary className="robotfile-summary">
+              <span>Visualizza contenuto</span>
+              <ChevronRightIcon className="details-chevron" />
+            </summary>
+            <div className="robotfile-body">
+              {robotfileLoading && (
+                <p className="muted" role="status">
+                  Caricamento RobotFile...
+                </p>
+              )}
+              {robotfileError && (
+                <div className="error-banner" role="alert">
+                  <p>{robotfileError}</p>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => void loadRobotfile()}
+                  >
+                    Riprova
+                  </button>
+                </div>
+              )}
+              {robotfileText !== null && (
+                <div
+                  className="message-payload-wrap robotfile-content"
+                  role="region"
+                  aria-label={`Contenuto RobotFile ${descriptor.name} versione ${activeDescriptor.version}`}
+                  tabIndex={0}
+                >
+                  <pre className="message-payload">{formatRobotFile(robotfileText).content}</pre>
+                </div>
+              )}
+            </div>
+          </details>
+        )}
+      </section>
 
       <section className="panel command-panel" aria-labelledby="command-heading">
         <div className="section-header">
@@ -666,7 +775,7 @@ export function DevicePage() {
                       ? ` · parametri: ${command.params
                           .map((param) => `${param.name || param.key}:${param.type}`)
                           .join(', ')}`
-                      : ' · senza parametri'}
+                      : ''}
                   </li>
                 ))}
               </ul>

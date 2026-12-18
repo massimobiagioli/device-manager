@@ -119,6 +119,8 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   `{"status": "active"}`; disabled devices are never online and reject commands
   with 409; re-enabled devices stay offline until a new valid message.
 - `GET /api/v1/devices/{id}/descriptors` — immutable descriptor history metadata.
+- `GET /api/v1/devices/{id}/descriptors/{descriptor_id}/robotfile` — downloads
+  the stored RobotFile source as an attachment (`nosniff`, `no-store`).
 - `GET /api/v1/devices/{id}/messages` — recent messages; filters `kind`,
   `channel`, `outcome`, `from`, `to`; pagination.
 - `POST /api/v1/devices/{id}/commands` — body `{"name": "...", "params": {...}}`;
@@ -277,9 +279,10 @@ FastAPI (built into the image; Node is build-only and not present at runtime):
 
 - `/devices` — filters (status, online, hardware, firmware), pagination,
   online/offline/disabled badges, loading/empty/error states.
-- `/devices/:id` — state, active descriptor (channels, fields, commands),
-  disable/enable, command form with typed validation and confirmation, command
-  history and recent messages with channel filter.
+- `/devices/:id` — state, RobotFile view/download panel, active descriptor
+  (channels, fields, commands), disable/enable, command form with typed
+  validation and simplified confirmation, command history and recent messages
+  with channel filter.
 - `/commands/:id` — status timeline, params, result/error, late-result banner,
   `retry_of_id` audit link, explicit **Riprova comando** for failed/timeout
   (new `command_id`) and a "new command" link (no silent retry).

@@ -250,8 +250,12 @@ export function CommandPage() {
             </div>
           )}
         </dl>
-        <h3>Parametri</h3>
-        <pre className="code-block">{payloadPreview(command.params)}</pre>
+        {Object.keys(command.params).length > 0 && (
+          <>
+            <h3>Parametri</h3>
+            <pre className="code-block">{payloadPreview(command.params)}</pre>
+          </>
+        )}
         {command.result && (
           <>
             <h3>Risultato</h3>

@@ -287,9 +287,18 @@ export function CommandForm({ deviceId, command, onSubmitted }: CommandFormProps
         >
           <h3 id="command-confirm-title">Conferma invio</h3>
           <p>
-            Confermi l'invio del comando <strong>{command.name}</strong> con parametri{' '}
-            <code>{JSON.stringify(confirmPayload)}</code>?
+            Confermi l'invio del comando <strong>{command.name}</strong>?
           </p>
+          {Object.keys(confirmPayload).length > 0 && (
+            <p className="confirm-params">
+              Parametri:{' '}
+              <code>
+                {Object.entries(confirmPayload)
+                  .map(([key, value]) => `${key}: ${String(value)}`)
+                  .join(' · ')}
+              </code>
+            </p>
+          )}
           <div className="button-row">
             <button
               type="button"

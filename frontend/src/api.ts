@@ -134,6 +134,43 @@ export function listMessages(
   );
 }
 
+export function robotfileDownloadUrl(deviceId: string, descriptorId: string): string {
+  return apiUrl(
+    `/api/v1/devices/${encodeURIComponent(deviceId)}/descriptors/${encodeURIComponent(
+      descriptorId,
+    )}/robotfile`,
+  );
+}
+
+export async function getRobotfile(deviceId: string, descriptorId: string): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(robotfileDownloadUrl(deviceId, descriptorId), {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/yaml, text/yaml, text/plain' },
+    });
+  } catch {
+    throw new ApiError(0, {
+      title: 'Backend non raggiungibile',
+      detail: 'Impossibile contattare il servizio. Controlla la connessione e riprova.',
+      code: 'network_error',
+    });
+  }
+  if (!response.ok) {
+    let problem: ProblemDetails = {};
+    try {
+      const parsed = (await response.json()) as ProblemDetails;
+      if (parsed && typeof parsed === 'object') {
+        problem = parsed;
+      }
+    } catch {
+      problem = {};
+    }
+    throw new ApiError(response.status, problem);
+  }
+  return response.text();
+}
+
 export function createCommand(
   id: string,
   payload: { name: string; params: Record<string, unknown> },

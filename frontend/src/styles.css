@@ -871,6 +871,17 @@ button.refresh-button {
   margin: 0.25rem 0 0.85rem;
 }
 
+.confirm-panel .confirm-params {
+  margin-top: -0.35rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.confirm-params code {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .empty-state {
   background: var(--surface);
   border: 1.5px dashed var(--border-strong);
@@ -1324,6 +1335,73 @@ button.refresh-button {
   color: var(--error);
   font-size: 0.82rem;
   overflow-wrap: anywhere;
+}
+
+
+.robotfile-header {
+  align-items: flex-start;
+}
+
+.robotfile-meta {
+  margin: 0.2rem 0 0;
+}
+
+.robotfile-download {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+
+.robotfile-details {
+  margin-top: 0.85rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.robotfile-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  padding: 0.1rem 0.2rem;
+  border-radius: 8px;
+  color: var(--primary);
+  cursor: pointer;
+  font-weight: 750;
+  list-style: none;
+}
+
+.robotfile-summary::-webkit-details-marker {
+  display: none;
+}
+
+.robotfile-summary:hover {
+  text-decoration: underline;
+}
+
+.robotfile-details[open] .details-chevron {
+  transform: rotate(90deg);
+}
+
+.robotfile-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+.robotfile-content {
+  max-height: 360px;
+}
+
+@media (max-width: 640px) {
+  .robotfile-header {
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .robotfile-download {
+    width: 100%;
+  }
 }
 
 .descriptor-panel {

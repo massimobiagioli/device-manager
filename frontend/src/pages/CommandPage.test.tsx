@@ -94,3 +94,34 @@ describe('CommandPage retry', () => {
     });
   });
 });
+describe('CommandPage no-parameter command', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits the empty parameters block for a command with no params', async () => {
+    const command = {
+      ...FAILED_COMMAND,
+      id: '77777777-7777-4777-8777-777777777777',
+      name: 'read_sensor',
+      params: {},
+      status: 'succeeded',
+      error: null,
+      completed_at: '2026-12-17T10:00:04Z',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(jsonResponse(command)),
+    );
+    render(
+      <MemoryRouter initialEntries={['/commands/77777777-7777-4777-8777-777777777777']}>
+        <Routes>
+          <Route path="/commands/:id" element={<CommandPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Comando read_sensor' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Parametri' })).not.toBeInTheDocument();
+  });
+});

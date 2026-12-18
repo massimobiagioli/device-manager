@@ -388,6 +388,35 @@ def list_descriptors(
     )
 
 
+@router.get("/devices/{device_id}/descriptors/{descriptor_id}/robotfile")
+def download_robotfile(
+    device_id: uuid.UUID,
+    descriptor_id: uuid.UUID,
+    session: SessionDep,
+) -> Response:
+    device = _get_device_or_404(session, device_id)
+    descriptor = session.get(RobotFileVersion, descriptor_id)
+    if descriptor is None or descriptor.device_id != device.id:
+        raise ProblemException(
+            404,
+            "RobotFile not found",
+            f"Descriptor {descriptor_id} was not found for device {device_id}.",
+            "descriptor_not_found",
+        )
+    raw_name = str(descriptor.parsed.get("name") or "robotfile")
+    safe_name = raw_name if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", raw_name) else "robotfile"
+    filename = f"{safe_name}-v{descriptor.version}.robot.yaml"
+    return Response(
+        content=descriptor.raw_yaml,
+        media_type="application/yaml; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 def _parse_query_timestamp(value: str | None, name: str) -> datetime | None:
     if value is None:
         return None

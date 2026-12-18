@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 from app.messaging.worker import IngestWorker
-from app.persistence.models import Device
+from app.persistence.models import Device, RobotFileVersion
 from app.state.service import update_worker_heartbeat
 from tests.support import (
     MemoryQueue,
@@ -163,6 +163,41 @@ def test_empty_list_and_device_detail_after_enrollment(
     assert row["outcome"] == "ok"
     assert row["device_id"] == str(device_id)
     assert token not in response.text
+
+
+def test_descriptor_robotfile_download(client, settings, session_factory, robotfile, clock) -> None:
+    device_id, token, _ = _seed_enroll(session_factory, settings, robotfile, clock)
+    detail = client.get(f"/api/v1/devices/{device_id}").json()
+    descriptor_id = detail["active_descriptor"]["id"]
+
+    response = client.get(f"/api/v1/devices/{device_id}/descriptors/{descriptor_id}/robotfile")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/yaml")
+    assert (
+        response.headers["content-disposition"]
+        == 'attachment; filename="greenhouse-thermostat-v1.robot.yaml"'
+    )
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cache-control"] == "no-store"
+    assert "greenhouse-thermostat" in response.text
+    assert token not in response.text
+
+    with session_factory() as session:
+        stored = session.get(RobotFileVersion, uuid.UUID(descriptor_id))
+        assert stored is not None
+        assert response.text == stored.raw_yaml
+
+    missing = uuid.uuid4()
+    _assert_problem(
+        client.get(f"/api/v1/devices/{device_id}/descriptors/{missing}/robotfile"),
+        404,
+        "descriptor_not_found",
+    )
+    _assert_problem(
+        client.get(f"/api/v1/devices/{uuid.uuid4()}/descriptors/{descriptor_id}/robotfile"),
+        404,
+        "device_not_found",
+    )
 
 
 def test_device_filters_pagination_and_validation(

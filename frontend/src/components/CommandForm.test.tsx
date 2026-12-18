@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -48,6 +48,9 @@ describe('CommandForm confirmation', () => {
     await user.click(screen.getByRole('button', { name: 'Prepara comando' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Conferma invio' });
     expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("Confermi l'invio del comando set_led?");
+    expect(dialog).not.toHaveTextContent('con parametri');
+    expect(within(dialog).getByText(/Parametri/)).toHaveTextContent('on: true');
     expect(screen.getByRole('button', { name: 'Conferma invio' })).toHaveFocus();
 
     await user.keyboard('{Escape}');
@@ -66,5 +69,46 @@ describe('CommandForm confirmation', () => {
     expect(
       await screen.findByText('44444444-4444-4444-8444-444444444444'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('CommandForm confirmation without parameters', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('does not mention empty or braces for a command with no parameters', async () => {
+    const command: CommandDefinition = {
+      name: 'read_sensor',
+      description: 'Request an immediate sensor reading.',
+      timeout_s: 5,
+      params: [],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          command_id: '55555555-5555-4555-8555-555555555555',
+          status: 'pending',
+          expires_at: '2026-12-17T12:00:10Z',
+        }),
+        { status: 202, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <CommandForm deviceId={DEVICE_ID} command={command} onSubmitted={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Questo comando non richiede parametri.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Prepara comando' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Conferma invio' });
+    expect(dialog).toHaveTextContent("Confermi l'invio del comando read_sensor?");
+    expect(dialog).not.toHaveTextContent('con parametri');
+    expect(dialog).not.toHaveTextContent('{}');
+    expect(within(dialog).queryByText(/Parametri/)).not.toBeInTheDocument();
   });
 });
