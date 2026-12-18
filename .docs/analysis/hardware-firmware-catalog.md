@@ -163,3 +163,20 @@ of these requested fixtures.
 - Safe probes: invalid hardware POST `422 invalid_code`, missing firmware PATCH
   `404 firmware_not_found`, POST without CSRF `403`; catalog remains empty
   (no test rows inserted on live).
+
+## Live verification of seeded fixtures (2026-12-18, build #40)
+
+- Deployed `f43ee43` (merge `6259058` plus Neeskens fix aligning the M3 soak
+  dashboard coverage test with the BI namespace; build #40 SUCCESS), live
+  bundle `index-DfQn0wuY.js` / `index-U45dhOFG.css`.
+- `GET /api/v1/hardware` returns **2** active rows with deterministic IDs:
+  `ESP8266` (`Espressif ESP8266EX Wi-Fi SoC (released 2014)`) and `RPI_PICO`
+  (`Raspberry Pi Pico (RP2040, launched 2021)`).
+- `GET /api/v1/firmware` returns **4** active rows:
+  `ESP8266` `2.3.0` (`2016-06-23`) and `3.1.2` (`2023-03-20`), `RPI_PICO`
+  `1.0.0` (`2021-01-20`) and `2.3.1` (`2026-09-04`).
+- Device hardware filter accepts both fixture codes: `?hardware=ESP8266` and
+  `?hardware=RPI_PICO` return `200` with `total: 0` (no fixture devices
+  created). The two legacy live devices (`esp32` / `1.0.0`) remain `disabled`
+  and `compatible=false`, as ESP32 is not part of these fixtures.
+- `/health` is `ok` (database ok, queue ok, worker alive).

@@ -38,3 +38,16 @@ menu with all navigation items.
   navigation.
 - Frontend suite: **32 tests in 8 files**, lint/typecheck/build including
   `VITE_BASE_PATH=/device-manager/` green.
+
+## Live verification (2026-12-18, build #40)
+
+- Deployed commit `f43ee43` (includes `0ead461` sidebar and fixtures plus
+  Neeskens dashboard-test fix); console `HEAD https://magicbox.local/device-manager/`
+  returns `200`.
+- Live bundle `index-DfQn0wuY.js` contains `Apri menu`, `Chiudi menu`,
+  `Navigazione laterale`, `Operatività`, `Catalogo`, `Dispositivi`, `Hardware`,
+  `Firmware`, `nav-section-label` and `sidebar-backdrop`.
+- Live CSS `index-U45dhOFG.css` contains `.app-sidebar` (`width: 252px`,
+  sticky), `.mobile-topbar`, `.menu-toggle`, `.sidebar-backdrop`,
+  `.nav-section-label`, the minified breakpoint `@media (width<=900px)` and the
+  off-canvas transform `translate(-105%)` / open `translate(0)`.

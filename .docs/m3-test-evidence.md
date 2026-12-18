@@ -344,4 +344,13 @@ compatibility.
   covers the sidebar landmark, grouped links, active state and drawer
   accessibility. Frontend suite **32 tests / 8 files**.
 - Suites: **175 Python**, **32 frontend / 8 files**; ruff/eslint/typecheck/build
-  green. Live verification recorded after deployment.
+  green.
+- Live verification (build #40 SUCCESS, deployed `f43ee43`, bundle
+  `index-DfQn0wuY.js` / `index-U45dhOFG.css`): console `200`; hardware returns
+  2 seeded rows (`ESP8266`, `RPI_PICO`) and firmware 4 (`2.3.0`, `3.1.2`,
+  `1.0.0`, `2.3.1`) with active status/descriptions/dates; filters
+  `?hardware=ESP8266` and `?hardware=RPI_PICO` return 200 total 0; legacy
+  `esp32` live devices remain disabled/incompatible; bundle contains sidebar
+  labels/aria and CSS contains 252px sticky sidebar plus `@media
+  (width<=900px)` off-canvas drawer rules; `/health` ok. Neeskens fixed the
+  pre-existing M3 dashboard soak test in `f43ee43` (175 tests green).
