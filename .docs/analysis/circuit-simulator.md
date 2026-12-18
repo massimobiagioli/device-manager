@@ -428,3 +428,38 @@ On Simulator load (`SimulatorPage.loadData`):
   pin→pin con anteprima/snap/creazione, avvio del filo premendo vicino a un pin.
   Suite **103 frontend in 10 file** verde; ESLint/typecheck/build/base-path/ruff
   puliti.
+
+
+## Circuito di esempio riordinato e ripristino automatico (2026-12-18)
+
+- **Layout compatto e leggibile**: la board ESP8266 resta a sinistra (32,112),
+  la breadboard 10 × 30 è sotto la riga dei componenti (336,300), e resistenza
+  (344,124), pulsante (496,100) e LED (632,92) sono allineati in alto in ordine
+  di serie senza sovrapposizioni. I fili non attraversano più board e breadboard
+  in diagonale:
+  1. `3V3_2` (lato destro board) → resistenza `p1` (rosso);
+  2. resistenza `p2` → pulsante `p1` (giallo);
+  3. pulsante `p2` → LED `a` (blu);
+  4. LED `k` → binario negativo breadboard `T-15` (verde);
+  5. binario `T-1` → board `GND3` (verde).
+- **Pin di alimentazione equivalenti**: nel solver i pin ripetuti della board
+  (`3V3_1..3V3_3` e `GND1..GND4` per ESP8266) sono uniti nella stessa rete
+  elettrica, così il circuito funziona usando i pin del lato destro vicini ai
+  componenti e la breadboard. A riposo il LED è spento, premendo il pulsante si
+  accende, con STOP/Ripristina torna spento.
+- **Fili visibili sopra breadboard e componenti**: i fili ora sono disegnati dopo
+  i widget e prima dei pin, quindi i collegamenti ai fori della breadboard non
+  spariscono più sotto il corpo della board.
+- **Ripristino automatico del vecchio esempio**: al caricamento, i progetti
+  salvati con il vecchio circuito (sia quello sempre acceso sia quello serie
+  precedente, con le vecchie posizioni sparse) vengono riconosciuti da
+  `migrateLegacyStarterCircuit` e riportati al nuovo layout pulito, mantenendo
+  componenti extra, proprietà personalizzate, file progetto e progetto salvato.
+  I circuiti personalizzati con componenti spostati non vengono toccati;
+  `Carica esempio` ricarica comunque il circuito pulito.
+- **Test**: nuovo test di layout (posizioni, nessuna sovrapposizione, 5 fili
+  ordinati), test di migrazione dal vecchio layout serie con componente extra e
+  verifica che un circuito personalizzato spostato resti intatto; aggiornato il
+  test inspector per la nuova posizione LED (632,92). Suite **105 frontend in 10
+  file** e **214 Python** verdi; ESLint/typecheck/build/base-path/ruff/format
+  puliti.

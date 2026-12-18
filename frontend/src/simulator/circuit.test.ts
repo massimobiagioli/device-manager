@@ -18,6 +18,7 @@ import {
   defaultStarterCircuit,
   defaultWidgetProperties,
   insertWireBend,
+  migrateLegacyStarterCircuit,
   moveWireBend,
   normalizeCircuitState,
   paletteItems,
@@ -482,6 +483,148 @@ describe('flexible jumper wires', () => {
   });
 });
 
+
+describe('compact starter circuit layout', () => {
+  it('keeps all starter parts separate, top row compact and ground return on the breadboard rail', () => {
+    const circuit = defaultStarterCircuit();
+    const byId = (id: string) => {
+      const component = circuit.components.find((item) => item.id === id);
+      if (!component) {
+        throw new Error(`missing ${id}`);
+      }
+      return component;
+    };
+    expect(byId('board-1')).toMatchObject({ x: 32, y: 112 });
+    expect(byId('breadboard-1')).toMatchObject({ x: 336, y: 300 });
+    expect(byId('resistor-1')).toMatchObject({ x: 344, y: 124 });
+    expect(byId('button-1')).toMatchObject({ x: 496, y: 100 });
+    expect(byId('led-1')).toMatchObject({ x: 632, y: 92 });
+    const boxes = circuit.components.map((component) => {
+      const definition = componentDefinition(
+        component.kind,
+        component.properties,
+        component.hardware,
+      );
+      return {
+        id: component.id,
+        left: component.x,
+        top: component.y,
+        right: component.x + definition.width,
+        bottom: component.y + definition.height,
+      };
+    });
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i];
+        const b = boxes[j];
+        const overlaps =
+          a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        expect(overlaps, `${a.id} overlaps ${b.id}`).toBe(false);
+      }
+    }
+    expect(circuit.wires.map((wire) => wire.id)).toEqual([
+      'wire-1',
+      'wire-2',
+      'wire-3',
+      'wire-4',
+      'wire-5',
+    ]);
+    expect(circuit.wires[0]).toMatchObject({
+      from: { componentId: 'board-1', portId: '3V3_2' },
+      to: { componentId: 'resistor-1', portId: 'p1' },
+    });
+    expect(circuit.wires[3]).toMatchObject({
+      from: { componentId: 'led-1', portId: 'k' },
+      to: { componentId: 'breadboard-1', portId: 'T-15' },
+    });
+    expect(circuit.wires[4]).toMatchObject({
+      from: { componentId: 'breadboard-1', portId: 'T-1' },
+      to: { componentId: 'board-1', portId: 'GND3' },
+    });
+  });
+
+  it('migrates the previous spacious series starter layout and keeps custom extras', () => {
+    const existing = defaultStarterCircuit();
+    existing.components = existing.components.map((component) => {
+      const oldPositions: Record<string, { x: number; y: number }> = {
+        'board-1': { x: 30, y: 70 },
+        'breadboard-1': { x: 300, y: 70 },
+        'resistor-1': { x: 850, y: 180 },
+        'led-1': { x: 1040, y: 160 },
+        'button-1': { x: 520, y: 430 },
+      };
+      return oldPositions[component.id]
+        ? { ...component, ...oldPositions[component.id] }
+        : component;
+    });
+    existing.components.push({
+      id: 'led-extra',
+      kind: 'led',
+      x: 900,
+      y: 520,
+      rotation: 0,
+      label: 'LED extra',
+      properties: { color: 'blue' },
+    });
+    existing.wires = [
+      {
+        id: 'wire-1',
+        from: { componentId: 'board-1', portId: '3V3_1' },
+        to: { componentId: 'resistor-1', portId: 'p1' },
+        color: '#dc2626',
+      },
+      {
+        id: 'wire-2',
+        from: { componentId: 'resistor-1', portId: 'p2' },
+        to: { componentId: 'button-1', portId: 'p1' },
+        color: '#f59e0b',
+      },
+      {
+        id: 'wire-3',
+        from: { componentId: 'button-1', portId: 'p2' },
+        to: { componentId: 'led-1', portId: 'a' },
+        color: '#0b5cad',
+      },
+      {
+        id: 'wire-4',
+        from: { componentId: 'led-1', portId: 'k' },
+        to: { componentId: 'board-1', portId: 'GND1' },
+        color: '#16a34a',
+      },
+    ];
+    const migrated = migrateLegacyStarterCircuit(existing);
+    expect(migrated.components.find((item) => item.id === 'resistor-1')).toMatchObject({
+      x: 344,
+      y: 124,
+    });
+    expect(migrated.components.find((item) => item.id === 'board-1')).toMatchObject({
+      x: 32,
+      y: 112,
+    });
+    expect(migrated.components.find((item) => item.id === 'led-extra')).toMatchObject({
+      x: 900,
+      y: 520,
+    });
+    expect(migrated.wires).toHaveLength(5);
+    expect(migrated.wires.some((wire) => wire.to.portId === 'GND1')).toBe(false);
+    expect(simulateCircuit(migrated).litLeds['led-1']).toBe(false);
+    const pressed = {
+      ...migrated,
+      components: migrated.components.map((component) =>
+        component.id === 'button-1' ? { ...component, pressed: true } : component,
+      ),
+    };
+    expect(simulateCircuit(pressed).litLeds['led-1']).toBe(true);
+
+    const customMoved = {
+      ...existing,
+      components: existing.components.map((component) =>
+        component.id === 'board-1' ? { ...component, x: 48 } : component,
+      ),
+    };
+    expect(migrateLegacyStarterCircuit(customMoved)).toBe(customMoved);
+  });
+});
 
 describe('breadboard move group', () => {
   it('collects components wired to the breadboard, directly or transitively, but not boards', () => {

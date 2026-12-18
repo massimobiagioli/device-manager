@@ -975,7 +975,7 @@ describe('Widget properties inspector', () => {
     expect(within(general).getByText('LED')).toBeInTheDocument();
     expect(within(general).getByText('led-1')).toBeInTheDocument();
     expect(within(general).getByText(/Posizione/)).toBeInTheDocument();
-    expect(within(general).getByText(/X 1040 px · Y 160 px/)).toBeInTheDocument();
+    expect(within(general).getByText(/X 632 px · Y 92 px/)).toBeInTheDocument();
     expect(within(general).getByText(/70 × 90 px/)).toBeInTheDocument();
     expect(within(general).getByText(/^0°$/)).toBeInTheDocument();
     expect(within(general).getByText(/A, K/)).toBeInTheDocument();

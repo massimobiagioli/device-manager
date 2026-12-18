@@ -1012,6 +1012,7 @@ export function SimulatorPage() {
           <button
             type="button"
             className="secondary"
+            title="Ripristina il circuito di esempio: board, breadboard, resistenza, pulsante e LED"
             onClick={() => handleCircuitChange(defaultStarterCircuit())}
             disabled={sessionActive}
           >

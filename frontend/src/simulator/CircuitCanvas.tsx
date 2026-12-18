@@ -1546,6 +1546,17 @@ export function CircuitCanvas({
                 height={WORLD_HEIGHT}
                 fill="url(#circuit-grid)"
               />
+              {pendingPosition && pointerWorld && (
+                <path
+                  d={wirePath(pendingPosition, pointerWorld)}
+                  fill="none"
+                  stroke="#0b5cad"
+                  strokeWidth={3}
+                  strokeDasharray="8 6"
+                  pointerEvents="none"
+                />
+              )}
+              {circuit.components.map(renderComponent)}
               {circuit.wires.map((wire) => {
                 const endpoints = findWireEndpoint(circuit.components, wire);
                 if (!endpoints.start || !endpoints.end) {
@@ -1729,17 +1740,6 @@ export function CircuitCanvas({
                   </g>
                 );
               })}
-              {pendingPosition && pointerWorld && (
-                <path
-                  d={wirePath(pendingPosition, pointerWorld)}
-                  fill="none"
-                  stroke="#0b5cad"
-                  strokeWidth={3}
-                  strokeDasharray="8 6"
-                  pointerEvents="none"
-                />
-              )}
-              {circuit.components.map(renderComponent)}
               {circuit.components.flatMap((component) =>
                 componentPorts(component).map((port) => {
                   const endpoint = { componentId: port.componentId, portId: port.portId };

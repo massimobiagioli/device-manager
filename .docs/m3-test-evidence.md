@@ -1190,3 +1190,15 @@ validation.
   includes `sim-port-focus-ring` plus updated direct-pin hint; previous
   `index-7BE9LJ4U.js` no longer referenced; `/health` 200. No backend/DB/infra
   changes.
+
+
+## Circuito di esempio riordinato e ripristino automatico (2026-12-18)
+
+- Nuovo layout compatto series: board a sinistra, resistenza/pulsante/LED in riga
+  sopra la breadboard, ritorno LED→T-15→T-1→GND3; nessun incrocio diagonale,
+  parti non sovrapposte. Unione delle reti 3V3/GND ripetute della board nel
+  solver; fili renderizzati sopra breadboard/componenti. Migrazione automatica
+  dei vecchi circuiti starter spaziati (legacy e serie precedente) con extra
+  preservati; custom spostati intatti; Carica esempio aggiornato.
+- Test: **214 Python / 105 frontend in 10 file** verdi; ESLint/typecheck/build/
+  base-path/ruff/format puliti. Nessun backend/DB/infra/Gate P toccato.

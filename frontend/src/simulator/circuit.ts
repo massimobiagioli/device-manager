@@ -953,6 +953,20 @@ function buildGraph(circuit: CircuitState, includeResistors: boolean): DisjointS
           Array.from({ length: BREADBOARD_RAIL_HOLES }, (_, index) => `${prefix}${index + 1}`),
         );
       }
+    } else if (component.kind === 'board') {
+      // Physically repeated supply/ground pins on a board belong to the same
+      // electrical nets (e.g. ESP8266 3V3_1..3V3_3 and GND1..GND4).
+      for (const prefix of ['3V3', 'GND']) {
+        const matching = componentPorts(component)
+          .map((port) => port.portId)
+          .filter((portId) => portId.startsWith(prefix));
+        for (let index = 1; index < matching.length; index += 1) {
+          connect(
+            { componentId: component.id, portId: matching[0] },
+            { componentId: component.id, portId: matching[index] },
+          );
+        }
+      }
     } else if (component.kind === 'resistor') {
       const ohms = normalizeResistance(component);
       const conducts = includeResistors ? ohms > 0 : ohms <= 0;
@@ -1051,14 +1065,32 @@ export function rotateComponent(component: CircuitComponent): CircuitComponent {
   return { ...component, rotation: (component.rotation + 90) % 360 };
 }
 
+const STARTER_POSITIONS: Record<string, { x: number; y: number }> = {
+  // Compact series layout: board on the left, the three series elements in a
+  // neat row above the breadboard, negative return on the top rail.
+  'board-1': { x: 32, y: 112 },
+  'breadboard-1': { x: 336, y: 300 },
+  'resistor-1': { x: 344, y: 124 },
+  'button-1': { x: 496, y: 100 },
+  'led-1': { x: 632, y: 92 },
+};
+
+const LEGACY_STARTER_POSITIONS: Record<string, { x: number; y: number }> = {
+  'board-1': { x: 30, y: 70 },
+  'breadboard-1': { x: 300, y: 70 },
+  'resistor-1': { x: 850, y: 180 },
+  'led-1': { x: 1040, y: 160 },
+  'button-1': { x: 520, y: 430 },
+};
+
 export function defaultStarterCircuit(): CircuitState {
   return {
     components: [
       {
         id: 'board-1',
         kind: 'board',
-        x: 30,
-        y: 70,
+        x: STARTER_POSITIONS['board-1'].x,
+        y: STARTER_POSITIONS['board-1'].y,
         rotation: 0,
         label: 'ESP8266',
         hardware: 'ESP8266',
@@ -1067,8 +1099,8 @@ export function defaultStarterCircuit(): CircuitState {
       {
         id: 'breadboard-1',
         kind: 'breadboard',
-        x: 300,
-        y: 70,
+        x: STARTER_POSITIONS['breadboard-1'].x,
+        y: STARTER_POSITIONS['breadboard-1'].y,
         rotation: 0,
         label: 'Breadboard',
         properties: {
@@ -1082,8 +1114,8 @@ export function defaultStarterCircuit(): CircuitState {
       {
         id: 'resistor-1',
         kind: 'resistor',
-        x: 850,
-        y: 180,
+        x: STARTER_POSITIONS['resistor-1'].x,
+        y: STARTER_POSITIONS['resistor-1'].y,
         rotation: 0,
         label: '220 Ω',
         properties: { resistanceOhm: 220 },
@@ -1091,8 +1123,8 @@ export function defaultStarterCircuit(): CircuitState {
       {
         id: 'led-1',
         kind: 'led',
-        x: 1040,
-        y: 160,
+        x: STARTER_POSITIONS['led-1'].x,
+        y: STARTER_POSITIONS['led-1'].y,
         rotation: 0,
         label: 'LED',
         properties: { color: 'red' },
@@ -1100,8 +1132,8 @@ export function defaultStarterCircuit(): CircuitState {
       {
         id: 'button-1',
         kind: 'pushbutton',
-        x: 520,
-        y: 430,
+        x: STARTER_POSITIONS['button-1'].x,
+        y: STARTER_POSITIONS['button-1'].y,
         rotation: 0,
         label: 'Pulsante',
         pressed: false,
@@ -1111,7 +1143,7 @@ export function defaultStarterCircuit(): CircuitState {
     wires: [
       {
         id: 'wire-1',
-        from: { componentId: 'board-1', portId: '3V3' },
+        from: { componentId: 'board-1', portId: '3V3_2' },
         to: { componentId: 'resistor-1', portId: 'p1' },
         color: '#dc2626',
       },
@@ -1130,11 +1162,28 @@ export function defaultStarterCircuit(): CircuitState {
       {
         id: 'wire-4',
         from: { componentId: 'led-1', portId: 'k' },
-        to: { componentId: 'board-1', portId: 'GND1' },
+        to: { componentId: 'breadboard-1', portId: 'T-15' },
+        color: '#16a34a',
+      },
+      {
+        id: 'wire-5',
+        from: { componentId: 'breadboard-1', portId: 'T-1' },
+        to: { componentId: 'board-1', portId: 'GND3' },
         color: '#16a34a',
       },
     ],
   };
+}
+
+function canonicalWirePair(
+  circuit: CircuitState,
+  wire: CircuitWire,
+): [string, string] {
+  const from = canonicalEndpoint(circuit.components, wire.from);
+  const to = canonicalEndpoint(circuit.components, wire.to);
+  const left = `${from.componentId}:${from.portId}`;
+  const right = `${to.componentId}:${to.portId}`;
+  return left <= right ? [left, right] : [right, left];
 }
 
 function wireLinks(
@@ -1144,58 +1193,95 @@ function wireLinks(
   bId: string,
   bPort: string,
 ): boolean {
-  return circuit.wires.some(
-    (wire) =>
-      (wire.from.componentId === aId &&
-        wire.from.portId === aPort &&
-        wire.to.componentId === bId &&
-        wire.to.portId === bPort) ||
-      (wire.to.componentId === aId &&
-        wire.to.portId === aPort &&
-        wire.from.componentId === bId &&
-        wire.from.portId === bPort),
-  );
+  const a = canonicalEndpoint(circuit.components, { componentId: aId, portId: aPort });
+  const b = canonicalEndpoint(circuit.components, { componentId: bId, portId: bPort });
+  const pair = [`${a.componentId}:${a.portId}`, `${b.componentId}:${b.portId}`].sort();
+  return circuit.wires.some((wire) => {
+    const current = canonicalWirePair(circuit, wire);
+    return current[0] === pair[0] && current[1] === pair[1];
+  });
+}
+
+function isLegacyStarterLayout(circuit: CircuitState): boolean {
+  return Object.entries(LEGACY_STARTER_POSITIONS).every(([id, expected]) => {
+    const component = circuit.components.find((item) => item.id === id);
+    return Boolean(
+      component &&
+        component.x === expected.x &&
+        component.y === expected.y &&
+        component.rotation === 0,
+    );
+  });
+}
+
+function starterWireKeys(
+  circuit: CircuitState,
+  includesLegacyPattern: boolean,
+  seriesPattern: boolean,
+): Set<string> {
+  const keys = new Set<string>();
+  const add = (aId: string, aPort: string, bId: string, bPort: string) => {
+    const a = canonicalEndpoint(circuit.components, { componentId: aId, portId: aPort });
+    const b = canonicalEndpoint(circuit.components, { componentId: bId, portId: bPort });
+    keys.add([`${a.componentId}:${a.portId}`, `${b.componentId}:${b.portId}`].sort().join('|'));
+  };
+  add('board-1', '3V3', 'resistor-1', 'p1');
+  add('board-1', '3V3_2', 'resistor-1', 'p1');
+  add('resistor-1', 'p2', 'led-1', 'a');
+  add('led-1', 'k', 'board-1', 'GND');
+  add('button-1', 'p1', 'board-1', 'D1');
+  add('button-1', 'p2', 'board-1', 'GND');
+  add('resistor-1', 'p2', 'button-1', 'p1');
+  add('button-1', 'p2', 'led-1', 'a');
+  add('led-1', 'k', 'breadboard-1', 'T-15');
+  add('breadboard-1', 'T-1', 'board-1', 'GND3');
+  if (includesLegacyPattern) {
+    add('resistor-1', 'p2', 'led-1', 'a');
+  }
+  if (seriesPattern) {
+    add('resistor-1', 'p2', 'button-1', 'p1');
+  }
+  return keys;
 }
 
 /**
- * Migrates the old always-on starter circuit (LED wired directly to 3V3 and the
- * pushbutton wired to D1/GND) to the series toggle circuit. Custom circuits are
- * left untouched.
+ * Migrates the old always-on starter circuit and the previous sprawling series
+ * starter layout to the compact, readable series example, preserving custom
+ * components, properties, extra wires and project files.
  */
 export function migrateLegacyStarterCircuit(circuit: CircuitState): CircuitState {
-  const board = circuit.components.find((component) => component.kind === 'board');
-  const resistor = circuit.components.find((component) => component.kind === 'resistor');
-  const led = circuit.components.find((component) => component.kind === 'led');
-  const button = circuit.components.find((component) => component.kind === 'pushbutton');
-  if (!board || !resistor || !led || !button) {
+  const board = circuit.components.find((component) => component.id === 'board-1');
+  const breadboard = circuit.components.find(
+    (component) => component.id === 'breadboard-1',
+  );
+  const resistor = circuit.components.find((component) => component.id === 'resistor-1');
+  const led = circuit.components.find((component) => component.id === 'led-1');
+  const button = circuit.components.find((component) => component.id === 'button-1');
+  if (!board || !breadboard || !resistor || !led || !button) {
+    return circuit;
+  }
+  if (!isLegacyStarterLayout(circuit)) {
     return circuit;
   }
   const legacyPattern =
     wireLinks(circuit, resistor.id, 'p2', led.id, 'a') &&
     wireLinks(circuit, button.id, 'p1', board.id, 'D1') &&
     wireLinks(circuit, button.id, 'p2', board.id, 'GND1');
-  if (!legacyPattern) {
+  const previousSeriesPattern =
+    wireLinks(circuit, board.id, '3V3', resistor.id, 'p1') &&
+    wireLinks(circuit, resistor.id, 'p2', button.id, 'p1') &&
+    wireLinks(circuit, button.id, 'p2', led.id, 'a') &&
+    wireLinks(circuit, led.id, 'k', board.id, 'GND1');
+  if (!legacyPattern && !previousSeriesPattern) {
     return circuit;
   }
-  const boardSupplyPort = resolvePortId(board, '3V3');
-  const isLegacyStarterWire = (wire: CircuitWire): boolean => {
-    const pairKey = [
-      `${wire.from.componentId}:${wire.from.portId}`,
-      `${wire.to.componentId}:${wire.to.portId}`,
-    ].sort().join('|');
-    const legacyKeys = [
-      [`${board.id}:3V3`, `${resistor.id}:p1`],
-      [`${board.id}:${boardSupplyPort}`, `${resistor.id}:p1`],
-      [`${resistor.id}:p2`, `${led.id}:a`],
-      [`${led.id}:k`, `${board.id}:GND1`],
-      [`${button.id}:p1`, `${board.id}:D1`],
-      [`${button.id}:p2`, `${board.id}:GND1`],
-    ].map(([left, right]) => [left, right].sort().join('|'));
-    return legacyKeys.includes(pairKey);
-  };
-  const preserved = circuit.wires.filter((wire) => !isLegacyStarterWire(wire));
+  const starterKeys = starterWireKeys(circuit, legacyPattern, previousSeriesPattern);
+  const preserved = circuit.wires.filter((wire) => {
+    const [left, right] = canonicalWirePair(circuit, wire);
+    return !starterKeys.has(`${left}|${right}`);
+  });
   let nextId = 1;
-  const wireId = () => {
+  const nextWireId = () => {
     while (preserved.some((wire) => wire.id === `wire-${nextId}`)) {
       nextId += 1;
     }
@@ -1205,36 +1291,56 @@ export function migrateLegacyStarterCircuit(circuit: CircuitState): CircuitState
   };
   const wires: CircuitWire[] = [
     {
-      id: wireId(),
-      from: { componentId: board.id, portId: boardSupplyPort },
-      to: { componentId: resistor.id, portId: 'p1' },
+      id: nextWireId(),
+      from: { componentId: 'board-1', portId: '3V3_2' },
+      to: { componentId: 'resistor-1', portId: 'p1' },
       color: '#dc2626',
     },
     {
-      id: wireId(),
-      from: { componentId: resistor.id, portId: 'p2' },
-      to: { componentId: button.id, portId: 'p1' },
+      id: nextWireId(),
+      from: { componentId: 'resistor-1', portId: 'p2' },
+      to: { componentId: 'button-1', portId: 'p1' },
       color: '#f59e0b',
     },
     {
-      id: wireId(),
-      from: { componentId: button.id, portId: 'p2' },
-      to: { componentId: led.id, portId: 'a' },
+      id: nextWireId(),
+      from: { componentId: 'button-1', portId: 'p2' },
+      to: { componentId: 'led-1', portId: 'a' },
       color: '#0b5cad',
     },
     {
-      id: wireId(),
-      from: { componentId: led.id, portId: 'k' },
-      to: { componentId: board.id, portId: 'GND1' },
+      id: nextWireId(),
+      from: { componentId: 'led-1', portId: 'k' },
+      to: { componentId: 'breadboard-1', portId: 'T-15' },
+      color: '#16a34a',
+    },
+    {
+      id: nextWireId(),
+      from: { componentId: 'breadboard-1', portId: 'T-1' },
+      to: { componentId: 'board-1', portId: 'GND3' },
       color: '#16a34a',
     },
   ];
   return {
-    components: circuit.components.map((component) =>
-      component.id === button.id
-        ? { ...component, pressed: false, properties: { ...componentProperties(component), contactType: 'NO' } }
-        : component,
-    ),
+    components: circuit.components.map((component) => {
+      const position = STARTER_POSITIONS[component.id];
+      if (!position) {
+        return component;
+      }
+      if (component.id === 'button-1') {
+        return {
+          ...component,
+          ...position,
+          rotation: 0,
+          pressed: false,
+          properties: {
+            ...componentProperties(component),
+            contactType: 'NO',
+          },
+        };
+      }
+      return { ...component, ...position, rotation: 0 };
+    }),
     wires: [...preserved, ...wires],
   };
 }
