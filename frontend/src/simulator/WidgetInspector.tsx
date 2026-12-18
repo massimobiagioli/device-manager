@@ -5,6 +5,7 @@ import {
   RESISTOR_PRESETS,
   VOLTAGE_OPTIONS,
   WIDGET_COLOR_OPTIONS,
+  WIRE_COLOR_OPTIONS,
   autoDerivedLabel,
   breadboardColorOption,
   componentDisplayLabel,
@@ -15,9 +16,11 @@ import {
   formatVoltage,
   updateWidgetProperties,
   widgetColorOption,
+  wireColorLabel,
 } from './circuit';
 import type {
   CircuitComponent,
+  CircuitWire,
   ComponentKind,
   ContactType,
   WidgetColor,
@@ -26,8 +29,12 @@ import type {
 
 interface WidgetInspectorProps {
   component: CircuitComponent | null;
-  wireSelected: boolean;
+  wire: CircuitWire | null;
   onUpdate: (next: CircuitComponent) => void;
+  onUpdateWire: (next: CircuitWire) => void;
+  onAddWireBend: () => void;
+  onRemoveWireBend: (bendId: string) => void;
+  onStraightenWire: () => void;
   onRotate: () => void;
   onDelete: () => void;
 }
@@ -47,8 +54,12 @@ function PaletteSwatch({ color }: { color: string }) {
 
 export function WidgetInspector({
   component,
-  wireSelected,
+  wire,
   onUpdate,
+  onUpdateWire,
+  onAddWireBend,
+  onRemoveWireBend,
+  onStraightenWire,
   onRotate,
   onDelete,
 }: WidgetInspectorProps) {
@@ -61,6 +72,107 @@ export function WidgetInspector({
     setResistanceDraft(String(resistance));
   }, [componentId, resistance]);
 
+  if (!component && wire) {
+    const bends = wire.bends || [];
+    return (
+      <aside className="sim-inspector" aria-label="Proprietà filo">
+        <div className="sim-inspector-header">
+          <h3>Proprietà filo</h3>
+          <span className="badge badge-neutral">Filo</span>
+        </div>
+        <div className="sim-inspector-widget">
+          <div className="sim-inspector-title">
+            <span
+              className="sim-palette-glyph sim-wire-inspector-glyph"
+              aria-hidden="true"
+              style={{ background: wire.color }}
+            />
+            <div>
+              <strong>Filo {wireColorLabel(wire.color)}</strong>
+              <span className="muted sim-inspector-subtitle">
+                {bends.length === 0
+                  ? 'Nessuna piega'
+                  : `${bends.length} ${bends.length === 1 ? 'piega' : 'pieghe'}`}
+              </span>
+            </div>
+          </div>
+
+          <fieldset className="sim-property-group">
+            <legend>Colore filo</legend>
+            <div className="sim-swatch-grid">
+              {WIRE_COLOR_OPTIONS.map((option) => (
+                <button
+                  key={option.color}
+                  type="button"
+                  className={`sim-swatch-option${wire.color === option.color ? ' is-active' : ''}`}
+                  aria-pressed={wire.color === option.color}
+                  onClick={() => onUpdateWire({ ...wire, color: option.color })}
+                >
+                  <PaletteSwatch color={option.color} />
+                  <span>{option.label}</span>
+                </button>
+              ))}
+            </div>
+            <p className="sim-property-help">
+              Il colore del filo viene salvato nel progetto e usato anche nel Playbook.
+            </p>
+          </fieldset>
+
+          <div className="sim-property-group">
+            <span className="sim-property-legend">Pieghe del filo</span>
+            <p className="sim-property-help sim-wire-help">
+              Trascina il filo nella canvas per tirarlo e creare una piega. Trascina una maniglia
+              per spostarla, usa le frecce sulla maniglia per spostarla di 10 px (Maiusc per 2
+              px), doppio clic o Canc per rimuoverla.
+            </p>
+            {bends.length > 0 && (
+              <ol className="sim-wire-bend-list">
+                {bends.map((bend, index) => (
+                  <li key={bend.id}>
+                    <span>
+                      <strong>Piega {index + 1}</strong>
+                      <span className="muted">
+                        {' '}
+                        · {Math.round(bend.x)}, {Math.round(bend.y)}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      className="secondary sim-bend-remove"
+                      aria-label={`Rimuovi piega ${index + 1}`}
+                      onClick={() => onRemoveWireBend(bend.id)}
+                    >
+                      Rimuovi
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <div className="button-row sim-wire-bend-actions">
+              <button type="button" className="secondary" onClick={onAddWireBend}>
+                Aggiungi piega
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={onStraightenWire}
+                disabled={bends.length === 0}
+              >
+                Raddrizza filo
+              </button>
+            </div>
+          </div>
+
+          <div className="sim-inspector-actions">
+            <button type="button" className="secondary-danger" onClick={onDelete}>
+              Elimina filo
+            </button>
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
   if (!component) {
     return (
       <aside className="sim-inspector" aria-label="Proprietà widget">
@@ -71,11 +183,7 @@ export function WidgetInspector({
           <span className="sim-inspector-empty-icon" aria-hidden="true">
             ⚙
           </span>
-          <p>
-            {wireSelected
-              ? 'Hai selezionato un filo. Premi Elimina per rimuoverlo oppure seleziona un widget della palette nel circuito.'
-              : 'Seleziona un widget nel circuito per modificarne colore, valore e nome.'}
-          </p>
+          <p>Seleziona un widget nel circuito per modificarne colore, valore e nome.</p>
         </div>
       </aside>
     );

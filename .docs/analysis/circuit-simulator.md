@@ -29,8 +29,20 @@ and owner/security sign-off.
   - Select/move components by dragging, rotate 90° (toolbar or `R`), delete
     component/wire (toolbar or Delete/Backspace), pan canvas by dragging the
     background, zoom with buttons/wheel/reset (50%–200%).
-  - Wiring mode: click two ports to create a wire; Esc cancels; wires are
-    selectable/deletable and colored.
+  - Wiring mode: click two ports to create a wire (after completion the app
+    returns to select mode with the new wire selected); Esc cancels in wiring
+    mode; wires are selectable/deletable and colored.
+  - **Fili elastici**: in modalità Seleziona, trascinando il corpo di un filo
+    lo si tende e si crea una piega nel punto del puntatore (snap 5 px); il filo
+    segue il trascinamento con curva morbida attraverso le pieghe. Il filo
+    selezionato mostra maniglie circolari su ogni piega (trascinabili col
+    mouse, con frecce ±10 px, Maiusc+frecce ±2 px, Canc/Backspace rimuove la
+    piega, doppio clic rimuove la piega) e un punto `+` centrale per aggiungere
+    una piega. Il pannello **Proprietà filo** permette di cambiare il colore
+    (Blu, Rosso, Verde, Giallo, Viola, Azzurro), aggiungere una piega al punto
+    medio, rimuovere singole pieghe, raddrizzare il filo ed eliminarlo. Le
+    pieghe e il colore sono salvati nel progetto, nel payload di promozione e
+    nel Flash.
   - Solver: graph continuity over wires, breadboard strips (A row/B row),
     resistor/button internals; detects short circuit, LED lit with series
     resistor, LED without resistor warning, open/unpowered circuit; pushbutton
@@ -129,16 +141,21 @@ and owner/security sign-off.
 - Frontend: `src/simulator/circuit.test.ts` solver/geometry/palette and
   widget-property tests (defaults for every palette item, old-project
   normalization, auto/custom labels, NC pushbutton, invalid resistor warning);
+  `src/simulator/circuit.test.ts` also covers curved wire paths through bends,
+  midpoint handles, segment insertion/move/remove and wire colour options;
   `src/pages/SimulatorPage.test.tsx` template preload, palette add/drag-drop,
-  rotate/wiring/zoom, widget inspector editing for LED/resistor/breadboard/
+  rotate/wiring/zoom, elastic wire UI (body drag creates bend, handle drag and
+  keyboard move/remove, inspector colour/add/remove/straighten, persistence),
+  widget inspector editing for LED/resistor/breadboard/
   board/pushbutton/power with persisted properties, compile success/
   diagnostics/template switch, virtual device promotion/heartbeat/telemetry/
   incoming command ack/result, Flash wizard full walk; App route/menu test.
   Backend `tests/test_simulator.py` verifies widget properties survive
   promotion and Flash.
-- Totals: **192 Python tests**, **63 frontend tests in 10 files**;
+- Totals: **192 Python tests**, **67 frontend tests in 10 files**;
   ruff/ESLint/typecheck/`npm run build` and `VITE_BASE_PATH=/device-manager/`
   build green.
+- Live verification fili elastici: recorded after the elastic-wires deploy below.
 - Live verification widget proprietà (commit `559adb6`, bundle
   `index-GPf4GoEl.js` / `index-DCDnmEsU.css`): bundle e CSS contengono
   `Proprietà widget`, `Colore LED`, `Colore capsula`, `Tipo contatto`,

@@ -2484,6 +2484,114 @@ button.secondary-danger:hover:not(:disabled) {
   cursor: pointer;
 }
 
+.sim-canvas-surface:not(.is-wiring) .sim-wire-hit {
+  cursor: grab;
+}
+
+.sim-canvas-surface:not(.is-wiring) .sim-wire-hit:active {
+  cursor: grabbing;
+}
+
+.sim-wire-handle-ring {
+  fill: #ffffff;
+  stroke: var(--primary);
+  stroke-width: 2.5;
+}
+
+.sim-wire-handle-dot {
+  fill: var(--primary);
+  pointer-events: none;
+}
+
+.sim-wire-handle-plus {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.sim-wire-handle,
+.sim-wire-add-handle {
+  cursor: grab;
+  outline: none;
+}
+
+.sim-wire-handle:active,
+.sim-wire-add-handle:active {
+  cursor: grabbing;
+}
+
+.sim-wire-handle:hover .sim-wire-handle-ring,
+.sim-wire-add-handle:hover .sim-wire-handle-ring {
+  fill: #e0edf9;
+  stroke: #0b3c6b;
+}
+
+.sim-wire-handle:focus-visible .sim-wire-handle-ring,
+.sim-wire-add-handle:focus-visible .sim-wire-handle-ring {
+  stroke: #b45309;
+  stroke-width: 3;
+}
+
+.sim-wire-inspector-glyph {
+  border-radius: 999px;
+}
+
+.sim-property-legend {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 750;
+  color: #334155;
+}
+
+.sim-wire-help {
+  margin-top: 0;
+}
+
+.sim-wire-bend-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.sim-wire-bend-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 0.3rem 0.45rem;
+  font-size: 0.74rem;
+  background: var(--surface-soft);
+}
+
+.sim-bend-remove {
+  min-height: 44px;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.72rem;
+  flex: 0 0 auto;
+}
+
+.sim-wire-bend-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.sim-wire-bend-actions button {
+  min-height: 44px;
+  padding: 0.3rem 0.4rem;
+  font-size: 0.74rem;
+  box-shadow: none;
+}
+
 .sim-canvas-legend {
   position: absolute;
   left: 0.55rem;

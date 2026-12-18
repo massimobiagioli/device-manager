@@ -3,7 +3,7 @@
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
 - **192 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **63 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
+- **67 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -585,6 +585,14 @@ simulator and firmware RAD/IDE:
   3.3/5 V, breadboard white/black/blue body, board blue/green/black theme,
   custom name, reset/rotate/delete); legacy stored circuits normalize defaults;
   properties survive promotion/Flash circuit JSON.
+- **Elastic wires**: stretch a wire by dragging its body to create a bend
+  (5 px snap, smooth curve through waypoints), drag bend handles with pointer,
+  move with arrow keys (±10 px, Shift ±2 px), remove bend with Delete or
+  double-click, central `+` handle to add a bend, **Proprietà filo** inspector
+  with wire colour (Blu/Rosso/Verde/Giallo/Viola/Azzurro), Aggiungi piega,
+  Rimuovi piega, Raddrizza filo, Elimina filo; wires/colours/bends persist in
+  project, promotion, Flash and backend circuit JSON; wiring mode returns to
+  select with the new wire selected.
 - **Firmware templates and editor** (`SimulatorCodeEditor.tsx`,
   `app/simulator/templates.py`, `app/simulator/compiler.py`): templates
   generated per active catalog hardware/firmware (C++/Arduino for ESP boards,
@@ -613,8 +621,8 @@ simulator and firmware RAD/IDE:
   `src/simulator/circuit.test.ts` (7 solver/geometry tests) and
   `src/pages/SimulatorPage.test.tsx` (4 workspace/virtual/Flash tests) plus
   App route/menu test; widget inspector editing and persisted properties across
-  all palette widgets; total **192 Python tests** and **63 frontend tests in
-  10 files**; ruff/ESLint/typecheck/build green.
+  all palette widgets; elastic wire paths/bends/UI and persistence; total
+  **192 Python tests** and **67 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
 - Widget properties live evidence (commit `559adb6`, bundle
   `index-GPf4GoEl.js` / `index-DCDnmEsU.css`): inspector/property strings and
   classes present; `/health` ok; 6 templates, 0 simulator devices, 2 devices,

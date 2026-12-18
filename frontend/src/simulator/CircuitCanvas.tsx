@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type DragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
   type PointerEvent,
 } from 'react';
@@ -12,6 +13,7 @@ import { WidgetInspector } from './WidgetInspector';
 import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  addWireBendAtMidpoint,
   boardColorOption,
   breadboardColorOption,
   componentDefinition,
@@ -21,13 +23,18 @@ import {
   createComponentFromPalette,
   findWireEndpoint,
   formatVoltage,
+  insertWireBend,
+  moveWireBend,
   nextWireColor,
   nextWireId,
   paletteItems,
   portPosition,
+  removeWireBend,
   rotateComponent,
   simulateCircuit,
   widgetColorOption,
+  wireColorLabel,
+  wireMidpoint,
   wirePath,
   type PaletteItem,
 } from './circuit';
@@ -56,8 +63,9 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [pointerWorld, setPointerWorld] = useState<{ x: number; y: number } | null>(null);
   const dragRef = useRef<{
-    type: 'component' | 'pan';
+    type: 'component' | 'pan' | 'wire-pending' | 'wire-bend';
     id?: string;
+    bendId?: string;
     offsetX: number;
     offsetY: number;
     startX: number;
@@ -146,6 +154,121 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
         component.id === selectedId ? rotateComponent(component) : component,
       ),
     });
+  }
+
+  function updateWire(nextWire: CircuitWire) {
+    onChange({
+      ...circuit,
+      wires: circuit.wires.map((wire) => (wire.id === nextWire.id ? nextWire : wire)),
+    });
+  }
+
+  function handleAddWireBend() {
+    if (!selectedWire) {
+      return;
+    }
+    const endpoints = findWireEndpoint(circuit.components, selectedWire);
+    if (!endpoints.start || !endpoints.end) {
+      return;
+    }
+    const result = addWireBendAtMidpoint(selectedWire, endpoints.start, endpoints.end);
+    updateWire(result.wire);
+  }
+
+  function handleRemoveWireBend(bendId: string) {
+    if (!selectedWire) {
+      return;
+    }
+    updateWire(removeWireBend(selectedWire, bendId));
+  }
+
+  function handleStraightenWire() {
+    if (!selectedWire) {
+      return;
+    }
+    updateWire({ ...selectedWire, bends: [] });
+  }
+
+  function handleWirePointerDown(
+    event: PointerEvent<SVGPathElement>,
+    wire: CircuitWire,
+  ) {
+    if (mode !== 'select' || event.button !== 0) {
+      return;
+    }
+    event.stopPropagation();
+    setSelectedWireId(wire.id);
+    setSelectedId(null);
+    setPendingPort(null);
+    dragRef.current = {
+      type: 'wire-pending',
+      id: wire.id,
+      offsetX: 0,
+      offsetY: 0,
+      startX: event.clientX,
+      startY: event.clientY,
+      panX: pan.x,
+      panY: pan.y,
+    };
+  }
+
+  function handleWireBendPointerDown(
+    event: PointerEvent<SVGGElement>,
+    wire: CircuitWire,
+    bendId: string,
+    bendX: number,
+    bendY: number,
+  ) {
+    if (mode !== 'select' || event.button !== 0) {
+      return;
+    }
+    event.stopPropagation();
+    setSelectedWireId(wire.id);
+    setSelectedId(null);
+    const world = clientToWorld(event.clientX, event.clientY);
+    dragRef.current = {
+      type: 'wire-bend',
+      id: wire.id,
+      bendId,
+      offsetX: world.x - bendX,
+      offsetY: world.y - bendY,
+      startX: event.clientX,
+      startY: event.clientY,
+      panX: pan.x,
+      panY: pan.y,
+    };
+  }
+
+  function handleWireHandleKeyDown(
+    event: ReactKeyboardEvent<SVGGElement>,
+    wire: CircuitWire,
+    bendId: string,
+    bendX: number,
+    bendY: number,
+  ) {
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      event.stopPropagation();
+      updateWire(removeWireBend(wire, bendId));
+      return;
+    }
+    const step = event.shiftKey ? 2 : 10;
+    let dx = 0;
+    let dy = 0;
+    if (event.key === 'ArrowLeft') {
+      dx = -step;
+    } else if (event.key === 'ArrowRight') {
+      dx = step;
+    } else if (event.key === 'ArrowUp') {
+      dy = -step;
+    } else if (event.key === 'ArrowDown') {
+      dy = step;
+    }
+    if (dx !== 0 || dy !== 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      updateWire(moveWireBend(wire, bendId, bendX + dx, bendY + dy));
+    }
   }
 
   function addFromPalette(item: PaletteItem) {
@@ -248,6 +371,39 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
       setPan({ x: drag.panX + dx, y: drag.panY + dy });
       return;
     }
+    if (drag.type === 'wire-pending' && drag.id) {
+      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) {
+        return;
+      }
+      const wire = circuit.wires.find((item) => item.id === drag.id);
+      const endpoints = wire ? findWireEndpoint(circuit.components, wire) : null;
+      if (!wire || !endpoints?.start || !endpoints?.end) {
+        dragRef.current = null;
+        return;
+      }
+      const x = Math.round(world.x / 5) * 5;
+      const y = Math.round(world.y / 5) * 5;
+      const result = insertWireBend(wire, endpoints.start, endpoints.end, x, y);
+      updateWire(result.wire);
+      dragRef.current = {
+        ...drag,
+        type: 'wire-bend',
+        bendId: result.bend.id,
+        offsetX: 0,
+        offsetY: 0,
+      };
+      return;
+    }
+    if (drag.type === 'wire-bend' && drag.id && drag.bendId) {
+      const wire = circuit.wires.find((item) => item.id === drag.id);
+      if (!wire) {
+        return;
+      }
+      const x = Math.round((world.x - drag.offsetX) / 5) * 5;
+      const y = Math.round((world.y - drag.offsetY) / 5) * 5;
+      updateWire(moveWireBend(wire, drag.bendId, x, y));
+      return;
+    }
     if (drag.type === 'component' && drag.id) {
       const x = Math.round((world.x - drag.offsetX) / 10) * 10;
       const y = Math.round((world.y - drag.offsetY) / 10) * 10;
@@ -290,6 +446,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
     setPendingPort(null);
     setSelectedWireId(wire.id);
     setSelectedId(null);
+    setMode('select');
   }
 
   function adjustZoom(delta: number, clientX?: number, clientY?: number) {
@@ -784,16 +941,21 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
                 if (!endpoints.start || !endpoints.end) {
                   return null;
                 }
-                const path = wirePath(endpoints.start, endpoints.end);
+                const bends = wire.bends || [];
+                const path = wirePath(endpoints.start, endpoints.end, bends);
                 const selected = wire.id === selectedWireId;
+                const midpoint = selected
+                  ? wireMidpoint(endpoints.start, endpoints.end, bends)
+                  : null;
                 return (
-                  <g key={wire.id} className="sim-wire">
+                  <g key={wire.id} className="sim-wire" data-wire-id={wire.id}>
                     <path
                       d={path}
                       fill="none"
                       stroke="transparent"
                       strokeWidth={16}
                       className="sim-wire-hit"
+                      onPointerDown={(event) => handleWirePointerDown(event, wire)}
                       onClick={(event) => {
                         event.stopPropagation();
                         if (mode === 'select') {
@@ -836,6 +998,72 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
                       fill={wire.color}
                       pointerEvents="none"
                     />
+                    {selected && mode === 'select' && bends.length === 0 && midpoint && (
+                      <g
+                        className="sim-wire-add-handle"
+                        transform={`translate(${midpoint.x} ${midpoint.y})`}
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Aggiungi piega al filo"
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleAddWireBend();
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            handleAddWireBend();
+                          }
+                        }}
+                      >
+                        <circle r={15} fill="transparent" />
+                        <circle r={10} className="sim-wire-handle-ring" />
+                        <path d="M -4 0 L 4 0 M 0 -4 L 0 4" className="sim-wire-handle-plus" />
+                        <title>Trascina il filo o clicca per aggiungere una piega</title>
+                      </g>
+                    )}
+                    {selected &&
+                      mode === 'select' &&
+                      bends.map((bend, index) => (
+                        <g
+                          key={bend.id}
+                          className="sim-wire-handle sim-wire-bend-handle"
+                          transform={`translate(${bend.x} ${bend.y})`}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Piega ${index + 1} del filo ${wireColorLabel(wire.color)}. Frecce per spostare, Canc per rimuovere.`}
+                          data-bend-id={bend.id}
+                          data-wire-id={wire.id}
+                          onPointerDown={(event) =>
+                            handleWireBendPointerDown(
+                              event,
+                              wire,
+                              bend.id,
+                              bend.x,
+                              bend.y,
+                            )
+                          }
+                          onDoubleClick={(event) => {
+                            event.stopPropagation();
+                            updateWire(removeWireBend(wire, bend.id));
+                          }}
+                          onKeyDown={(event) =>
+                            handleWireHandleKeyDown(
+                              event,
+                              wire,
+                              bend.id,
+                              bend.x,
+                              bend.y,
+                            )
+                          }
+                        >
+                          <circle r={16} fill="transparent" />
+                          <circle r={9} className="sim-wire-handle-ring" />
+                          <circle r={3} className="sim-wire-handle-dot" />
+                        </g>
+                      ))}
                   </g>
                 );
               })}
@@ -901,12 +1129,12 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
             ? pendingPort
               ? 'Seleziona il secondo foro/pin per completare il filo. Esc annulla.'
               : 'Seleziona il primo foro/pin da collegare.'
-            : 'Trascina i componenti per spostarli, clicca un pulsante per premerlo, usa Ruota o R, Elimina o Backspace. Seleziona un widget per modificarne le proprietà. Rotella per zoom.'}
+            : 'Trascina i componenti per spostarli, clicca un pulsante per premerlo. Per piegare un filo trascinalo: compare una maniglia da spostare. Seleziona un widget o un filo per modificarne le proprietà. Rotella per zoom.'}
         </p>
       </div>
       <WidgetInspector
         component={selectedComponent}
-        wireSelected={Boolean(selectedWire)}
+        wire={selectedWire}
         onUpdate={(next) => {
           onChange({
             ...circuit,
@@ -915,6 +1143,10 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
             ),
           });
         }}
+        onUpdateWire={updateWire}
+        onAddWireBend={handleAddWireBend}
+        onRemoveWireBend={handleRemoveWireBend}
+        onStraightenWire={handleStraightenWire}
         onRotate={rotateSelected}
         onDelete={deleteSelection}
       />

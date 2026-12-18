@@ -44,11 +44,18 @@ export interface WireEndpoint {
   portId: string;
 }
 
+export interface WireBend {
+  id: string;
+  x: number;
+  y: number;
+}
+
 export interface CircuitWire {
   id: string;
   from: WireEndpoint;
   to: WireEndpoint;
   color: string;
+  bends?: WireBend[];
 }
 
 export interface CircuitState {

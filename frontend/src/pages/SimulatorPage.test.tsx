@@ -579,3 +579,119 @@ describe('Widget properties inspector', () => {
     });
   });
 });
+
+
+describe('Elastic wire stretching', () => {
+  it('stretches, colours, moves by keyboard, bends from the inspector and straightens a wire', async () => {
+    makeFetch();
+    const user = userEvent.setup();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const svg = container.querySelector('.sim-svg') as SVGSVGElement;
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 1200,
+      bottom: 760,
+      width: 1200,
+      height: 760,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    const storedProject = () =>
+      JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as {
+        wires?: Array<{
+          id: string;
+          color: string;
+          bends?: Array<{ id: string; x: number; y: number }>;
+        }>;
+      };
+    const lastWire = () => {
+      const wires = storedProject().wires || [];
+      return wires[wires.length - 1];
+    };
+
+    // Create a new wire by clicking two ports.
+    await user.click(screen.getByRole('button', { name: 'Collega fili' }));
+    const wireCountBefore = storedProject().wires?.length || 0;
+    fireEvent.click(
+      container.querySelector('[data-port-component="led-1"][data-port-id="a"]') as Element,
+    );
+    fireEvent.click(
+      container.querySelector(
+        '[data-port-component="button-1"][data-port-id="p1"]',
+      ) as Element,
+    );
+    await waitFor(() => expect(storedProject().wires?.length).toBe(wireCountBefore + 1));
+    expect(screen.getByRole('complementary', { name: 'Proprietà filo' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Seleziona' }));
+    const wireId = lastWire().id;
+
+    // Stretch the wire body: a bend is created at the pointer and follows the drag.
+    const wireGroup = container.querySelector(`[data-wire-id="${wireId}"]`) as Element;
+    const hitPath = wireGroup.querySelector('.sim-wire-hit') as Element;
+    fireEvent.pointerDown(hitPath, { button: 0, clientX: 400, clientY: 300 });
+    fireEvent.pointerMove(svg, { clientX: 430, clientY: 330 });
+    fireEvent.pointerUp(svg);
+    await waitFor(() => {
+      const bends = lastWire().bends || [];
+      expect(bends).toHaveLength(1);
+      expect(bends[0]).toMatchObject({ x: 430, y: 330 });
+    });
+
+    // Drag the handle to move the bend.
+    const handle = container.querySelector('.sim-wire-bend-handle') as Element;
+    expect(
+      screen.getByRole('button', {
+        name: /Piega 1 del filo .*Frecce per spostare, Canc per rimuovere/,
+      }),
+    ).toBe(handle);
+    fireEvent.pointerDown(handle, { button: 0, clientX: 430, clientY: 330 });
+    fireEvent.pointerMove(svg, { clientX: 470, clientY: 360 });
+    fireEvent.pointerUp(svg);
+    await waitFor(() => expect(lastWire().bends?.[0]).toMatchObject({ x: 470, y: 360 }));
+
+    // Keyboard: arrows move the bend, Delete removes only the bend (not the wire).
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    await waitFor(() => expect(lastWire().bends?.[0].x).toBe(480));
+    fireEvent.keyDown(handle, { key: 'ArrowDown', shiftKey: true });
+    await waitFor(() => expect(lastWire().bends?.[0].y).toBe(362));
+
+    // Colour property changed from the wire inspector.
+    const inspector = screen.getByRole('complementary', { name: 'Proprietà filo' });
+    const wireColors = within(inspector).getByRole('group', { name: 'Colore filo' });
+    await user.click(within(wireColors).getByRole('button', { name: 'Rosso' }));
+    await waitFor(() => expect(lastWire().color).toBe('#dc2626'));
+    expect(
+      (container.querySelector(`[data-wire-id="${wireId}"]`) as Element).querySelector(
+        'path[stroke="#dc2626"]',
+      ),
+    ).not.toBeNull();
+
+    // Remove the bend by keyboard and add it again from the inspector button.
+    fireEvent.keyDown(handle, { key: 'Delete' });
+    await waitFor(() => expect(lastWire().bends || []).toHaveLength(0));
+    expect(storedProject().wires?.some((item) => item.id === wireId)).toBe(true);
+    expect(container.querySelector('.sim-wire-bend-handle')).toBeNull();
+    expect(container.querySelector('.sim-wire-add-handle')).not.toBeNull();
+
+    await user.click(within(inspector).getByRole('button', { name: 'Aggiungi piega' }));
+    await waitFor(() => expect(lastWire().bends).toHaveLength(1));
+    expect(container.querySelector('.sim-wire-bend-handle')).not.toBeNull();
+    const bendId = lastWire().bends?.[0].id;
+    expect(bendId).toBeTruthy();
+
+    // Removing a bend from its list button and straightening the wire.
+    await user.click(within(inspector).getByRole('button', { name: 'Rimuovi piega 1' }));
+    await waitFor(() => expect(lastWire().bends || []).toHaveLength(0));
+    await user.click(within(inspector).getByRole('button', { name: 'Aggiungi piega' }));
+    await waitFor(() => expect(lastWire().bends).toHaveLength(1));
+    await user.click(within(inspector).getByRole('button', { name: 'Raddrizza filo' }));
+    await waitFor(() => expect(lastWire().bends || []).toHaveLength(0));
+    expect(container.querySelector('.sim-wire-bend-handle')).toBeNull();
+  });
+});

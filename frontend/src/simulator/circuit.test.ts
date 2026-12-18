@@ -3,16 +3,24 @@ import {
   BOARD_COLOR_OPTIONS,
   BREADBOARD_COLOR_OPTIONS,
   WIDGET_COLOR_OPTIONS,
+  WIRE_COLOR_OPTIONS,
+  addWireBendAtMidpoint,
   componentPorts,
   componentProperties,
   createComponentFromPalette,
   defaultStarterCircuit,
   defaultWidgetProperties,
+  insertWireBend,
+  moveWireBend,
   normalizeCircuitState,
   paletteItems,
+  removeWireBend,
   simulateCircuit,
   updateWidgetProperties,
   validateProjectShape,
+  wireColorLabel,
+  wireMidpoint,
+  wirePath,
 } from './circuit';
 import type { CircuitState } from './types';
 
@@ -291,5 +299,80 @@ describe('palette widgets and properties', () => {
       ],
     };
     expect(simulateCircuit(brokenResistor).warnings.join(' ')).toMatch(/Resistenza non valida/i);
+  });
+});
+
+
+describe('elastic wires and bends', () => {
+  const wire = () => ({
+    id: 'wire-test',
+    from: { componentId: 'a', portId: 'p1' },
+    to: { componentId: 'b', portId: 'p2' },
+    color: '#0b5cad',
+  });
+
+  it('builds curved paths through bend points and computes a midpoint handle', () => {
+    const start = { x: 0, y: 0 };
+    const end = { x: 200, y: 0 };
+    const straight = wirePath(start, end);
+    expect(straight).toContain('C ');
+    const bend = { id: 'bend-1', x: 100, y: 120 };
+    const bent = wirePath(start, end, [bend]);
+    expect(bent).not.toBe(straight);
+    expect((bent.match(/ C /g) || []).length).toBe(2);
+    expect(bent).toContain('100 120');
+
+    const midpoint = wireMidpoint(start, end, [bend]);
+    expect(midpoint.x).toBeGreaterThan(0);
+    expect(midpoint.x).toBeLessThan(200);
+    expect(midpoint.y).toBeGreaterThan(0);
+  });
+
+  it('inserts bends in the nearest wire segment, moves and removes them', () => {
+    const start = { x: 0, y: 0 };
+    const end = { x: 200, y: 0 };
+    const first = insertWireBend(wire(), start, end, 50, 0);
+    expect(first.wire.bends).toHaveLength(1);
+    expect(first.wire.bends?.[0]).toMatchObject({ x: 50, y: 0 });
+
+    const startMoved = { x: 0, y: 0 };
+    const endMoved = { x: 200, y: 0 };
+    const second = insertWireBend(
+      first.wire,
+      startMoved,
+      endMoved,
+      150,
+      10,
+    );
+    expect(second.wire.bends).toHaveLength(2);
+    expect(second.wire.bends?.[0].x).toBe(50);
+    expect(second.wire.bends?.[1].x).toBe(150);
+
+    const moved = moveWireBend(second.wire, second.bend.id, 165, 40);
+    expect(moved.bends?.[1]).toMatchObject({ x: 165, y: 40 });
+    const removed = removeWireBend(moved, second.bend.id);
+    expect(removed.bends).toHaveLength(1);
+    expect(removed.bends?.[0].x).toBe(50);
+    expect(removeWireBend(removed, first.bend.id).bends).toEqual([]);
+  });
+
+  it('adds a bend at the wire midpoint for the inspector button', () => {
+    const start = { x: 0, y: 0 };
+    const end = { x: 200, y: 100 };
+    const added = addWireBendAtMidpoint(wire(), start, end);
+    const expected = wireMidpoint(start, end);
+    expect(added.wire.bends).toHaveLength(1);
+    expect(added.bend.x).toBe(Math.round(expected.x / 5) * 5);
+    expect(added.bend.y).toBe(Math.round(expected.y / 5) * 5);
+    expect(WIRE_COLOR_OPTIONS.map((option) => option.label)).toEqual([
+      'Blu',
+      'Rosso',
+      'Verde',
+      'Giallo',
+      'Viola',
+      'Azzurro',
+    ]);
+    expect(wireColorLabel('#dc2626')).toBe('Rosso');
+    expect(wireColorLabel('#123456')).toBe('Personalizzato');
   });
 });

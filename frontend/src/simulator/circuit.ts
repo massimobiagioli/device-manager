@@ -10,6 +10,7 @@ import type {
   SimulatorTemplate,
   WidgetColor,
   WidgetProperties,
+  WireBend,
   WireEndpoint,
 } from './types';
 
@@ -48,7 +49,25 @@ export interface SimulationState {
   warnings: string[];
 }
 
-const WIRE_COLORS = ['#0b5cad', '#dc2626', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2'];
+export interface WireColorOption {
+  color: string;
+  label: string;
+}
+
+export const WIRE_COLOR_OPTIONS: WireColorOption[] = [
+  { color: '#0b5cad', label: 'Blu' },
+  { color: '#dc2626', label: 'Rosso' },
+  { color: '#16a34a', label: 'Verde' },
+  { color: '#f59e0b', label: 'Giallo' },
+  { color: '#7c3aed', label: 'Viola' },
+  { color: '#0891b2', label: 'Azzurro' },
+];
+
+const WIRE_COLORS = WIRE_COLOR_OPTIONS.map((option) => option.color);
+
+export function wireColorLabel(color: string): string {
+  return WIRE_COLOR_OPTIONS.find((option) => option.color === color)?.label || 'Personalizzato';
+}
 
 export interface WidgetColorOption {
   id: WidgetColor;
@@ -329,6 +348,11 @@ export function nextWireId(): string {
 
 export function nextWireColor(index: number): string {
   return WIRE_COLORS[index % WIRE_COLORS.length];
+}
+
+export function nextBendId(): string {
+  idCounter += 1;
+  return `bend-${Date.now().toString(36)}-${idCounter}`;
 }
 
 export function componentDefinition(kind: ComponentKind): ComponentDefinition {
@@ -796,9 +820,178 @@ export function syncBoardComponent(
   };
 }
 
-export function wirePath(start: { x: number; y: number }, end: { x: number; y: number }): string {
+export interface Point {
+  x: number;
+  y: number;
+}
+
+function defaultWireControls(start: Point, end: Point): { cp1: Point; cp2: Point } {
   const dx = Math.max(40, Math.abs(end.x - start.x) * 0.45);
-  return `M ${start.x} ${start.y} C ${start.x + dx} ${start.y}, ${end.x - dx} ${end.y}, ${end.x} ${end.y}`;
+  return {
+    cp1: { x: start.x + dx, y: start.y },
+    cp2: { x: end.x - dx, y: end.y },
+  };
+}
+
+function cubicPoint(p0: Point, cp1: Point, cp2: Point, p3: Point, t: number): Point {
+  const u = 1 - t;
+  return {
+    x:
+      u * u * u * p0.x +
+      3 * u * u * t * cp1.x +
+      3 * u * t * t * cp2.x +
+      t * t * t * p3.x,
+    y:
+      u * u * u * p0.y +
+      3 * u * u * t * cp1.y +
+      3 * u * t * t * cp2.y +
+      t * t * t * p3.y,
+  };
+}
+
+export function wireAnchors(
+  start: Point,
+  end: Point,
+  bends: WireBend[] | undefined,
+): Point[] {
+  return [start, ...(bends || []), end];
+}
+
+export function wirePath(
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+  bends: WireBend[] = [],
+): string {
+  if (bends.length === 0) {
+    const { cp1, cp2 } = defaultWireControls(start, end);
+    return `M ${start.x} ${start.y} C ${cp1.x} ${cp1.y}, ${cp2.x} ${cp2.y}, ${end.x} ${end.y}`;
+  }
+  const points = wireAnchors(start, end, bends);
+  let path = `M ${points[0].x} ${points[0].y}`;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const p0 = index === 0 ? points[0] : points[index - 1];
+    const p1 = points[index];
+    const p2 = points[index + 1];
+    const p3 = index + 2 < points.length ? points[index + 2] : points[points.length - 1];
+    const cp1 = {
+      x: p1.x + (p2.x - p0.x) / 6,
+      y: p1.y + (p2.y - p0.y) / 6,
+    };
+    const cp2 = {
+      x: p2.x - (p3.x - p1.x) / 6,
+      y: p2.y - (p3.y - p1.y) / 6,
+    };
+    path += ` C ${cp1.x} ${cp1.y}, ${cp2.x} ${cp2.y}, ${p2.x} ${p2.y}`;
+  }
+  return path;
+}
+
+export function wireMidpoint(
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+  bends: WireBend[] = [],
+): Point {
+  if (bends.length === 0) {
+    const { cp1, cp2 } = defaultWireControls(start, end);
+    return cubicPoint(start, cp1, cp2, end, 0.5);
+  }
+  const points = wireAnchors(start, end, bends);
+  let totalLength = 0;
+  const segments: Array<{ from: Point; to: Point; length: number }> = [];
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const length = Math.hypot(
+      points[index + 1].x - points[index].x,
+      points[index + 1].y - points[index].y,
+    );
+    segments.push({ from: points[index], to: points[index + 1], length });
+    totalLength += length;
+  }
+  let remaining = totalLength / 2;
+  for (const segment of segments) {
+    if (remaining <= segment.length || segment === segments[segments.length - 1]) {
+      const ratio = segment.length > 0 ? Math.min(1, Math.max(0, remaining / segment.length)) : 0;
+      return {
+        x: segment.from.x + (segment.to.x - segment.from.x) * ratio,
+        y: segment.from.y + (segment.to.y - segment.from.y) * ratio,
+      };
+    }
+    remaining -= segment.length;
+  }
+  return start;
+}
+
+function distanceToSegment(point: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared === 0) {
+    return Math.hypot(point.x - a.x, point.y - a.y);
+  }
+  const t = Math.min(
+    1,
+    Math.max(0, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared),
+  );
+  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+}
+
+export function insertWireBend(
+  wire: CircuitWire,
+  start: Point,
+  end: Point,
+  x: number,
+  y: number,
+): { wire: CircuitWire; bend: WireBend } {
+  const bends = wire.bends || [];
+  const points = wireAnchors(start, end, bends);
+  const point = { x, y };
+  let segment = 0;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const distance = distanceToSegment(point, points[index], points[index + 1]);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      segment = index;
+    }
+  }
+  const bend: WireBend = { id: nextBendId(), x, y };
+  const nextBends = [...bends];
+  nextBends.splice(segment, 0, bend);
+  return { wire: { ...wire, bends: nextBends }, bend };
+}
+
+export function moveWireBend(
+  wire: CircuitWire,
+  bendId: string,
+  x: number,
+  y: number,
+): CircuitWire {
+  return {
+    ...wire,
+    bends: (wire.bends || []).map((bend) =>
+      bend.id === bendId ? { ...bend, x, y } : bend,
+    ),
+  };
+}
+
+export function removeWireBend(wire: CircuitWire, bendId: string): CircuitWire {
+  return {
+    ...wire,
+    bends: (wire.bends || []).filter((bend) => bend.id !== bendId),
+  };
+}
+
+export function addWireBendAtMidpoint(
+  wire: CircuitWire,
+  start: Point,
+  end: Point,
+): { wire: CircuitWire; bend: WireBend } {
+  const midpoint = wireMidpoint(start, end, wire.bends || []);
+  const bend: WireBend = {
+    id: nextBendId(),
+    x: Math.round(midpoint.x / 5) * 5,
+    y: Math.round(midpoint.y / 5) * 5,
+  };
+  return { wire: { ...wire, bends: [...(wire.bends || []), bend] }, bend };
 }
 
 export function findWireEndpoint(
@@ -817,7 +1010,10 @@ export function normalizeCircuitState(circuit: CircuitState): CircuitState {
       ...component,
       properties: componentProperties(component),
     })),
-    wires: circuit.wires.map((wire) => ({ ...wire })),
+    wires: circuit.wires.map((wire) => ({
+      ...wire,
+      bends: (wire.bends || []).map((bend) => ({ ...bend })),
+    })),
   };
 }
 

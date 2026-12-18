@@ -141,7 +141,15 @@ def test_simulator_promote_ingest_commands_and_flash(
                 "properties": {"color": "blue"},
             }
         ],
-        "wires": [],
+        "wires": [
+            {
+                "id": "wire-1",
+                "from": {"componentId": "led-1", "portId": "a"},
+                "to": {"componentId": "led-1", "portId": "k"},
+                "color": "#dc2626",
+                "bends": [{"id": "bend-1", "x": 60, "y": 80}],
+            }
+        ],
     }
     promoted = client.post(
         "/api/v1/simulator/devices",
@@ -273,7 +281,18 @@ def test_simulator_promote_ingest_commands_and_flash(
                 "properties": {"voltage": 5},
             },
         ],
-        "wires": [],
+        "wires": [
+            {
+                "id": "wire-1",
+                "from": {"componentId": "led-1", "portId": "a"},
+                "to": {"componentId": "power-1", "portId": "plus"},
+                "color": "#16a34a",
+                "bends": [
+                    {"id": "bend-1", "x": 60, "y": 80},
+                    {"id": "bend-2", "x": 80, "y": 40},
+                ],
+            }
+        ],
     }
     flash = client.post(
         f"/api/v1/simulator/devices/{sim['id']}/flash",
