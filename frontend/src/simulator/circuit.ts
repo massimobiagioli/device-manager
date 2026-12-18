@@ -1077,6 +1077,108 @@ export function defaultStarterCircuit(): CircuitState {
   };
 }
 
+function wireLinks(
+  circuit: CircuitState,
+  aId: string,
+  aPort: string,
+  bId: string,
+  bPort: string,
+): boolean {
+  return circuit.wires.some(
+    (wire) =>
+      (wire.from.componentId === aId &&
+        wire.from.portId === aPort &&
+        wire.to.componentId === bId &&
+        wire.to.portId === bPort) ||
+      (wire.to.componentId === aId &&
+        wire.to.portId === aPort &&
+        wire.from.componentId === bId &&
+        wire.from.portId === bPort),
+  );
+}
+
+/**
+ * Migrates the old always-on starter circuit (LED wired directly to 3V3 and the
+ * pushbutton wired to D1/GND) to the series toggle circuit. Custom circuits are
+ * left untouched.
+ */
+export function migrateLegacyStarterCircuit(circuit: CircuitState): CircuitState {
+  const board = circuit.components.find((component) => component.kind === 'board');
+  const resistor = circuit.components.find((component) => component.kind === 'resistor');
+  const led = circuit.components.find((component) => component.kind === 'led');
+  const button = circuit.components.find((component) => component.kind === 'pushbutton');
+  if (!board || !resistor || !led || !button) {
+    return circuit;
+  }
+  const legacyPattern =
+    wireLinks(circuit, resistor.id, 'p2', led.id, 'a') &&
+    wireLinks(circuit, button.id, 'p1', board.id, 'D1') &&
+    wireLinks(circuit, button.id, 'p2', board.id, 'GND1');
+  if (!legacyPattern) {
+    return circuit;
+  }
+  const boardSupplyPort = resolvePortId(board, '3V3');
+  const isLegacyStarterWire = (wire: CircuitWire): boolean => {
+    const pairKey = [
+      `${wire.from.componentId}:${wire.from.portId}`,
+      `${wire.to.componentId}:${wire.to.portId}`,
+    ].sort().join('|');
+    const legacyKeys = [
+      [`${board.id}:3V3`, `${resistor.id}:p1`],
+      [`${board.id}:${boardSupplyPort}`, `${resistor.id}:p1`],
+      [`${resistor.id}:p2`, `${led.id}:a`],
+      [`${led.id}:k`, `${board.id}:GND1`],
+      [`${button.id}:p1`, `${board.id}:D1`],
+      [`${button.id}:p2`, `${board.id}:GND1`],
+    ].map(([left, right]) => [left, right].sort().join('|'));
+    return legacyKeys.includes(pairKey);
+  };
+  const preserved = circuit.wires.filter((wire) => !isLegacyStarterWire(wire));
+  let nextId = 1;
+  const wireId = () => {
+    while (preserved.some((wire) => wire.id === `wire-${nextId}`)) {
+      nextId += 1;
+    }
+    const id = `wire-${nextId}`;
+    nextId += 1;
+    return id;
+  };
+  const wires: CircuitWire[] = [
+    {
+      id: wireId(),
+      from: { componentId: board.id, portId: boardSupplyPort },
+      to: { componentId: resistor.id, portId: 'p1' },
+      color: '#dc2626',
+    },
+    {
+      id: wireId(),
+      from: { componentId: resistor.id, portId: 'p2' },
+      to: { componentId: button.id, portId: 'p1' },
+      color: '#f59e0b',
+    },
+    {
+      id: wireId(),
+      from: { componentId: button.id, portId: 'p2' },
+      to: { componentId: led.id, portId: 'a' },
+      color: '#0b5cad',
+    },
+    {
+      id: wireId(),
+      from: { componentId: led.id, portId: 'k' },
+      to: { componentId: board.id, portId: 'GND1' },
+      color: '#16a34a',
+    },
+  ];
+  return {
+    components: circuit.components.map((component) =>
+      component.id === button.id
+        ? { ...component, pressed: false, properties: { ...componentProperties(component), contactType: 'NO' } }
+        : component,
+    ),
+    wires: [...preserved, ...wires],
+  };
+}
+
 export function createDefaultProject(template?: SimulatorTemplate): SimulatorProject {
   return {
     name: 'Progetto simulatore',

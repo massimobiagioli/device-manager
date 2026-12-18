@@ -57,24 +57,40 @@ void bsp_telemetry_send(const char *channel, int32_t temperature_tenths, bool re
 #endif
 `;
 
+export const BROKER_HOST = 'magicbox.local';
+export const BROKER_PORT = 8883;
+export const BROKER_TOPIC = 'magicbox/devices/serra-intelligente/events';
+export const BROKER_EVENT_FORMAT = 'led value changed: new value=%d';
+
 export const BROKER_CONFIG_HEADER = `#ifndef BROKER_CONFIG_H
 #define BROKER_CONFIG_H
 
 /*
  * Configurazione del broker del simulatore (test-lab).
- * Nessun segreto va scritto nel codice: host, topic e formato sono locali.
+ * Connessione MQTT over TLS sulla 8883; nessun segreto nel codice.
  */
-#define BROKER_HOST "magicbox.local"
-#define BROKER_PORT 1883
-#define BROKER_TOPIC "sim/led/state"
+#define BROKER_HOST "${BROKER_HOST}"
+#define BROKER_PORT ${BROKER_PORT}
+#define BROKER_TLS 1
+#define BROKER_TOPIC "${BROKER_TOPIC}"
 #define BROKER_LED_CHANGED_MESSAGE "led value changed"
 #define BROKER_LED_VALUE_KEY "new value"
 
-static const char BROKER_CONFIG_TOPIC[] = "sim/led/state";
-static const char BROKER_EVENT_FORMAT[] = "led value changed : new value=%d";
+static const char BROKER_CONFIG_TOPIC[] = "${BROKER_TOPIC}";
+static const char BROKER_EVENT_FORMAT[] = "${BROKER_EVENT_FORMAT}";
 
 #endif
 `;
+
+const LEGACY_BROKER_CONFIG_MARKERS = [
+  '#define BROKER_PORT 1883',
+  '#define BROKER_TOPIC "sim/led/state"',
+  'led value changed : new value=%d',
+];
+
+function isLegacyBrokerConfig(content: string): boolean {
+  return LEGACY_BROKER_CONFIG_MARKERS.some((marker) => content.includes(marker));
+}
 
 const ROBOTFILE_DECLARATION_RE =
   /^[ \t]*static\s+const\s+char\s+ROBOTFILE_YAML\s*\[\]\s*=\s*"(?:[^"\\]|\\.)*"\s*;[ \t]*$/m;
@@ -122,9 +138,12 @@ Firmware C11 bare-metal per il simulatore di circuiti Device Manager.
 
 - **RUN** avvia il firmware e rende il circuito interattivo.
 - Cliccando il pulsante il LED cambia stato (acceso/spento).
-- A ogni cambio LED viene pubblicato un messaggio broker sul topic
-  \`sim/led/state\`: \`led value changed : new value=1\` oppure
-  \`led value changed : new value=0\`.
+- All’avvio **RUN** il simulatore mostra la connessione a \`MQTT broker magicbox.local:8883\`
+  (TLS, sessione test-lab) e lo stato connesso nella pulsantiera.
+- A ogni cambio LED viene inviato un messaggio al broker sul topic
+  \`magicbox/devices/serra-intelligente/events\`: \`led value changed: new value=1\`
+  oppure \`led value changed: new value=0\`. La console seriale indica chiaramente
+  l’invio al broker e il payload pubblicato.
 - **STOP** spegne il LED, azzera la simulazione e torna alla modalita progetto.
 - Nessuna credenziale o segreto deve essere salvato nei file del progetto.
 `;
@@ -165,14 +184,23 @@ export function deriveProjectFiles(
       ? headerWithGuard('ROBOTFILE_H', declaration)
       : existingRobot ??
         `#ifndef ROBOTFILE_H\n#define ROBOTFILE_H\n\n/* Nessuna dichiarazione ROBOTFILE_YAML trovata in main.c. */\n\n#endif\n`;
+  const existingBroker = existing?.['broker_config.h'];
+  const broker =
+    existingBroker && !isLegacyBrokerConfig(existingBroker)
+      ? existingBroker
+      : BROKER_CONFIG_HEADER;
+  const existingReadme = existing?.['README.md'];
+  const readme =
+    existingReadme && !existingReadme.includes('sim/led/state')
+      ? existingReadme
+      : readmeForProject(hardware, firmwareVersion);
 
   return {
     'main.c': main,
     'robotfile.h': robotfile,
-    'broker_config.h': existing?.['broker_config.h'] ?? BROKER_CONFIG_HEADER,
+    'broker_config.h': broker,
     'bsp.h': BSP_HEADER,
-    'README.md':
-      existing?.['README.md'] ?? readmeForProject(hardware, firmwareVersion),
+    'README.md': readme,
   };
 }
 
@@ -187,9 +215,12 @@ export function normalizeProjectFiles(
     typeof files === 'object' &&
     typeof files['main.c'] === 'string'
   ) {
+    const derived = deriveProjectFiles(code, hardware, firmwareVersion, files);
     return {
-      ...deriveProjectFiles(code, hardware, firmwareVersion, files),
+      ...derived,
       ...files,
+      'broker_config.h': derived['broker_config.h'],
+      'README.md': derived['README.md'],
       'bsp.h': BSP_HEADER,
     };
   }

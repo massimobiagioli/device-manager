@@ -26,12 +26,17 @@ import { SimulatorCodeEditor } from '../simulator/SimulatorCodeEditor';
 import {
   createDefaultProject,
   defaultStarterCircuit,
+  migrateLegacyStarterCircuit,
   normalizeCircuitState,
   simulateCircuit,
   syncBoardComponent,
   validateProjectShape,
 } from '../simulator/circuit';
 import {
+  BROKER_EVENT_FORMAT,
+  BROKER_HOST,
+  BROKER_PORT,
+  BROKER_TOPIC,
   DEFAULT_ACTIVE_FILE,
   FILE_DESCRIPTIONS,
   PROJECT_FILE_NAMES,
@@ -280,6 +285,11 @@ export function SimulatorPage() {
           ),
         };
       }
+      const migratedCircuit = migrateLegacyStarterCircuit({
+        components: next.components,
+        wires: next.wires,
+      });
+      next = { ...next, components: migratedCircuit.components, wires: migratedCircuit.wires };
       setActiveFile(DEFAULT_ACTIVE_FILE);
       setProject(next);
       setLoaded(true);
@@ -330,23 +340,6 @@ export function SimulatorPage() {
       });
       const after = simulateCircuit(circuit);
       const lines: string[] = [];
-      const pressed = circuit.components.find(
-        (component) => component.kind === 'pushbutton' && component.pressed,
-      );
-      if (pressed) {
-        lines.push(
-          `[${elapsed}] Pulsante ${pressed.label || 'momentaneo'} premuto`,
-        );
-      } else {
-        const released = project.components.find(
-          (component) => component.kind === 'pushbutton' && component.pressed,
-        );
-        if (released) {
-          lines.push(
-            `[${elapsed}] Pulsante ${released.label || 'momentaneo'} rilasciato`,
-          );
-        }
-      }
       for (const component of circuit.components) {
         if (component.kind !== 'led') {
           continue;
@@ -354,8 +347,10 @@ export function SimulatorPage() {
         const wasLit = Boolean(before.litLeds[component.id]);
         const isLit = Boolean(after.litLeds[component.id]);
         if (wasLit !== isLit) {
+          const payload = BROKER_EVENT_FORMAT.replace('%d', isLit ? '1' : '0');
           lines.push(
-            `[${elapsed}] Broker MQTT → topic "sim/led/state" · led value changed : new value=${isLit ? '1' : '0'}`,
+            `[${elapsed}] Invio messaggio al broker MQTT → topic "${BROKER_TOPIC}"`,
+            `[${elapsed}] MQTT PUBLISH → payload: "${payload}"`,
           );
         }
       }
@@ -591,6 +586,20 @@ export function SimulatorPage() {
     }));
   }
 
+  function brokerBootConsoleLines(
+    artifactId: string | null | undefined,
+    sizeBytes: number | undefined,
+  ): string[] {
+    const clientId = `sim-${project.hardware.toLowerCase()}`;
+    return [
+      `[00:00] Simulazione avviata · ${project.hardware} ${project.firmwareVersion}`,
+      `[00:00] Firmware caricato: ${artifactId ?? 'virtuale'} · ${sizeBytes ?? 0} byte`,
+      `[00:00] MQTT: connessione a mqtt broker ${BROKER_HOST}:${BROKER_PORT} (TLS)...`,
+      `[00:00] MQTT: connesso a mqtt broker ${BROKER_HOST}:${BROKER_PORT} (TLS) · client ${clientId}`,
+      `[00:00] Circuito pronto · LED spento · clicca il pulsante per inviare l’evento al broker`,
+    ];
+  }
+
   async function handleRun() {
     if (sessionState === 'running' || runBusy) {
       return;
@@ -631,10 +640,7 @@ export function SimulatorPage() {
       if (consoleAutoOpen) {
         setConsoleOpen(true);
       }
-      setConsoleLines([
-        `[00:00] Simulazione avviata · ${project.hardware} ${project.firmwareVersion}`,
-        `[00:00] Firmware caricato: ${result.artifact_id ?? 'virtuale'} · ${result.size_bytes} byte`,
-      ]);
+      setConsoleLines(brokerBootConsoleLines(result.artifact_id, result.size_bytes));
       announceSession('Simulazione avviata');
     } catch (err) {
       const message = apiErrorMessage(err, 'Avvio simulazione non riuscito.');
@@ -689,7 +695,13 @@ export function SimulatorPage() {
     setElapsedMs(0);
     setSessionState('running');
     setRunAlert(null);
-    setConsoleLines(['Simulazione ripristinata · tempo 00:00']);
+    setConsoleLines([
+      `[00:00] Simulazione ripristinata · tempo 00:00`,
+      ...brokerBootConsoleLines(
+        compileResult?.artifact_id,
+        compileResult?.size_bytes,
+      ),
+    ]);
     announceSession('Simulazione ripristinata');
   }
 
@@ -1304,6 +1316,34 @@ export function SimulatorPage() {
             canInteract={sessionState === 'running'}
             onPauseToggle={handlePauseToggle}
             onSessionReset={handleSessionReset}
+            belowCanvas={
+              <div className="sim-run-dock">
+                <SimRunPanel
+                  state={sessionState}
+                  elapsedMs={elapsedMs}
+                  blockedReason={blockedReason}
+                  busy={runBusy}
+                  notice={sessionNotice}
+                  onRun={() => void handleRun()}
+                  onStop={handleStop}
+                />
+                {blockedReason && sessionState === 'idle' && (
+                  <p className="sim-run-block-note warning-banner" role="status">
+                    <strong>RUN non disponibile:</strong> {blockedReason}.{' '}
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => {
+                        setProblemsOpen(true);
+                        focusFirstProblem();
+                      }}
+                    >
+                      Apri Problemi
+                    </button>
+                  </p>
+                )}
+              </div>
+            }
           />
           <div className="sim-session-panels">
             <div className="sim-session-tools" role="toolbar" aria-label="Strumenti sessione">
@@ -1430,32 +1470,6 @@ export function SimulatorPage() {
 
           <div className="sim-lower-grid">
             <div className="sim-editor-column">
-              <div className="sim-run-dock">
-                <SimRunPanel
-                  state={sessionState}
-                  elapsedMs={elapsedMs}
-                  blockedReason={blockedReason}
-                  busy={runBusy}
-                  notice={sessionNotice}
-                  onRun={() => void handleRun()}
-                  onStop={handleStop}
-                />
-                {blockedReason && sessionState === 'idle' && (
-                  <p className="sim-run-block-note warning-banner" role="status">
-                    <strong>RUN non disponibile:</strong> {blockedReason}.{' '}
-                    <button
-                      type="button"
-                      className="link-button"
-                      onClick={() => {
-                        setProblemsOpen(true);
-                        focusFirstProblem();
-                      }}
-                    >
-                      Apri Problemi
-                    </button>
-                  </p>
-                )}
-              </div>
             <section className="panel sim-code-panel" aria-labelledby="sim-code-heading">
               <div className="section-header sim-panel-header">
                 <div>

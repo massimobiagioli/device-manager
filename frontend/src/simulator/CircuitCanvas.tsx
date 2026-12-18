@@ -7,6 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type ReactNode,
 } from 'react';
 import { hardwareLabel } from '../lib/format';
 import { WidgetInspector } from './WidgetInspector';
@@ -63,6 +64,7 @@ interface CircuitCanvasProps {
   canInteract?: boolean;
   onPauseToggle?: () => void;
   onSessionReset?: () => void;
+  belowCanvas?: ReactNode;
 }
 
 const COMPONENT_DRAG_TYPE = 'application/x-device-manager-sim-component';
@@ -75,6 +77,7 @@ export function CircuitCanvas({
   canInteract = true,
   onPauseToggle,
   onSessionReset,
+  belowCanvas,
 }: CircuitCanvasProps) {
   const locked = sessionState !== 'idle';
   const svgRef = useRef<SVGSVGElement>(null);
@@ -1619,6 +1622,7 @@ export function CircuitCanvas({
             ))}
           </div>
         </div>
+        {belowCanvas}
         <p className="muted sim-canvas-hint">
           {locked
             ? sessionState === 'running'

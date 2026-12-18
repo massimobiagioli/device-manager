@@ -318,25 +318,36 @@ On Simulator load (`SimulatorPage.loadData`):
   files**; lint/typecheck/build/base-path build green.
 
 
-## Pulsantiera sopra l’editor, LED comandato dal pulsante, evento broker e file progetto (2026-12-18)
+## Pulsantiera sotto la board, LED comandato dal pulsante, connessione/invio broker e file progetto (2026-12-18)
 
-- **Pulsantiera sopra l’editor**: `SimRunPanel` è stato rimosso dalla project bar e
-  collocato nella colonna dell’editor (`.sim-run-dock` dentro `.sim-editor-column`)
-  immediatamente sopra `Editor firmware`. Il testo visibile spiega:
+- **Pulsantiera subito sotto la board**: `SimRunPanel` è renderizzato tramite la
+  prop `belowCanvas` di `CircuitCanvas`, dentro `.sim-canvas-column` appena sotto
+  `.sim-canvas-surface` e prima del suggerimento canvas. Il testo visibile spiega:
   **RUN** avvia il firmware e rende il circuito interattivo; **STOP** spegne il LED
-  e torna alla modifica. Tooltip aggiornati di conseguenza.
+  e torna alla modifica. Un badge mostra lo stato MQTT (`MQTT non connesso`,
+  `MQTT connesso · magicbox.local:8883`, `MQTT in pausa · magicbox.local:8883`).
 - **Interazione solo in RUN**: in STOP/pausa il click su un pulsante del circuito
   seleziona il widget per l’ispezione/modifica ma non cambia `pressed` né lo stato
   simulato; in RUN il pulsante commuta lo stato. Anche Enter/Spazio segue la stessa
   regola. Il circuito di esempio collega in serie `3V3 → resistenza → pulsante →
   LED → GND`: a riposo il LED è spento, premendo si accende, ripremendo si spegne;
   STOP/Ripristina riportano `pressed=false` e LED spento.
-- **Messaggio broker**: a ogni cambio di stato LED durante RUN viene aggiunta alla
-  Console seriale una riga strutturata leggibile:
-  `[mm:ss] Broker MQTT → topic "sim/led/state" · led value changed : new value=<0|1>`.
-  In pausa o STOP non vengono pubblicati eventi. Il file `broker_config.h` espone
-  host `magicbox.local`, porta `1883`, topic `sim/led/state`, formato
-  `led value changed : new value=%d` e nessun segreto.
+- **Connessione e messaggio broker**: a RUN la Console seriale mostra la sequenza
+  `MQTT: connessione a mqtt broker magicbox.local:8883 (TLS)...` e
+  `MQTT: connesso a mqtt broker magicbox.local:8883 (TLS) · client sim-esp8266`,
+  coerente con il broker TLS test-lab sulla 8883 (sessione simulata, nessuna
+  connessione di rete dal browser). A ogni cambio LED durante RUN la Console mostra
+  `Invio messaggio al broker MQTT → topic "magicbox/devices/serra-intelligente/events"`
+  e `MQTT PUBLISH → payload: "led value changed: new value=<0|1>"`. In pausa o STOP
+  non vengono pubblicati eventi. `broker_config.h` espone host `magicbox.local`,
+  porta `8883`, TLS, topic `magicbox/devices/serra-intelligente/events`, formato
+  `led value changed: new value=%d` e nessun segreto.
+- **Migrazione circuito di prova**: al caricamento un progetto salvato con il vecchio
+  circuito (LED diretto su 3V3 e pulsante su D1/GND, quindi LED sempre acceso) viene
+  riconosciuto da `migrateLegacyStarterCircuit` e riportato in serie
+  `3V3 → resistenza → pulsante → LED → GND`, mantenendo nome, codice, file e
+  componente extra; il vecchio `broker_config.h`/`README.md` predefiniti vengono
+  aggiornati automaticamente. I circuiti personalizzati restano intatti.
 - **Editor multi-file**: tab `main.c`, `robotfile.h`, `broker_config.h`, `bsp.h`
   (sola lettura) e `README.md`. `robotfile.h` contiene la costante statica
   `ROBOTFILE_YAML`; `main.c` include `robotfile.h` e `broker_config.h`; `bsp.h`

@@ -1,3 +1,5 @@
+import { BROKER_HOST, BROKER_PORT } from './files';
+
 export type SimulationSessionState = 'idle' | 'running' | 'paused';
 
 interface SimRunPanelProps {
@@ -107,8 +109,17 @@ export function SimRunPanel({
         </span>
       </div>
       <p className="sim-run-help">
-        <strong>RUN</strong> avvia il firmware e rende il circuito interattivo.{' '}
-        <strong>STOP</strong> spegne il LED e torna alla modifica.
+        <span>
+          <strong>RUN</strong> avvia il firmware e rende il circuito interattivo.{' '}
+          <strong>STOP</strong> spegne il LED e torna alla modifica.
+        </span>
+        <span className={`sim-broker-state sim-broker-state-${state}`}>
+          {state === 'running'
+            ? `MQTT connesso · ${BROKER_HOST}:${BROKER_PORT}`
+            : state === 'paused'
+              ? `MQTT in pausa · ${BROKER_HOST}:${BROKER_PORT}`
+              : 'MQTT non connesso'}
+        </span>
       </p>
       {notice && (
         <span className="sim-run-toast" aria-hidden="true">

@@ -4031,3 +4031,42 @@ button.secondary-danger:hover:not(:disabled) {
     flex: 1 1 auto;
   }
 }
+
+
+.sim-run-dock {
+  width: 100%;
+}
+
+.sim-run-dock .sim-run-help {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sim-broker-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 0.73rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.sim-broker-state-running {
+  border-color: #a7dfc0;
+  background: var(--success-bg);
+  color: #14532d;
+}
+
+.sim-broker-state-paused {
+  border-color: #efd48c;
+  background: var(--warning-bg);
+  color: #92400e;
+}

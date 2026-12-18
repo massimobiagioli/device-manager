@@ -1696,7 +1696,9 @@ describe('Pulsantiera RUN / STOP del simulatore', () => {
     await user.click(screen.getByRole('button', { name: 'Ripristina' }));
     expect(within(runningPanel).getByText('00:00')).toBeInTheDocument();
     expect(await screen.findByText('Simulazione ripristinata')).toBeInTheDocument();
-    expect(screen.getByText('Simulazione ripristinata · tempo 00:00')).toBeInTheDocument();
+    expect(screen.getByLabelText('Output console seriale')).toHaveTextContent(
+      'Simulazione ripristinata · tempo 00:00',
+    );
     await user.click(
       within(runningPanel).getByRole('button', { name: 'STOP: arresta simulazione' }),
     );
@@ -1821,7 +1823,7 @@ describe('Pulsantiera RUN / STOP del simulatore', () => {
 
 
 describe('Feedback Pulsantiera, LED, broker e file progetto', () => {
-  it('mette la Pulsantiera sopra l’editor e mostra tutti i file del progetto', async () => {
+  it('mette la Pulsantiera subito sotto la board e mostra tutti i file del progetto', async () => {
     makeFetch();
     const user = userEvent.setup();
     renderSimulator();
@@ -1829,10 +1831,21 @@ describe('Feedback Pulsantiera, LED, broker e file progetto', () => {
     const panel = screen.getByRole('group', {
       name: 'Pulsantiera di simulazione: pronta',
     });
+    const canvas = document.querySelector('.sim-canvas-surface') as HTMLElement;
+    const hint = document.querySelector('.sim-canvas-hint') as HTMLElement;
     const editor = screen.getByLabelText('Codice firmware') as HTMLTextAreaElement;
+    expect(panel.closest('.sim-canvas-column')).not.toBeNull();
+    expect(
+      canvas.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      panel.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(
       panel.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(document.querySelector('.sim-editor-column .sim-run-dock')).toBeNull();
+    expect(screen.getByText('MQTT non connesso')).toBeInTheDocument();
     expect(document.querySelector('.sim-run-help')?.textContent).toContain(
       'RUN avvia il firmware e rende il circuito interattivo',
     );
@@ -1846,23 +1859,28 @@ describe('Feedback Pulsantiera, LED, broker e file progetto', () => {
     );
     await user.click(screen.getByRole('tab', { name: 'broker_config.h' }));
     const brokerEditor = screen.getByLabelText('Codice firmware') as HTMLTextAreaElement;
-    expect(brokerEditor.value).toContain('#define BROKER_TOPIC "sim/led/state"');
-    expect(brokerEditor.value).toContain('led value changed : new value=%d');
+    expect(brokerEditor.value).toContain(
+      '#define BROKER_TOPIC "magicbox/devices/serra-intelligente/events"',
+    );
+    expect(brokerEditor.value).toContain('#define BROKER_PORT 8883');
+    expect(brokerEditor.value).toContain('led value changed: new value=%d');
     await user.click(screen.getByRole('tab', { name: 'bsp.h' }));
     expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).readOnly).toBe(true);
     await user.click(screen.getByRole('tab', { name: 'README.md' }));
     expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
-      'led value changed : new value=1',
+      'led value changed: new value=1',
     );
   });
 
-  it('in STOP il pulsante non cambia stato; in RUN accende/spegne il LED e pubblica sul broker', async () => {
+  it('in STOP il pulsante non cambia stato; in RUN si connette al broker, accende/spegne il LED e invia il payload', async () => {
     makeFetch();
     const user = userEvent.setup();
     const { container } = renderSimulator();
     await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
     const button = () =>
       container.querySelector('[data-component-id="button-1"]') as SVGGElement;
+    const consoleOutput = () =>
+      screen.getByLabelText('Output console seriale') as HTMLElement;
     expect(button().getAttribute('aria-label')).toContain('non premuto');
     expect(container.querySelector('[data-component-id="led-1"] .sim-led-glow')).toBeNull();
     expect(screen.getByText('LED spento')).toBeInTheDocument();
@@ -1870,26 +1888,37 @@ describe('Feedback Pulsantiera, LED, broker e file progetto', () => {
     await user.click(button());
     expect(button().getAttribute('aria-label')).toContain('non premuto');
     expect(container.querySelector('.sim-led-glow')).toBeNull();
-    expect(screen.queryByText(/Broker MQTT/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Invio messaggio al broker MQTT/)).not.toBeInTheDocument();
 
     await user.click(
       screen.getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }),
     );
-    await screen.findByRole('group', { name: 'Pulsantiera di simulazione: in esecuzione' });
+    await screen.findByRole('group', {
+      name: 'Pulsantiera di simulazione: in esecuzione',
+    });
+    expect(screen.getByText('MQTT connesso · magicbox.local:8883')).toBeInTheDocument();
+    expect(consoleOutput()).toHaveTextContent(
+      'MQTT: connesso a mqtt broker magicbox.local:8883 (TLS)',
+    );
+    expect(consoleOutput()).toHaveTextContent(
+      'MQTT: connessione a mqtt broker magicbox.local:8883 (TLS)...',
+    );
+
     await user.click(button());
     expect(button().getAttribute('aria-label')).toContain('premuto');
     expect(container.querySelector('[data-component-id="led-1"] .sim-led-glow')).not.toBeNull();
-    expect(
-      await screen.findByText(
-        /Broker MQTT → topic "sim\/led\/state" · led value changed : new value=1/,
-      ),
-    ).toBeInTheDocument();
+    expect(consoleOutput()).toHaveTextContent(
+      'Invio messaggio al broker MQTT → topic "magicbox/devices/serra-intelligente/events"',
+    );
+    expect(consoleOutput()).toHaveTextContent(
+      'MQTT PUBLISH → payload: "led value changed: new value=1"',
+    );
 
     await user.click(screen.getByRole('button', { name: 'Pausa' }));
     await user.click(button());
     expect(button().getAttribute('aria-label')).toContain('premuto');
     expect(container.querySelector('[data-component-id="led-1"] .sim-led-glow')).not.toBeNull();
-    expect(screen.getAllByText(/led value changed : new value=1/)).toHaveLength(1);
+    expect(consoleOutput().textContent?.split('new value=1')).toHaveLength(2);
     await user.click(
       screen.getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }),
     );
@@ -1897,19 +1926,87 @@ describe('Feedback Pulsantiera, LED, broker e file progetto', () => {
     await user.click(button());
     expect(button().getAttribute('aria-label')).toContain('non premuto');
     expect(container.querySelector('.sim-led-glow')).toBeNull();
-    expect(
-      await screen.findByText(
-        /Broker MQTT → topic "sim\/led\/state" · led value changed : new value=0/,
-      ),
-    ).toBeInTheDocument();
+    expect(consoleOutput()).toHaveTextContent(
+      'MQTT PUBLISH → payload: "led value changed: new value=0"',
+    );
 
     await user.click(button());
     expect(container.querySelector('.sim-led-glow')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: 'STOP: arresta simulazione' }));
-    await screen.findByRole('group', { name: 'Pulsantiera di simulazione: pronta' });
+    await screen.findByRole('group', {
+      name: 'Pulsantiera di simulazione: pronta',
+    });
+    expect(screen.getByText('MQTT non connesso')).toBeInTheDocument();
     expect(button().getAttribute('aria-label')).toContain('non premuto');
     expect(container.querySelector('.sim-led-glow')).toBeNull();
     expect(screen.getByText('LED spento')).toBeInTheDocument();
+  });
+
+  it('migra automaticamente il vecchio circuito di prova (LED sempre acceso) e aggiorna il broker config', async () => {
+    const legacyCircuitProject = {
+      name: 'Progetto simulatore',
+      hardware: 'ESP8266',
+      firmwareVersion: '1.0.0',
+      language: 'c',
+      code: C_CODE,
+      components: [
+        { id: 'board-1', kind: 'board', x: 30, y: 70, rotation: 0, label: 'ESP8266', hardware: 'ESP8266', properties: {} },
+        { id: 'breadboard-1', kind: 'breadboard', x: 300, y: 70, rotation: 0, label: 'Breadboard', properties: { breadboardColor: 'white', rows: 10, columns: 30, orientation: 'horizontal', showLabels: true } },
+        { id: 'resistor-1', kind: 'resistor', x: 850, y: 180, rotation: 0, label: '220 Ω', properties: { resistanceOhm: 220 } },
+        { id: 'led-1', kind: 'led', x: 1040, y: 160, rotation: 0, label: 'LED', properties: { color: 'red' } },
+        { id: 'button-1', kind: 'pushbutton', x: 520, y: 430, rotation: 0, label: 'Pulsante', pressed: false, properties: { color: 'red', contactType: 'NO' } },
+      ],
+      wires: [
+        { id: 'wire-1', from: { componentId: 'board-1', portId: '3V3' }, to: { componentId: 'resistor-1', portId: 'p1' }, color: '#dc2626' },
+        { id: 'wire-2', from: { componentId: 'resistor-1', portId: 'p2' }, to: { componentId: 'led-1', portId: 'a' }, color: '#f59e0b' },
+        { id: 'wire-3', from: { componentId: 'led-1', portId: 'k' }, to: { componentId: 'board-1', portId: 'GND1' }, color: '#16a34a' },
+        { id: 'wire-4', from: { componentId: 'button-1', portId: 'p1' }, to: { componentId: 'board-1', portId: 'D1' }, color: '#0b5cad' },
+        { id: 'wire-5', from: { componentId: 'button-1', portId: 'p2' }, to: { componentId: 'board-1', portId: 'GND1' }, color: '#16a34a' },
+      ],
+      files: {
+        'main.c': C_CODE,
+        'robotfile.h': 'static const char ROBOTFILE_YAML[] = "robotfile: 1";',
+        'broker_config.h': '#define BROKER_HOST "magicbox.local"\n#define BROKER_PORT 1883\n#define BROKER_TOPIC "sim/led/state"\nstatic const char BROKER_EVENT_FORMAT[] = "led value changed : new value=%d";',
+        'bsp.h': '/* old bsp */',
+        'README.md': 'Usa sim/led/state',
+      },
+      virtualDeviceId: null,
+    };
+    window.localStorage.setItem(
+      'device-manager.simulator.project.v1',
+      JSON.stringify(legacyCircuitProject),
+    );
+    makeFetch();
+    const user = userEvent.setup();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    expect(screen.getByText('LED spento')).toBeInTheDocument();
+    expect(screen.queryByText(/rigenerato automaticamente/)).not.toBeInTheDocument();
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as {
+        wires?: Array<{ from: { componentId: string; portId: string }; to: { componentId: string; portId: string } }>;
+        files?: Record<string, string>;
+      };
+      const pairs = (stored.wires || []).map((wire) => [
+        `${wire.from.componentId}:${wire.from.portId}`,
+        `${wire.to.componentId}:${wire.to.portId}`,
+      ].sort().join('→'));
+      expect(pairs).toContain('button-1:p1→resistor-1:p2');
+      expect(pairs).toContain('button-1:p2→led-1:a');
+      expect(pairs).not.toContain('board-1:D1→button-1:p1');
+      expect(stored.files?.['broker_config.h']).toContain('magicbox/devices/serra-intelligente/events');
+      expect(stored.files?.['broker_config.h']).toContain('#define BROKER_PORT 8883');
+    });
+    await user.click(screen.getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }));
+    await screen.findByRole('group', { name: 'Pulsantiera di simulazione: in esecuzione' });
+    expect(container.querySelector('.sim-led-glow')).toBeNull();
+    await user.click(container.querySelector('[data-component-id="button-1"]') as SVGGElement);
+    expect(container.querySelector('.sim-led-glow')).not.toBeNull();
+    expect(screen.getByLabelText('Output console seriale')).toHaveTextContent(
+      'MQTT PUBLISH → payload: "led value changed: new value=1"',
+    );
   });
 
   it('permette di modificare broker_config.h e invia al compilatore il sorgente composto', async () => {

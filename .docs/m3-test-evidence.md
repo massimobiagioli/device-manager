@@ -1111,3 +1111,26 @@ validation.
   (`main.c`, `robotfile.h`, `broker_config.h`, `bsp.h`, `README.md`), `sim-file-tabs`,
   RUN help text `rende il circuito interattivo`; old `sim-legacy-banner` absent;
   `/health` 200. No backend/DB/infra changes.
+
+
+## Feedback Pulsantiera sotto board, LED toggle, connessione e invio broker (2026-12-18)
+
+- Pulsantiera spostata dentro `.sim-canvas-column`, immediatamente sotto la board
+  canvas (`belowCanvas`) e prima del suggerimento; stato MQTT visibile nella
+  pulsantiera.
+- Migrazione automatica del vecchio circuito di prova salvato (LED diretto su 3V3,
+  pulsante su D1/GND): viene riscritto in serie pulsante→LED, resta spento a riposo
+  e commuta in RUN; `broker_config.h`/`README.md` legacy aggiornati a host
+  `magicbox.local`, porta TLS `8883`, topic
+  `magicbox/devices/serra-intelligente/events`, payload
+  `led value changed: new value=<0|1>`.
+- RUN mostra in Console seriale `MQTT: connesso a mqtt broker magicbox.local:8883
+  (TLS)` e stato `MQTT connesso`; ogni cambio LED mostra
+  `Invio messaggio al broker MQTT → topic "magicbox/devices/serra-intelligente/events"`
+  e `MQTT PUBLISH → payload: "led value changed: new value=<0|1>"`; pausa/STOP non
+  inviano nulla, STOP spegne LED e mostra `MQTT non connesso`.
+- Test: nuovo test migrazione vecchio circuito + broker config; aggiornati test
+  posizione sotto board e log broker. Suite **214 Python / 98 frontend in 10 file**
+  verde; ESLint/typecheck/build/base-path/ruff/format puliti; sorgente composto
+  verificato compilabile su ESP8266/RPI_PICO/MOCK. Nessun backend/DB/infra/Gate P
+  toccato; nessun segreto.
