@@ -37,6 +37,29 @@ and owner/security sign-off.
     is clickable to open/close its contact.
   - `Carica esempio` restores a starter circuit with board, breadboard,
     resistor, LED and pushbutton wired so the LED is lit.
+- **Widget della palette e proprietà**: ogni componente trascinato o aggiunto
+  dalla palette è un widget con un proprio oggetto `properties` persistito nel
+  progetto (browser storage, payload di promozione e Flash) e un pannello
+  dedicato **Proprietà widget** (selezionando il widget nel circuito):
+  - LED: colore (Rosso, Verde, Blu, Giallo, Bianco) applicato al componente
+    sia spento sia acceso, con alone pulsante quando è alimentato; nome
+    personalizzabile.
+  - Resistenza: valore in ohm (input numerico con validazione 1..1.000.000 e
+    preset 220 Ω, 330 Ω, 1 kΩ, 10 kΩ); il nome automatico si aggiorna con il
+    valore, un nome personalizzato viene mantenuto; valore non valido (≤ 0)
+    mostra un avviso di simulazione.
+  - Pulsante: colore capsula (Rosso, Verde, Blu, Giallo, Bianco), tipo contatto
+    NA (normalmente aperto) o NC (normalmente chiuso, chiuso a riposo e aperto
+    premendo) con badge NC sul widget; il solver usa il tipo di contatto.
+  - Alimentazione: tensione 3.3 V o 5 V mostrata nel widget e nel nome
+    automatico.
+  - Breadboard: colore corpo (Bianca, Nera, Blu); connessioni delle strisce
+    invariate.
+  - Board: colore scheda (Blu classico, Verde, Nero); il modello hardware resta
+    sincronizzato con il template firmware selezionato in alto.
+  - Tutti i widget hanno il campo **Nome widget**, **Ruota 90°**, **Elimina
+    widget** e **Ripristina proprietà**; i componenti salvati con versioni
+    precedenti senza `properties` vengono normalizzati con i valori di default.
 - Firmware editor: line-numbered dark editor with Tab support and Ctrl+Enter
   compile; diagnostics listed with line/column; `Compila` button calls the
   backend compiler. Compiler result shows artifact id, size and checksum and
@@ -103,15 +126,21 @@ and owner/security sign-off.
   telemetry/invalid telemetry, command ack/result lifecycle, Flash success and
   failure/unknown device, inactive catalog rejection.
 - `tests/test_migrations.py`: `simulator_devices` table and columns.
-- Frontend: `src/simulator/circuit.test.ts` solver/geometry/palette tests;
+- Frontend: `src/simulator/circuit.test.ts` solver/geometry/palette and
+  widget-property tests (defaults for every palette item, old-project
+  normalization, auto/custom labels, NC pushbutton, invalid resistor warning);
   `src/pages/SimulatorPage.test.tsx` template preload, palette add/drag-drop,
-  rotate/wiring/zoom, compile success/diagnostics/template switch, virtual
-  device promotion/heartbeat/telemetry/incoming command ack/result, Flash
-  wizard full walk; App route/menu test.
-- Totals: **192 Python tests**, **58 frontend tests in 10 files**;
+  rotate/wiring/zoom, widget inspector editing for LED/resistor/breadboard/
+  board/pushbutton/power with persisted properties, compile success/
+  diagnostics/template switch, virtual device promotion/heartbeat/telemetry/
+  incoming command ack/result, Flash wizard full walk; App route/menu test.
+  Backend `tests/test_simulator.py` verifies widget properties survive
+  promotion and Flash.
+- Totals: **192 Python tests**, **63 frontend tests in 10 files**;
   ruff/ESLint/typecheck/`npm run build` and `VITE_BASE_PATH=/device-manager/`
   build green.
-- Live verification (commit `5b1aef7`, console bundle `index-UkT00eb5.js` /
+- Live verification of widget properties: recorded after the widget-properties deploy below.
+- Previous live verification (commit `5b1aef7`, console bundle `index-UkT00eb5.js` /
   `index-D-h2EwBx.css`): bundle contains `Simulatore di circuiti`, `Flash
   firmware`, `Promuovi a virtual device`, `Template firmware`, `Collega fili`,
   `sim-canvas-surface`, `flash-overlay` and the `Simulatore` menu entry;

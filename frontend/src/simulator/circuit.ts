@@ -1,11 +1,15 @@
 import { hardwareLabel } from '../lib/format';
 import type {
+  BoardColor,
+  BreadboardColor,
   CircuitComponent,
   CircuitState,
   CircuitWire,
   ComponentKind,
   SimulatorProject,
   SimulatorTemplate,
+  WidgetColor,
+  WidgetProperties,
   WireEndpoint,
 } from './types';
 
@@ -26,6 +30,7 @@ export interface PaletteItem {
   kind: ComponentKind;
   label: string;
   description: string;
+  propertyHint: string;
   hardware?: string;
 }
 
@@ -44,6 +49,205 @@ export interface SimulationState {
 }
 
 const WIRE_COLORS = ['#0b5cad', '#dc2626', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2'];
+
+export interface WidgetColorOption {
+  id: WidgetColor;
+  label: string;
+  on: string;
+  off: string;
+  glow: string;
+  stroke: string;
+  buttonOn: string;
+  buttonOff: string;
+  buttonRing: string;
+}
+
+export const WIDGET_COLOR_OPTIONS: WidgetColorOption[] = [
+  {
+    id: 'red',
+    label: 'Rosso',
+    on: '#ef4444',
+    off: '#fecaca',
+    glow: '#f87171',
+    stroke: '#b91c1c',
+    buttonOn: '#ef4444',
+    buttonOff: '#f87171',
+    buttonRing: '#fecaca',
+  },
+  {
+    id: 'green',
+    label: 'Verde',
+    on: '#22c55e',
+    off: '#bbf7d0',
+    glow: '#4ade80',
+    stroke: '#15803d',
+    buttonOn: '#22c55e',
+    buttonOff: '#4ade80',
+    buttonRing: '#dcfce7',
+  },
+  {
+    id: 'blue',
+    label: 'Blu',
+    on: '#3b82f6',
+    off: '#bfdbfe',
+    glow: '#60a5fa',
+    stroke: '#1d4ed8',
+    buttonOn: '#3b82f6',
+    buttonOff: '#60a5fa',
+    buttonRing: '#dbeafe',
+  },
+  {
+    id: 'yellow',
+    label: 'Giallo',
+    on: '#facc15',
+    off: '#fef08a',
+    glow: '#fde047',
+    stroke: '#a16207',
+    buttonOn: '#facc15',
+    buttonOff: '#fde047',
+    buttonRing: '#fef9c3',
+  },
+  {
+    id: 'white',
+    label: 'Bianco',
+    on: '#fefce8',
+    off: '#e5e7eb',
+    glow: '#fef9c3',
+    stroke: '#94a3b8',
+    buttonOn: '#f8fafc',
+    buttonOff: '#cbd5e1',
+    buttonRing: '#ffffff',
+  },
+];
+
+export interface BreadboardColorOption {
+  id: BreadboardColor;
+  label: string;
+  fill: string;
+  stroke: string;
+  divider: string;
+  text: string;
+}
+
+export const BREADBOARD_COLOR_OPTIONS: BreadboardColorOption[] = [
+  {
+    id: 'white',
+    label: 'Bianca',
+    fill: '#f7f3e8',
+    stroke: '#c4b393',
+    divider: '#d5c7ab',
+    text: '#334155',
+  },
+  {
+    id: 'black',
+    label: 'Nera',
+    fill: '#1f2937',
+    stroke: '#0f172a',
+    divider: '#475569',
+    text: '#e2e8f0',
+  },
+  {
+    id: 'blue',
+    label: 'Blu',
+    fill: '#1e3a8a',
+    stroke: '#172554',
+    divider: '#3b82f6',
+    text: '#eff6ff',
+  },
+];
+
+export interface BoardColorOption {
+  id: BoardColor;
+  label: string;
+  fill: string;
+  stroke: string;
+}
+
+export const BOARD_COLOR_OPTIONS: BoardColorOption[] = [
+  { id: 'blue', label: 'Blu classico', fill: '#123c69', stroke: '#0b2545' },
+  { id: 'green', label: 'Verde', fill: '#166534', stroke: '#14532d' },
+  { id: 'black', label: 'Nero', fill: '#1f2937', stroke: '#0f172a' },
+];
+
+export const RESISTOR_PRESETS = [220, 330, 1000, 10000];
+export const VOLTAGE_OPTIONS = [3.3, 5];
+
+export function widgetColorOption(color: WidgetColor | undefined): WidgetColorOption {
+  return WIDGET_COLOR_OPTIONS.find((item) => item.id === color) || WIDGET_COLOR_OPTIONS[0];
+}
+
+export function breadboardColorOption(
+  color: BreadboardColor | undefined,
+): BreadboardColorOption {
+  return (
+    BREADBOARD_COLOR_OPTIONS.find((item) => item.id === color) ||
+    BREADBOARD_COLOR_OPTIONS[0]
+  );
+}
+
+export function boardColorOption(color: BoardColor | undefined): BoardColorOption {
+  return BOARD_COLOR_OPTIONS.find((item) => item.id === color) || BOARD_COLOR_OPTIONS[0];
+}
+
+export function defaultWidgetProperties(kind: ComponentKind): WidgetProperties {
+  switch (kind) {
+    case 'board':
+      return { boardColor: 'blue' };
+    case 'led':
+      return { color: 'red' };
+    case 'pushbutton':
+      return { color: 'red', contactType: 'NO' };
+    case 'breadboard':
+      return { breadboardColor: 'white' };
+    case 'resistor':
+      return { resistanceOhm: 220 };
+    case 'power':
+      return { voltage: 3.3 };
+    default:
+      return {};
+  }
+}
+
+export function componentProperties(component: CircuitComponent): WidgetProperties {
+  return { ...defaultWidgetProperties(component.kind), ...component.properties };
+}
+
+export function normalizeResistance(component: CircuitComponent): number {
+  const value = componentProperties(component).resistanceOhm;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+export function formatResistance(ohms: number): string {
+  if (ohms >= 1000 && ohms % 1000 === 0) {
+    return `${ohms / 1000} kΩ`;
+  }
+  return `${ohms} Ω`;
+}
+
+export function formatVoltage(voltage: number): string {
+  return `${voltage} V`;
+}
+
+export function componentDisplayLabel(component: CircuitComponent): string {
+  const label = component.label?.trim();
+  if (label) {
+    return label;
+  }
+  switch (component.kind) {
+    case 'board':
+      return component.hardware ? hardwareLabel(component.hardware) : 'Board';
+    case 'breadboard':
+      return 'Breadboard';
+    case 'led':
+      return 'LED';
+    case 'resistor':
+      return formatResistance(normalizeResistance(component) || 220);
+    case 'pushbutton':
+      return 'Pulsante';
+    case 'power':
+      return formatVoltage(componentProperties(component).voltage || 3.3);
+  }
+}
 
 export const DEFAULT_BOARD_HARDWARE = ['ESP8266', 'RPI_PICO', 'ESP32_C3'];
 export const WORLD_WIDTH = 1200;
@@ -140,34 +344,100 @@ export function paletteItems(hardwareCodes: string[] = []): PaletteItem[] {
       kind: 'breadboard',
       label: 'Breadboard',
       description: 'Breadboard con due strisce collegate',
+      propertyHint: 'Colore corpo',
     },
     ...uniqueBoards.map((code) => ({
       key: `board:${code}`,
       kind: 'board' as const,
       label: `Board ${hardwareLabel(code)}`,
       description: `Board hardware ${code}`,
+      propertyHint: 'Colore scheda, nome',
       hardware: code,
     })),
-    { key: 'led', kind: 'led', label: 'LED', description: 'Diodo LED con anodo e catodo' },
+    {
+      key: 'led',
+      kind: 'led',
+      label: 'LED',
+      description: 'Diodo LED con anodo e catodo',
+      propertyHint: 'Colore, nome',
+    },
     {
       key: 'resistor',
       kind: 'resistor',
       label: 'Resistenza',
-      description: 'Resistenza 220 Ω',
+      description: 'Resistenza con valore in ohm',
+      propertyHint: 'Valore Ω, nome',
     },
     {
       key: 'pushbutton',
       kind: 'pushbutton',
       label: 'Pulsante',
-      description: 'Pulsante normalmente aperto',
+      description: 'Pulsante con contatto NA o NC',
+      propertyHint: 'Colore, contatto',
     },
     {
       key: 'power',
       kind: 'power',
       label: 'Alimentazione',
-      description: 'Generatore 3.3 V con + e -',
+      description: 'Generatore DC con tensione configurabile',
+      propertyHint: 'Tensione, nome',
     },
   ];
+}
+
+export function widgetLabelForHardware(hardware: string): string {
+  return hardwareLabel(hardware);
+}
+
+export function autoDerivedLabel(kind: ComponentKind, label: string | undefined): boolean {
+  const text = (label || '').trim();
+  if (!text) {
+    return true;
+  }
+  if (kind === 'resistor') {
+    return /^\d+(?:[.,]\d+)?\s*(?:k)?Ω$/i.test(text) || text === 'Resistenza';
+  }
+  if (kind === 'power') {
+    return /^\d+(?:[.,]\d+)?\s*V$/i.test(text) || text === 'Alimentazione';
+  }
+  if (kind === 'board') {
+    return (
+      text === 'Board' ||
+      DEFAULT_BOARD_HARDWARE.includes(text) ||
+      DEFAULT_BOARD_HARDWARE.some((code) => hardwareLabel(code) === text)
+    );
+  }
+  if (kind === 'led') {
+    return text === 'LED';
+  }
+  if (kind === 'pushbutton') {
+    return text === 'Pulsante';
+  }
+  if (kind === 'breadboard') {
+    return text === 'Breadboard';
+  }
+  return false;
+}
+
+export function defaultLabelForComponent(
+  kind: ComponentKind,
+  properties: WidgetProperties,
+  hardware?: string,
+): string {
+  switch (kind) {
+    case 'board':
+      return hardware ? widgetLabelForHardware(hardware) : 'Board';
+    case 'resistor':
+      return formatResistance(properties.resistanceOhm || 220);
+    case 'power':
+      return formatVoltage(properties.voltage || 3.3);
+    case 'led':
+      return 'LED';
+    case 'pushbutton':
+      return 'Pulsante';
+    case 'breadboard':
+      return 'Breadboard';
+  }
 }
 
 export function createComponentFromPalette(
@@ -175,15 +445,17 @@ export function createComponentFromPalette(
   x: number,
   y: number,
 ): CircuitComponent {
+  const properties = defaultWidgetProperties(item.kind);
   return {
     id: nextComponentId(item.kind),
     kind: item.kind,
     x: Math.round(x / 10) * 10,
     y: Math.round(y / 10) * 10,
     rotation: 0,
-    label: item.kind === 'board' ? item.hardware : item.label,
+    label: defaultLabelForComponent(item.kind, properties, item.hardware),
     hardware: item.hardware,
     pressed: item.kind === 'pushbutton' ? false : undefined,
+    properties,
   };
 }
 
@@ -314,16 +586,25 @@ function buildGraph(circuit: CircuitState, includeResistors: boolean): DisjointS
           );
         }
       }
-    } else if (component.kind === 'resistor' && includeResistors) {
-      connect(
-        { componentId: component.id, portId: 'p1' },
-        { componentId: component.id, portId: 'p2' },
-      );
-    } else if (component.kind === 'pushbutton' && component.pressed) {
-      connect(
-        { componentId: component.id, portId: 'p1' },
-        { componentId: component.id, portId: 'p2' },
-      );
+    } else if (component.kind === 'resistor') {
+      const ohms = normalizeResistance(component);
+      const conducts = includeResistors ? ohms > 0 : ohms <= 0;
+      if (conducts) {
+        connect(
+          { componentId: component.id, portId: 'p1' },
+          { componentId: component.id, portId: 'p2' },
+        );
+      }
+    } else if (component.kind === 'pushbutton') {
+      const contactType = componentProperties(component).contactType || 'NO';
+      const closed =
+        contactType === 'NC' ? !component.pressed : Boolean(component.pressed);
+      if (closed) {
+        connect(
+          { componentId: component.id, portId: 'p1' },
+          { componentId: component.id, portId: 'p2' },
+        );
+      }
     }
   }
   return graph;
@@ -358,6 +639,12 @@ export function simulateCircuit(circuit: CircuitState): SimulationState {
   }
   if (shortCircuit) {
     warnings.push('Cortocircuito: alimentazione collegata direttamente a GND.');
+  }
+  for (const component of circuit.components) {
+    if (component.kind === 'resistor' && normalizeResistance(component) <= 0) {
+      warnings.push('Resistenza non valida: imposta un valore maggiore di 0 Ω.');
+      break;
+    }
   }
   const litLeds: Record<string, boolean> = {};
   let powered = false;
@@ -408,6 +695,7 @@ export function defaultStarterCircuit(): CircuitState {
         rotation: 0,
         label: 'ESP8266',
         hardware: 'ESP8266',
+        properties: {},
       },
       {
         id: 'breadboard-1',
@@ -416,6 +704,7 @@ export function defaultStarterCircuit(): CircuitState {
         y: 100,
         rotation: 0,
         label: 'Breadboard',
+        properties: { breadboardColor: 'white' },
       },
       {
         id: 'resistor-1',
@@ -424,6 +713,7 @@ export function defaultStarterCircuit(): CircuitState {
         y: 120,
         rotation: 0,
         label: '220 Ω',
+        properties: { resistanceOhm: 220 },
       },
       {
         id: 'led-1',
@@ -432,6 +722,7 @@ export function defaultStarterCircuit(): CircuitState {
         y: 100,
         rotation: 0,
         label: 'LED',
+        properties: { color: 'red' },
       },
       {
         id: 'button-1',
@@ -441,6 +732,7 @@ export function defaultStarterCircuit(): CircuitState {
         rotation: 0,
         label: 'Pulsante',
         pressed: false,
+        properties: { color: 'red', contactType: 'NO' },
       },
     ],
     wires: [
@@ -516,6 +808,46 @@ export function findWireEndpoint(
   return {
     start: portPosition(components, wire.from),
     end: portPosition(components, wire.to),
+  };
+}
+
+export function normalizeCircuitState(circuit: CircuitState): CircuitState {
+  return {
+    components: circuit.components.map((component) => ({
+      ...component,
+      properties: componentProperties(component),
+    })),
+    wires: circuit.wires.map((wire) => ({ ...wire })),
+  };
+}
+
+export function updateWidgetProperties(
+  component: CircuitComponent,
+  patch: Partial<WidgetProperties> & { label?: string; hardware?: string },
+): CircuitComponent {
+  const { label, hardware, ...propertyPatch } = patch;
+  const properties: WidgetProperties = {
+    ...componentProperties(component),
+    ...propertyPatch,
+  };
+  let nextLabel = label !== undefined ? label : component.label;
+  if (
+    propertyPatch.resistanceOhm !== undefined &&
+    autoDerivedLabel(component.kind, component.label)
+  ) {
+    nextLabel = formatResistance(properties.resistanceOhm || 220);
+  }
+  if (propertyPatch.voltage !== undefined && autoDerivedLabel(component.kind, component.label)) {
+    nextLabel = formatVoltage(properties.voltage || 3.3);
+  }
+  if (hardware !== undefined && autoDerivedLabel(component.kind, component.label)) {
+    nextLabel = widgetLabelForHardware(hardware);
+  }
+  return {
+    ...component,
+    label: nextLabel,
+    hardware: hardware !== undefined ? hardware : component.hardware,
+    properties,
   };
 }
 

@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BOARD_COLOR_OPTIONS,
+  BREADBOARD_COLOR_OPTIONS,
+  WIDGET_COLOR_OPTIONS,
   componentPorts,
+  componentProperties,
+  createComponentFromPalette,
   defaultStarterCircuit,
+  defaultWidgetProperties,
+  normalizeCircuitState,
   paletteItems,
   simulateCircuit,
+  updateWidgetProperties,
   validateProjectShape,
 } from './circuit';
 import type { CircuitState } from './types';
@@ -144,5 +152,144 @@ describe('circuit simulator solver', () => {
       }),
     ).toBe(true);
     expect(validateProjectShape({ name: 'p' })).toBe(false);
+  });
+});
+
+
+describe('palette widgets and properties', () => {
+  it('creates every palette item as a widget with default editable properties', () => {
+    const palette = paletteItems(['ESP32_C3', 'ESP8266', 'RPI_PICO']);
+    expect(palette.length).toBeGreaterThanOrEqual(8);
+    for (const item of palette) {
+      expect(item.propertyHint.length).toBeGreaterThan(0);
+      const component = createComponentFromPalette(item, 100, 100);
+      expect(component.properties).toEqual(defaultWidgetProperties(item.kind));
+      expect(component.label).toBeTruthy();
+    }
+    const led = createComponentFromPalette(
+      palette.find((item) => item.kind === 'led')!,
+      100,
+      100,
+    );
+    expect(led.properties).toEqual({ color: 'red' });
+    expect(WIDGET_COLOR_OPTIONS.map((option) => option.label)).toEqual([
+      'Rosso',
+      'Verde',
+      'Blu',
+      'Giallo',
+      'Bianco',
+    ]);
+    expect(BREADBOARD_COLOR_OPTIONS.map((option) => option.id)).toEqual([
+      'white',
+      'black',
+      'blue',
+    ]);
+    expect(BOARD_COLOR_OPTIONS.map((option) => option.id)).toEqual([
+      'blue',
+      'green',
+      'black',
+    ]);
+  });
+
+  it('fills default properties on old stored components without losing custom data', () => {
+    const normalized = normalizeCircuitState({
+      components: [{ id: 'led-old', kind: 'led', x: 0, y: 0, rotation: 0, label: 'LED' }],
+      wires: [],
+    });
+    expect(componentProperties(normalized.components[0])).toEqual({ color: 'red' });
+  });
+
+  it('updates properties and auto-derived labels while preserving custom names', () => {
+    const resistor = createComponentFromPalette(
+      paletteItems().find((item) => item.kind === 'resistor')!,
+      0,
+      0,
+    );
+    const changed = updateWidgetProperties(resistor, { resistanceOhm: 1000 });
+    expect(changed.properties?.resistanceOhm).toBe(1000);
+    expect(changed.label).toBe('1 kΩ');
+
+    const custom = updateWidgetProperties(changed, { label: 'R pull-up' });
+    const changedAgain = updateWidgetProperties(custom, { resistanceOhm: 330 });
+    expect(changedAgain.label).toBe('R pull-up');
+    expect(changedAgain.properties?.resistanceOhm).toBe(330);
+
+    const power = createComponentFromPalette(
+      paletteItems().find((item) => item.kind === 'power')!,
+      0,
+      0,
+    );
+    const atFive = updateWidgetProperties(power, { voltage: 5 });
+    expect(atFive.label).toBe('5 V');
+    expect(atFive.properties?.voltage).toBe(5);
+
+    const led = createComponentFromPalette(
+      paletteItems().find((item) => item.kind === 'led')!,
+      0,
+      0,
+    );
+    expect(updateWidgetProperties(led, { color: 'blue' }).properties?.color).toBe('blue');
+  });
+
+  it('supports normally-closed pushbutton and invalid resistor warnings', () => {
+    const circuit: CircuitState = {
+      components: [
+        { id: 'power', kind: 'power', x: 0, y: 0, rotation: 0, properties: { voltage: 3.3 } },
+        {
+          id: 'button',
+          kind: 'pushbutton',
+          x: 100,
+          y: 0,
+          rotation: 0,
+          pressed: false,
+          properties: { color: 'green', contactType: 'NC' },
+        },
+        { id: 'led', kind: 'led', x: 200, y: 0, rotation: 0, properties: { color: 'blue' } },
+      ],
+      wires: [
+        {
+          id: 'w1',
+          from: { componentId: 'power', portId: 'plus' },
+          to: { componentId: 'button', portId: 'p1' },
+          color: '#000',
+        },
+        {
+          id: 'w2',
+          from: { componentId: 'button', portId: 'p2' },
+          to: { componentId: 'led', portId: 'a' },
+          color: '#000',
+        },
+        {
+          id: 'w3',
+          from: { componentId: 'led', portId: 'k' },
+          to: { componentId: 'power', portId: 'minus' },
+          color: '#000',
+        },
+      ],
+    };
+    expect(simulateCircuit(circuit).litLeds.led).toBe(true);
+    const pressed: CircuitState = {
+      ...circuit,
+      components: circuit.components.map((component) =>
+        component.id === 'button' ? { ...component, pressed: true } : component,
+      ),
+    };
+    expect(simulateCircuit(pressed).litLeds.led).toBe(false);
+
+    const brokenResistor: CircuitState = {
+      ...circuit,
+      components: [
+        ...circuit.components,
+        {
+          id: 'resistor',
+          kind: 'resistor',
+          x: 0,
+          y: 100,
+          rotation: 0,
+          properties: { resistanceOhm: 0 },
+        },
+      ],
+    };
+    expect(simulateCircuit(brokenResistor).warnings.join(' ')).toMatch(/Resistenza non valida/i);
   });
 });

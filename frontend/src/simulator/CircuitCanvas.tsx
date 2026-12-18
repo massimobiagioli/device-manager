@@ -8,19 +8,26 @@ import {
   type PointerEvent,
 } from 'react';
 import { hardwareLabel } from '../lib/format';
+import { WidgetInspector } from './WidgetInspector';
 import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  boardColorOption,
+  breadboardColorOption,
   componentDefinition,
+  componentDisplayLabel,
   componentPorts,
+  componentProperties,
   createComponentFromPalette,
   findWireEndpoint,
+  formatVoltage,
   nextWireColor,
   nextWireId,
   paletteItems,
   portPosition,
   rotateComponent,
   simulateCircuit,
+  widgetColorOption,
   wirePath,
   type PaletteItem,
 } from './circuit';
@@ -330,7 +337,13 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
     const selected = component.id === selectedId;
     const ports = componentPorts(component);
     const lit = Boolean(simulation.litLeds[component.id]);
-    const label = component.label || component.kind;
+    const label = componentDisplayLabel(component);
+    const properties = componentProperties(component);
+    const ledColors = widgetColorOption(properties.color);
+    const buttonColors = widgetColorOption(properties.color);
+    const breadboardColors = breadboardColorOption(properties.breadboardColor);
+    const boardColors = boardColorOption(properties.boardColor);
+    const voltage = properties.voltage || 3.3;
     return (
       <g
         key={component.id}
@@ -351,7 +364,7 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
         }}
         tabIndex={0}
         role="button"
-        aria-label={`${label}${component.kind === 'pushbutton' ? (component.pressed ? ', premuto' : ', non premuto') : ''}`}
+        aria-label={`${label}${component.kind === 'pushbutton' ? `${properties.contactType === 'NC' ? ', normalmente chiuso' : ', normalmente aperto'}, ${component.pressed ? 'premuto' : 'non premuto'}` : ''}`}
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
@@ -382,8 +395,8 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
               width={definition.width}
               height={definition.height}
               rx={12}
-              fill="#f7f3e8"
-              stroke="#c4b393"
+              fill={breadboardColors.fill}
+              stroke={breadboardColors.stroke}
               strokeWidth={2}
             />
             <line
@@ -391,27 +404,32 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
               y1={70}
               x2={definition.width - 22}
               y2={70}
-              stroke="#d5c7ab"
+              stroke={breadboardColors.divider}
               strokeWidth={2}
               strokeDasharray="6 6"
             />
-            <text x={12} y={26} className="sim-part-label">
-              Breadboard
+            <text x={12} y={26} className="sim-part-label" fill={breadboardColors.text}>
+              {label}
             </text>
-            <text x={14} y={40} className="sim-mini-label">
+            <text x={14} y={40} className="sim-mini-label" fill={breadboardColors.text}>
               A
             </text>
-            <text x={14} y={88} className="sim-mini-label">
+            <text x={14} y={88} className="sim-mini-label" fill={breadboardColors.text}>
               B
             </text>
             {ports.map((port) => (
               <g key={port.portId}>
-                <circle cx={port.x - component.x} cy={port.y - component.y} r={5} fill="#3b4a59" />
+                <circle
+                  cx={port.x - component.x}
+                  cy={port.y - component.y}
+                  r={5}
+                  fill={properties.breadboardColor === 'white' ? '#3b4a59' : '#cbd5e1'}
+                />
                 <circle
                   cx={port.x - component.x}
                   cy={port.y - component.y}
                   r={2}
-                  fill="#f8fafc"
+                  fill={properties.breadboardColor === 'white' ? '#f8fafc' : '#0f172a'}
                 />
               </g>
             ))}
@@ -425,8 +443,8 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
               width={definition.width}
               height={definition.height}
               rx={14}
-              fill="#123c69"
-              stroke="#0b2545"
+              fill={boardColors.fill}
+              stroke={boardColors.stroke}
               strokeWidth={2}
             />
             <rect x={74} y={8} width={72} height={26} rx={5} fill="#cbd5e1" stroke="#64748b" />
@@ -478,13 +496,22 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
               strokeWidth={3}
               strokeLinecap="round"
             />
-            {lit && <circle cx={35} cy={34} r={34} fill="#ef4444" opacity={0.18} />}
+            {lit && (
+              <circle
+                cx={35}
+                cy={34}
+                r={34}
+                fill={ledColors.glow}
+                opacity={0.22}
+                className="sim-led-glow"
+              />
+            )}
             <circle
               cx={35}
               cy={34}
               r={22}
-              fill={lit ? '#ef4444' : '#cbd5e1'}
-              stroke={lit ? '#b91c1c' : '#64748b'}
+              fill={lit ? ledColors.on : ledColors.off}
+              stroke={lit ? ledColors.stroke : '#64748b'}
               strokeWidth={2}
             />
             <circle cx={28} cy={27} r={6} fill="#ffffff" opacity={lit ? 0.65 : 0.45} />
@@ -525,11 +552,21 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
               cx={40}
               cy={34}
               r={18}
-              fill={component.pressed ? '#f59e0b' : '#94a3b8'}
-              stroke="#1e293b"
-              strokeWidth={2}
+              fill={component.pressed ? buttonColors.buttonOn : buttonColors.buttonOff}
+              stroke={component.pressed ? '#f59e0b' : '#1e293b'}
+              strokeWidth={component.pressed ? 3 : 2}
             />
-            <circle cx={40} cy={34} r={9} fill={component.pressed ? '#fde68a' : '#e2e8f0'} />
+            <circle
+              cx={40}
+              cy={34}
+              r={9}
+              fill={component.pressed ? buttonColors.buttonRing : '#e2e8f0'}
+            />
+            {properties.contactType === 'NC' && (
+              <text x={40} y={22} textAnchor="middle" className="sim-nc-badge">
+                NC
+              </text>
+            )}
             <line x1={20} y1={58} x2={20} y2={66} stroke="#64748b" strokeWidth={3} />
             <line x1={60} y1={58} x2={60} y2={66} stroke="#64748b" strokeWidth={3} />
             <text x={40} y={74} textAnchor="middle" className="sim-part-label">
@@ -550,10 +587,10 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
               strokeWidth={2}
             />
             <text x={45} y={32} textAnchor="middle" className="sim-power-label">
-              3.3 V
+              {formatVoltage(voltage)}
             </text>
             <text x={45} y={48} textAnchor="middle" className="sim-power-label">
-              DC
+              {label === formatVoltage(voltage) ? 'DC' : label}
             </text>
             <line x1={25} y1={58} x2={25} y2={74} stroke="#64748b" strokeWidth={3} />
             <line x1={65} y1={58} x2={65} y2={74} stroke="#64748b" strokeWidth={3} />
@@ -609,7 +646,10 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
               title={item.description}
             >
               <span className={`sim-palette-glyph sim-glyph-${item.kind}`} aria-hidden="true" />
-              <span>{item.label}</span>
+              <span className="sim-palette-text">
+                <span>{item.label}</span>
+                <span className="sim-palette-hint">{item.propertyHint}</span>
+              </span>
             </button>
           ))}
         </div>
@@ -861,9 +901,23 @@ export function CircuitCanvas({ circuit, hardwareCodes, onChange }: CircuitCanva
             ? pendingPort
               ? 'Seleziona il secondo foro/pin per completare il filo. Esc annulla.'
               : 'Seleziona il primo foro/pin da collegare.'
-            : 'Trascina i componenti per spostarli, clicca un pulsante per premerlo, usa Ruota o R, Elimina o Backspace. Rotella per zoom.'}
+            : 'Trascina i componenti per spostarli, clicca un pulsante per premerlo, usa Ruota o R, Elimina o Backspace. Seleziona un widget per modificarne le proprietà. Rotella per zoom.'}
         </p>
       </div>
+      <WidgetInspector
+        component={selectedComponent}
+        wireSelected={Boolean(selectedWire)}
+        onUpdate={(next) => {
+          onChange({
+            ...circuit,
+            components: circuit.components.map((component) =>
+              component.id === next.id ? next : component,
+            ),
+          });
+        }}
+        onRotate={rotateSelected}
+        onDelete={deleteSelection}
+      />
     </div>
   );
 }

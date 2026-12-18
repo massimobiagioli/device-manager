@@ -459,3 +459,123 @@ describe('FlashWizard', () => {
     expect(screen.queryByRole('dialog', { name: 'Flash firmware' })).not.toBeInTheDocument();
   });
 });
+
+describe('Widget properties inspector', () => {
+  it('edits properties of every palette widget and keeps them in the project', async () => {
+    makeFetch();
+    const user = userEvent.setup();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const inspector = () =>
+      screen.getByRole('complementary', { name: 'Proprietà widget' });
+
+    expect(within(inspector()).getByText(/Seleziona un widget/)).toBeInTheDocument();
+
+    // LED: colour property changes the rendered widget.
+    const led = container.querySelector('[data-component-id="led-1"]') as SVGGElement;
+    fireEvent.click(led);
+    expect(within(inspector()).getAllByText('LED').length).toBeGreaterThan(0);
+    const ledColors = within(inspector()).getByRole('group', { name: 'Colore LED' });
+    await user.click(within(ledColors).getByRole('button', { name: 'Blu' }));
+    expect(within(ledColors).getByRole('button', { name: 'Blu' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(led.querySelector('circle[fill="#3b82f6"]')).not.toBeNull();
+    const nameField = within(inspector()).getByLabelText('Nome widget');
+    await user.clear(nameField);
+    await user.type(nameField, 'LED porta');
+    expect(within(led as unknown as HTMLElement).getByText('LED porta')).toBeInTheDocument();
+    await user.click(within(inspector()).getByRole('button', { name: 'Ripristina proprietà' }));
+    expect(within(ledColors).getByRole('button', { name: 'Rosso' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as { components?: Array<{ id: string; properties?: Record<string, unknown> }> };
+      expect(stored.components?.find((item) => item.id === 'led-1')?.properties).toMatchObject({
+        color: 'red',
+      });
+    });
+
+    // Resistor: value input and presets.
+    const resistor = container.querySelector(
+      '[data-component-id="resistor-1"]',
+    ) as SVGGElement;
+    fireEvent.click(resistor);
+    const resistanceInput = within(inspector()).getByLabelText('Valore resistenza (Ω)');
+    await user.clear(resistanceInput);
+    await user.type(resistanceInput, '330');
+    expect(within(resistor as unknown as HTMLElement).getByText('330 Ω')).toBeInTheDocument();
+    await user.click(within(inspector()).getByRole('button', { name: '1 kΩ' }));
+    expect(within(resistor as unknown as HTMLElement).getByText('1 kΩ')).toBeInTheDocument();
+    expect(resistanceInput).toHaveValue('1000');
+
+    // Breadboard and board: visual theme properties.
+    const breadboard = container.querySelector(
+      '[data-component-id="breadboard-1"]',
+    ) as SVGGElement;
+    fireEvent.click(breadboard);
+    await user.click(
+      within(within(inspector()).getByRole('group', { name: 'Colore breadboard' })).getByRole(
+        'button',
+        { name: 'Nera' },
+      ),
+    );
+    expect(breadboard.querySelector('rect')?.getAttribute('fill')).toBe('#1f2937');
+    const board = container.querySelector('[data-component-id="board-1"]') as SVGGElement;
+    fireEvent.click(board);
+    await user.click(
+      within(within(inspector()).getByRole('group', { name: 'Colore scheda' })).getByRole(
+        'button',
+        { name: 'Verde' },
+      ),
+    );
+    expect(board.querySelector('rect')?.getAttribute('fill')).toBe('#166534');
+
+    // Pushbutton: cap colour and normally closed contact.
+    const button = container.querySelector(
+      '[data-component-id="button-1"]',
+    ) as SVGGElement;
+    fireEvent.click(button);
+    const buttonColors = within(inspector()).getByRole('group', { name: 'Colore capsula' });
+    await user.click(within(buttonColors).getByRole('button', { name: 'Giallo' }));
+    expect(button.querySelector('circle[fill="#facc15"], circle[fill="#fde047"]')).not.toBeNull();
+    await user.click(
+      within(inspector()).getByRole('button', { name: /NC: Normalmente chiuso/ }),
+    );
+    expect(within(button as unknown as HTMLElement).getByText('NC')).toBeInTheDocument();
+    expect(button.getAttribute('aria-label')).toContain('normalmente chiuso');
+
+    // Power: add the widget from the palette and choose 5 V.
+    await user.click(screen.getByRole('button', { name: 'Aggiungi Alimentazione' }));
+    await user.click(within(inspector()).getByRole('button', { name: '5 V' }));
+    const power = container.querySelector('[data-component-kind="power"]') as SVGGElement;
+    expect(within(power as unknown as HTMLElement).getByText('5 V')).toBeInTheDocument();
+    expect(within(power as unknown as HTMLElement).getByText('DC')).toBeInTheDocument();
+
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as { components?: Array<{ id: string; kind: string; properties?: Record<string, unknown> }> };
+      expect(stored.components?.find((item) => item.id === 'resistor-1')?.properties).toMatchObject(
+        { resistanceOhm: 1000 },
+      );
+      expect(
+        stored.components?.find((item) => item.id === 'breadboard-1')?.properties,
+      ).toMatchObject({ breadboardColor: 'black' });
+      expect(stored.components?.find((item) => item.id === 'board-1')?.properties).toMatchObject({
+        boardColor: 'green',
+      });
+      expect(stored.components?.find((item) => item.id === 'button-1')?.properties).toMatchObject({
+        color: 'yellow',
+        contactType: 'NC',
+      });
+      expect(stored.components?.find((item) => item.kind === 'power')?.properties).toMatchObject({
+        voltage: 5,
+      });
+    });
+  });
+});

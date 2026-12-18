@@ -22,6 +22,7 @@ import { SimulatorCodeEditor } from '../simulator/SimulatorCodeEditor';
 import {
   createDefaultProject,
   defaultStarterCircuit,
+  normalizeCircuitState,
   syncBoardComponent,
   validateProjectShape,
 } from '../simulator/circuit';
@@ -42,7 +43,10 @@ function readStoredProject(): SimulatorProject | null {
       return null;
     }
     const parsed: unknown = JSON.parse(raw);
-    return validateProjectShape(parsed) ? parsed : null;
+    if (!validateProjectShape(parsed)) {
+      return null;
+    }
+    return { ...parsed, ...normalizeCircuitState(parsed) };
   } catch {
     return null;
   }
@@ -285,8 +289,10 @@ export function SimulatorPage() {
       firmwareVersion: found.firmware_version,
       language: found.language,
       code: found.code,
-      components: found.circuit?.components || [],
-      wires: found.circuit?.wires || [],
+      ...normalizeCircuitState({
+        components: found.circuit?.components || [],
+        wires: found.circuit?.wires || [],
+      }),
       virtualDeviceId: found.id,
     });
   }

@@ -8,6 +8,25 @@ export type ComponentKind =
   | 'pushbutton'
   | 'power';
 
+export type WidgetColor = 'red' | 'green' | 'blue' | 'yellow' | 'white';
+export type BreadboardColor = 'white' | 'black' | 'blue';
+export type ContactType = 'NO' | 'NC';
+export type BoardColor = 'blue' | 'green' | 'black';
+
+/**
+ * Editable properties of a palette widget. Every placed component keeps its
+ * own properties object so the circuit and saved/promoted projects carry the
+ * widget configuration (colour, resistance, voltage, contact type, ...).
+ */
+export interface WidgetProperties {
+  color?: WidgetColor;
+  breadboardColor?: BreadboardColor;
+  resistanceOhm?: number;
+  voltage?: number;
+  contactType?: ContactType;
+  boardColor?: BoardColor;
+}
+
 export interface CircuitComponent {
   id: string;
   kind: ComponentKind;
@@ -17,6 +36,7 @@ export interface CircuitComponent {
   label?: string;
   hardware?: string;
   pressed?: boolean;
+  properties?: WidgetProperties;
 }
 
 export interface WireEndpoint {

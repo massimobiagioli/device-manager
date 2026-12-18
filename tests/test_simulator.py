@@ -131,7 +131,16 @@ def test_simulator_promote_ingest_commands_and_flash(
     assert bad_promote.json()["diagnostics"]
 
     circuit = {
-        "components": [{"id": "c1", "kind": "esp32", "x": 10, "y": 20, "rotation": 0}],
+        "components": [
+            {
+                "id": "led-1",
+                "kind": "led",
+                "x": 10,
+                "y": 20,
+                "rotation": 0,
+                "properties": {"color": "blue"},
+            }
+        ],
         "wires": [],
     }
     promoted = client.post(
@@ -245,15 +254,37 @@ def test_simulator_promote_ingest_commands_and_flash(
     assert messages["total"] >= 5
 
     updated_code = template["code"] + "\n// flashed revision\n"
+    updated_circuit = {
+        "components": [
+            {
+                "id": "led-1",
+                "kind": "led",
+                "x": 10,
+                "y": 20,
+                "rotation": 0,
+                "properties": {"color": "green"},
+            },
+            {
+                "id": "power-1",
+                "kind": "power",
+                "x": 100,
+                "y": 20,
+                "rotation": 0,
+                "properties": {"voltage": 5},
+            },
+        ],
+        "wires": [],
+    }
     flash = client.post(
         f"/api/v1/simulator/devices/{sim['id']}/flash",
-        json={"language": "cpp", "code": updated_code, "circuit": circuit},
+        json={"language": "cpp", "code": updated_code, "circuit": updated_circuit},
     )
     assert flash.status_code == 200, flash.text
     flash_body = flash.json()
     assert flash_body["device"]["flashed_checksum"] == flash_body["compile"]["checksum"]
     assert flash_body["device"]["flashed_at"] is not None
     assert flash_body["device"]["code"] == updated_code
+    assert flash_body["device"]["circuit"] == updated_circuit
     assert flash_body["compile"]["success"] is True
     bad_flash = client.post(
         f"/api/v1/simulator/devices/{sim['id']}/flash",

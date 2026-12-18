@@ -3,7 +3,7 @@
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
 - **192 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **58 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
+- **63 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -578,6 +578,13 @@ simulator and firmware RAD/IDE:
   wiring with orthogonal curve wires; solver computes power/ground continuity,
   LED lit state, pushbutton behavior, short-circuit and LED-without-resistor
   warnings; starter example circuit lights an LED through a resistor.
+- **Widget palette with properties**: every palette item is a widget with a
+  persisted `properties` object and a dedicated **Proprietà widget** inspector
+  (LED colour with live rendered state/glow, resistor value with presets and
+  validation, pushbutton cap colour + NA/NC contact solver and badge, power
+  3.3/5 V, breadboard white/black/blue body, board blue/green/black theme,
+  custom name, reset/rotate/delete); legacy stored circuits normalize defaults;
+  properties survive promotion/Flash circuit JSON.
 - **Firmware templates and editor** (`SimulatorCodeEditor.tsx`,
   `app/simulator/templates.py`, `app/simulator/compiler.py`): templates
   generated per active catalog hardware/firmware (C++/Arduino for ESP boards,
@@ -605,7 +612,8 @@ simulator and firmware RAD/IDE:
   requirement); migration table assertion; frontend
   `src/simulator/circuit.test.ts` (7 solver/geometry tests) and
   `src/pages/SimulatorPage.test.tsx` (4 workspace/virtual/Flash tests) plus
-  App route/menu test; total **192 Python tests** and **58 frontend tests in
+  App route/menu test; widget inspector editing and persisted properties across
+  all palette widgets; total **192 Python tests** and **63 frontend tests in
   10 files**; ruff/ESLint/typecheck/build green.
 - Live deployment evidence (commit `5b1aef7`, bundle `index-UkT00eb5.js` /
   `index-D-h2EwBx.css`): simulator menu/workspace/Flash strings live; 6 active
