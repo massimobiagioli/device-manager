@@ -12,8 +12,8 @@ UI/UX review baseline (`ui-ux-review-m1-m2.md`).
 
 ## Changes
 
-- **Table presentation:** fixed column proportions (device 32%, hardware 15%,
-  firmware 17%, state 14%, last contact 22%), 14 px card radius with subtle
+- **Table presentation:** fixed column proportions (device 32%, hardware 16%,
+  firmware 15%, state 14%, last contact 23%), 14 px card radius with subtle
   shadow, sticky header, vertically centered cells, monospace UID chip,
   firmware/descriptor hierarchy, status badge with indicator dot, semantic
   `<time>` for last contact. Existing restrained ink/blue/white design tokens
