@@ -4,6 +4,8 @@ import { ApiError, getHealth, routerBasename } from './api';
 import { CommandPage } from './pages/CommandPage';
 import { DevicePage } from './pages/DevicePage';
 import { DevicesPage } from './pages/DevicesPage';
+import { FirmwarePage } from './pages/FirmwarePage';
+import { HardwarePage } from './pages/HardwarePage';
 import type { HealthResponse } from './types';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
@@ -124,6 +126,8 @@ function AppShell() {
           </Link>
           <nav aria-label="Navigazione principale" className="main-nav">
             <NavLink to="/devices">Dispositivi</NavLink>
+            <NavLink to="/hardware">Hardware</NavLink>
+            <NavLink to="/firmware">Firmware</NavLink>
           </nav>
           <HealthIndicator />
         </div>
@@ -133,6 +137,8 @@ function AppShell() {
           <Route path="/" element={<Navigate to="/devices" replace />} />
           <Route path="/devices" element={<DevicesPage />} />
           <Route path="/devices/:id" element={<DevicePage />} />
+          <Route path="/hardware" element={<HardwarePage />} />
+          <Route path="/firmware" element={<FirmwarePage />} />
           <Route path="/commands/:id" element={<CommandPage />} />
           <Route
             path="*"

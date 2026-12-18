@@ -1552,3 +1552,39 @@ button.refresh-button {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Catalog tables and read-only device compatibility */
+.catalog-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.catalog-form h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.catalog-toggle {
+  min-height: 44px;
+  min-width: 104px;
+}
+
+.catalog-toggle.is-active {
+  border-color: var(--success-border, #2f7d52);
+  color: var(--success-text, #1f5136);
+  background: var(--success-bg, #eef8f2);
+}
+
+.compat-meta {
+  margin-top: 0.25rem;
+  font-size: 0.78rem;
+}
+
+.compat-meta.is-incompatible {
+  color: var(--danger-text, #a12a2a);
+  font-weight: 600;
+}
+
+.compat-meta.is-compatible {
+  color: var(--muted-text, #52606d);
+}

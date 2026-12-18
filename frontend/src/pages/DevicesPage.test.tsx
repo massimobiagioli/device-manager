@@ -318,3 +318,47 @@ describe('DevicesPage grid, sorting and pagination', () => {
     expect(within(nav).getByRole('button', { name: 'Pagina precedente' })).toBeEnabled();
   });
 });
+
+describe('DevicesPage compatibility filter', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows read-only compatibility and filters incompatible devices', async () => {
+    const device = {
+      id: '11111111-1111-4111-8111-111111111111',
+      hardware_uid: 'esp32-incompat-01',
+      name: 'Non compatibile',
+      hardware: 'ESP32_2018',
+      firmware_version: '1.0.0',
+      status: 'disabled',
+      compatible: false,
+      online: false,
+      state: 'offline',
+      last_seen_at: null,
+      last_heartbeat_at: null,
+      enrolled_at: '2026-12-17T11:00:00Z',
+      updated_at: '2026-12-17T12:00:00Z',
+      active_descriptor_id: null,
+      descriptor_version: null,
+    };
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      jsonResponse({ items: [device], total: 1, limit: 10, offset: 0 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <DevicesPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Non compatibile', { selector: '.compat-meta' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: /Disabilitato/ })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Compatibilità'), 'false');
+    await waitFor(() => {
+      const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+      expect(urls.some((url) => url.includes('compatible=false'))).toBe(true);
+    });
+  });
+});

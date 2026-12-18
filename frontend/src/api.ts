@@ -5,6 +5,10 @@ import type {
   DeviceDetail,
   DeviceListResponse,
   DeviceSortField,
+  FirmwareItem,
+  FirmwareListResponse,
+  HardwareItem,
+  HardwareListResponse,
   HealthResponse,
   MessageListResponse,
   ProblemDetails,
@@ -96,6 +100,7 @@ export function listDevices(
     online?: boolean;
     hardware?: string;
     firmware_version?: string;
+    compatible?: boolean;
     sort?: DeviceSortField;
     order?: SortOrder;
     limit?: number;
@@ -198,5 +203,61 @@ export function getCommand(id: string): Promise<CommandDetail> {
 export function retryCommand(id: string): Promise<CommandAccepted> {
   return request<CommandAccepted>(`/api/v1/commands/${encodeURIComponent(id)}/retry`, {
     method: 'POST',
+  });
+}
+
+export function listHardware(active?: boolean): Promise<HardwareListResponse> {
+  return request<HardwareListResponse>(
+    `/api/v1/hardware${queryString({ active: active === undefined ? undefined : active })}`,
+  );
+}
+
+export function createHardware(payload: {
+  code: string;
+  description: string;
+  active: boolean;
+}): Promise<HardwareItem> {
+  return request<HardwareItem>('/api/v1/hardware', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateHardware(
+  id: string,
+  payload: { code?: string; description?: string; active?: boolean },
+): Promise<HardwareItem> {
+  return request<HardwareItem>(`/api/v1/hardware/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listFirmware(params: {
+  hardware_id?: string;
+  active?: boolean;
+} = {}): Promise<FirmwareListResponse> {
+  return request<FirmwareListResponse>(`/api/v1/firmware${queryString(params)}`);
+}
+
+export function createFirmware(payload: {
+  hardware_id: string;
+  version: string;
+  description: string;
+  active: boolean;
+}): Promise<FirmwareItem> {
+  return request<FirmwareItem>('/api/v1/firmware', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateFirmware(
+  id: string,
+  payload: { version?: string; description?: string; active?: boolean },
+): Promise<FirmwareItem> {
+  return request<FirmwareItem>(`/api/v1/firmware/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
   });
 }

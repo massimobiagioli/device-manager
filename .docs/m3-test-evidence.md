@@ -2,8 +2,8 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **167 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **27 frontend tests passing** in 6 files; `npm run lint`, `npm run typecheck`,
+- **173 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **31 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -290,3 +290,32 @@ parameters, and a RobotFile view/download point was missing on the device page.
   `Content-Disposition: attachment; filename="greenhouse-thermostat-v1.robot.yaml"`,
   `nosniff`, `no-store`; 945-byte YAML body starts `channels:`, parses with the
   strict YAML parser and matches the active descriptor canonical hash.
+
+## Hardware/firmware catalog and compatibility (2026-12-18)
+
+Owner request: hardware table (`code`, `description`, `active`) and firmware
+table (`hardware_id`, `version`, `description`, `active`), rejection of
+RobotFiles with unknown/inactive hardware or firmware without inserting the
+device, global compatibility recomputation on active toggles, and read-only
+compatibility.
+
+- Migration `0004_hardware_firmware` creates `hardware`, `firmware` and
+  `devices.compatibility_disabled`; RobotFile parser accepts catalog-style
+  hardware codes such as `ESP32_2018`.
+- Enrollment/re-registration reject unknown, mismatched or inactive
+  hardware/firmware with `invalid_robotfile` (path `hardware` or
+  `firmware_version`) and create/update no device/descriptor.
+- Catalog create/update API runs `reconcile_device_compatibility`: incompatible
+  devices become disabled; auto-disabled devices return active when compatible
+  again (waiting for fresh contact); manually disabled devices stay disabled.
+  Device responses expose read-only `compatible`; catalog/device writes reject
+  a `compatible` field; console displays only read-only compatibility and
+  editable `Attivo` toggle. `GET /api/v1/devices?compatible=false` filters.
+- Console routes `/hardware` and `/firmware` with catalog tables/forms/toggles;
+  Devices page compatibility filter/label; Device detail read-only compatibility
+  and blocked enable when incompatible.
+- Tests: `tests/test_catalog.py`, migration/descriptor updates, four frontend
+  test files (`HardwarePage`, `FirmwarePage`, compatibility filter/detail).
+  Suites: **173 Python**, **31 frontend / 8 files**; ruff/eslint/typecheck/build
+  green.
+- Live verification recorded after Jenkins deploys the catalog UI commit.

@@ -241,6 +241,7 @@ export function DevicePage() {
   const currentCommand =
     availableCommands.find((item) => item.name === effectiveName) || availableCommands[0];
   const nextStatusLabel = device.status === 'disabled' ? 'Abilita' : 'Disabilita';
+  const incompatible = device.compatible === false;
   const messagesFiltersActive = Boolean(channelFilter || outcomeFilter);
   const activeDescriptor = device.active_descriptor;
 
@@ -267,7 +268,12 @@ export function DevicePage() {
             type="button"
             className={device.status === 'disabled' ? 'primary' : 'secondary'}
             onClick={requestStatusChange}
-            disabled={busy}
+            disabled={busy || (incompatible && device.status === 'disabled')}
+            title={
+              incompatible && device.status === 'disabled'
+                ? 'Hardware o firmware non attivo nel catalogo: il dispositivo non può essere abilitato.'
+                : undefined
+            }
           >
             {busy ? 'Aggiornamento...' : nextStatusLabel}
           </button>
@@ -367,6 +373,15 @@ export function DevicePage() {
             </dd>
           </div>
           <div>
+            <dt>Compatibilità</dt>
+            <dd>
+              <span className={`badge ${incompatible ? 'badge-error' : 'badge-online'}`}>
+                <span className="status-dot" aria-hidden="true" />
+                {incompatible ? 'Non compatibile' : 'Compatibile'}
+              </span>
+            </dd>
+          </div>
+          <div>
             <dt>Ultimo contatto</dt>
             <dd>{formatDate(device.last_seen_at)}</dd>
           </div>
@@ -396,6 +411,14 @@ export function DevicePage() {
           </div>
         </dl>
       </section>
+
+      {incompatible && (
+        <div className="warning-banner" role="status">
+          <strong>Dispositivo non compatibile.</strong> Hardware o firmware non sono attivi nel
+          catalogo: il dispositivo è disabilitato dal sistema e non può essere riabilitato a mano
+          finché l’hardware e il firmware non tornano attivi.
+        </div>
+      )}
 
       {(device.status === 'disabled' || !device.online) && (
         <div className="warning-banner" role="status">

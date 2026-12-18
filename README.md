@@ -55,6 +55,7 @@ recorded.
 ```text
 app/
   api/          FastAPI routes, Pydantic schemas, RFC 7807 errors
+  catalog/      hardware/firmware tables, compatibility checks and device sweep
   descriptor/   RobotFile v1 safe YAML parser, validator, canonical SHA-256 hash
   registry/     enrollment, token hashing, re-registration, descriptor versions
   state/        heartbeat contact tracking, online threshold, offline sweep
@@ -109,10 +110,24 @@ Routes are served from `/` behind Kong (`https://magicbox.local/device-manager`)
 Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
 `detail`, `code` and optional `errors`.
 
+- `GET/POST /api/v1/hardware`, `PATCH /api/v1/hardware/{id}` — hardware
+  catalog loaded by the operator: `code` (e.g. `ESP32_2018`), `description`,
+  `active`. The `active` flag is editable; compatibility is computed and
+  read-only.
+- `GET/POST /api/v1/firmware`, `PATCH /api/v1/firmware/{id}` — firmware catalog
+  linked to hardware: `hardware_id`, `version` (SemVer, e.g. `1.0.0`),
+  `description`, `active`; list responses include `hardware_code`. Unique per
+  hardware/version.
 - `GET /api/v1/devices` — filters `status`, `online`, `hardware`,
-  `firmware_version`; sorting `sort` (`name`, `hardware`, `firmware_version`,
-  `status`, `last_seen_at`) and `order` (`asc`, `desc`); pagination `limit`
-  (default 20, max 100), `offset`.
+  `firmware_version`, `compatible` (`true`/`false`); sorting `sort` (`name`,
+  `hardware`, `firmware_version`, `status`, `last_seen_at`) and `order`
+  (`asc`, `desc`); pagination `limit` (default 20, max 100), `offset`.
+  Each item includes computed read-only `compatible`. Enrollment and
+  re-registration reject RobotFiles whose hardware/firmware is missing,
+  mismatched or inactive (`invalid_robotfile`, path `hardware` or
+  `firmware_version`) and do not insert/update the device. Toggling catalog
+  active state disables incompatible devices and restores auto-disabled ones
+  when compatible again; manually disabled devices remain disabled.
 - `GET /api/v1/devices/{id}` — metadata, computed online state, active
   descriptor, last command.
 - `PATCH /api/v1/devices/{id}` — body `{"status": "disabled"}` or
@@ -280,8 +295,12 @@ supported for lossy/channel simulation tests.
 `frontend/` is a responsive operator console served from the same origin by
 FastAPI (built into the image; Node is build-only and not present at runtime):
 
-- `/devices` — filters (status, online, hardware, firmware), pagination,
-  online/offline/disabled badges, loading/empty/error states.
+- `/devices` — filters (status, online, hardware, firmware, compatibility),
+  pagination, online/offline/disabled badges, read-only compatibility label,
+  loading/empty/error states.
+- `/hardware` — hardware catalog table with add form and active toggle.
+- `/firmware` — firmware catalog table (linked to hardware) with add form and
+  active toggle.
 - `/devices/:id` — state, RobotFile view/download panel, active descriptor
   (channels, fields, commands), disable/enable, command form with typed
   validation and simplified confirmation, command history and recent messages

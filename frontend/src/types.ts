@@ -65,6 +65,32 @@ export interface CommandSummary {
   expires_at: string;
 }
 
+export interface HardwareItem {
+  id: string;
+  code: string;
+  description: string;
+  active: boolean;
+}
+
+export interface HardwareListResponse {
+  items: HardwareItem[];
+  total: number;
+}
+
+export interface FirmwareItem {
+  id: string;
+  hardware_id: string;
+  hardware_code: string;
+  version: string;
+  description: string;
+  active: boolean;
+}
+
+export interface FirmwareListResponse {
+  items: FirmwareItem[];
+  total: number;
+}
+
 export interface DeviceListItem {
   id: string;
   hardware_uid: string;
@@ -72,6 +98,7 @@ export interface DeviceListItem {
   hardware: string;
   firmware_version: string;
   status: 'active' | 'disabled';
+  compatible?: boolean;
   online: boolean;
   state: string;
   last_seen_at: string | null;

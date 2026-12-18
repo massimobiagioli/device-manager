@@ -1,0 +1,114 @@
+# Hardware and firmware catalog with device compatibility
+
+Date: 2026-12-18
+Owner: Rep (Lead Dev), following owner request.
+
+## Requirement
+
+- Hardware table loaded by the operator: `code` (e.g. `ESP32_2018`),
+  `description`, `active` flag.
+- Firmware table loaded by the operator: `hardware_id` (FK hardware),
+  `version` (e.g. `1.0.0`), `description`, `active` flag.
+- A device whose RobotFile contains hardware/firmware that is not compatible
+  or not accepted by the system is rejected and never inserted in the devices
+  table.
+- Enabling/disabling hardware/firmware re-runs the same check on all devices:
+  incompatible devices are disabled and can be filtered out of the device
+  table.
+- The user can change the `active` flag but cannot change compatibility;
+  compatibility is computed by the system and read-only.
+
+## Data model
+
+Migration `0004_hardware_firmware`:
+
+- `hardware`: `id` UUID PK, `code` unique 2-64 chars
+  (`[A-Za-z0-9][A-Za-z0-9_-]{1,63}`), `description` 0-512 chars,
+  `active` bool, timestamps.
+- `firmware`: `id` UUID PK, `hardware_id` FK -> `hardware.id` (cascade),
+  `version` SemVer (`MAJOR.MINOR.PATCH`), `description`, `active` bool,
+  timestamps; unique `(hardware_id, version)`.
+- `devices.compatibility_disabled` bool: remembers that the system disabled a
+  device due to incompatibility (separate from an operator manual disable).
+
+RobotFile hardware validation now accepts catalog-style codes such as
+`ESP32_2018` in addition to legacy `esp32`/`rpi_pico`; enrollment and
+re-registration resolve `robotfile.hardware` by exact `hardware.code` and
+`robotfile.firmware_version` by exact firmware `version` for that hardware.
+
+## Enforcement
+
+Compatibility requires an **active** hardware row and an **active** firmware
+row for that hardware/version.
+
+- **Enrollment:** after RobotFile parsing, `robotfile_compatibility_error`
+  checks the catalog before any device/descriptor/credential insert. Missing
+  hardware, inactive hardware, missing firmware or inactive firmware returns
+  `status: rejected` with `error.code: invalid_robotfile` and path `hardware`
+  or `firmware_version`; no device, descriptor or token is created and only a
+  sanitized rejected message row is logged.
+- **Re-registration:** the same check runs before storing a new descriptor;
+  unknown/inactive hardware or firmware is rejected with no descriptor/device
+  metadata change.
+- **Catalog create/update:** every hardware/firmware POST or PATCH runs
+  `reconcile_device_compatibility` over all devices:
+  - compatible -> incompatible: device status becomes `disabled`, online false,
+    and `compatibility_disabled=true`;
+  - incompatible -> compatible and previously auto-disabled: device returns
+    `active` but stays offline until a fresh valid contact (same gate as manual
+    re-enable);
+  - a manually disabled compatible device stays disabled.
+- **Device status API:** enabling an incompatible device (`PATCH /devices/{id}`
+  `status=active`) is refused with 409 `device_incompatible`; commands are also
+  refused with 409 `device_incompatible` if incompatible.
+- **Read-only compatibility:** API responses expose device `compatible` as a
+  computed boolean; write payloads (`hardware`, `firmware`, device PATCH)
+  reject a `compatible` field (`extra="forbid"`, 422 `invalid_request`). The
+  console displays compatibility as read-only text/badge with no editable
+  control; only `Attivo` is togglable for catalog rows.
+
+## API
+
+- `GET/POST /api/v1/hardware`, `PATCH /api/v1/hardware/{id}` — fields `code`,
+  `description`, `active`; duplicate code 409 `hardware_exists`; invalid code
+  422 `invalid_code`.
+- `GET/POST /api/v1/firmware`, `PATCH /api/v1/firmware/{id}` — fields
+  `hardware_id`, `version`, `description`, `active`; response also carries
+  `hardware_code`; duplicate `(hardware_id, version)` 409 `firmware_exists`;
+  invalid SemVer 422 `invalid_version`; missing hardware 404
+  `hardware_not_found`.
+- `GET /api/v1/devices` adds computed `compatible` per item and optional
+  `compatible=true|false` filter; hardware filter validates against catalog
+  codes.
+- CSRF/same-origin rules apply to all POST/PATCH operations as everywhere else;
+  audit logs record operator actor for catalog mutations and reconciliation.
+
+## Console
+
+- `/hardware` (`HardwarePage`): list table (Codice, Descrizione, Attivo), form
+  to add a hardware row, active toggle button calling PATCH, read-only notice
+  that compatibility is computed.
+- `/firmware` (`FirmwarePage`): list table (Hardware, Versione, Descrizione,
+  Attivo), form to add firmware linked to selected hardware, active toggle,
+  read-only notice.
+- Navigation adds **Hardware** and **Firmware** links.
+- `/devices`: read-only compatibility label under status and new
+  **Compatibilità** filter (Tutti / Compatibili / Non compatibili); the
+  hardware filter lists catalog codes observed on devices (plus legacy labels).
+- `/devices/:id`: read-only **Compatibilità** summary field and warning banner
+  for incompatible devices; manual enable is disabled while incompatible.
+
+## Verification
+
+- `tests/test_catalog.py`: CRUD/validation/read-only compatible, enrollment
+  rejection for unknown hardware, missing firmware, inactive hardware/firmware,
+  re-registration rejection without new descriptor, toggle sweep disabling and
+  restoring devices, manual disabled preserved, compatibility filter, reconcile
+  idempotency.
+- `tests/test_migrations.py`: new tables/columns present.
+- `tests/test_descriptor.py`: `ESP32_2018` hardware code accepted.
+- Frontend: `HardwarePage.test.tsx`, `FirmwarePage.test.tsx`,
+  `DevicesPage.test.tsx` compatibility filter/read-only label,
+  `DevicePage.test.tsx` read-only incompatibility state.
+- Suites: **173 Python tests**, **31 frontend tests in 8 files**; ruff, eslint,
+  typecheck and builds green.

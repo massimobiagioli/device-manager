@@ -52,6 +52,8 @@ export function DevicesPage() {
   const [hardware, setHardware] = useState('');
   const [firmware, setFirmware] = useState('');
   const [debouncedFirmware, setDebouncedFirmware] = useState('');
+  const [compatibility, setCompatibility] = useState('');
+  const [hardwareOptions, setHardwareOptions] = useState<string[]>(['esp32', 'rpi_pico']);
   const [offset, setOffset] = useState(0);
   const [sort, setSort] = useState<{ key: DeviceSortField; direction: SortOrder }>({
     key: 'name',
@@ -87,6 +89,7 @@ export function DevicesPage() {
         online: online === '' ? undefined : online === 'true',
         hardware: hardware || undefined,
         firmware_version: debouncedFirmware || undefined,
+        compatible: compatibility === '' ? undefined : compatibility === 'true',
         sort: sort.key,
         order: sort.direction,
         limit: PAGE_SIZE,
@@ -96,6 +99,11 @@ export function DevicesPage() {
         return;
       }
       setData(response);
+      setHardwareOptions((previous) => {
+        const merged = new Set(previous);
+        response.items.forEach((item) => merged.add(item.hardware));
+        return [...merged].filter(Boolean).sort((a, b) => a.localeCompare(b));
+      });
       hasLoadedRef.current = true;
       setLastUpdated(new Date().toISOString());
     } catch (err) {
@@ -109,7 +117,7 @@ export function DevicesPage() {
         setRefreshing(false);
       }
     }
-  }, [status, online, hardware, debouncedFirmware, sort, offset]);
+  }, [status, online, hardware, debouncedFirmware, compatibility, sort, offset]);
 
   useEffect(() => {
     void load();
@@ -126,7 +134,7 @@ export function DevicesPage() {
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
-  const activeFilterCount = [status, online, hardware, firmware.trim()].filter(Boolean).length;
+  const activeFilterCount = [status, online, hardware, firmware.trim(), compatibility].filter(Boolean).length;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const currentPage = Math.min(pageCount, Math.floor(offset / PAGE_SIZE) + 1);
   const rangeStart = total === 0 ? 0 : offset + 1;
@@ -159,6 +167,7 @@ export function DevicesPage() {
     setHardware('');
     setFirmware('');
     setDebouncedFirmware('');
+    setCompatibility('');
     setOffset(0);
   }
 
@@ -253,8 +262,26 @@ export function DevicesPage() {
               }}
             >
               <option value="">Tutti</option>
-              <option value="esp32">ESP32</option>
-              <option value="rpi_pico">Raspberry Pi Pico</option>
+              {hardwareOptions.map((code) => (
+                <option key={code} value={code}>
+                  {hardwareLabel(code)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="filter-compatibility">Compatibilità</label>
+            <select
+              id="filter-compatibility"
+              value={compatibility}
+              onChange={(event) => {
+                setCompatibility(event.target.value);
+                setOffset(0);
+              }}
+            >
+              <option value="">Tutti</option>
+              <option value="true">Compatibili</option>
+              <option value="false">Non compatibili</option>
             </select>
           </div>
           <div className="field">
@@ -369,6 +396,9 @@ export function DevicesPage() {
                     </td>
                     <td>
                       <DeviceStatusBadge device={device} />
+                      <div className={`cell-meta compat-meta ${device.compatible === false ? 'is-incompatible' : 'is-compatible'}`}>
+                        {device.compatible === false ? 'Non compatibile' : 'Compatibile'}
+                      </div>
                     </td>
                     <td className="nowrap">
                       <time dateTime={device.last_seen_at ?? undefined}>
