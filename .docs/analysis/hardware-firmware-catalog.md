@@ -216,7 +216,11 @@ RobotFile compatibility for all six catalog versions.
 - Historical live checks before renumbering: build #40 at `f43ee43` showed 2
   hardware / 4 firmware rows (upstream-numbered), and `dcf8886` showed 3
   hardware / 6 firmware rows including `ESP32_C3`.
-- Final live verification after migration `0007`: recorded after the deploy of
-  commit `0007_firmware_versions_1_0_0`: all three hardware rows (`ESP8266`,
-  `RPI_PICO`, `ESP32_C3`) expose active firmware `1.0.0` and `1.1.0`; hardware
-  filters return `200`; `/health` ok.
+- Final live verification after migration `0007` (deploy `93e362a`):
+  `/api/v1/firmware` returns 6 active rows, and each of `ESP8266`, `RPI_PICO`
+  and `ESP32_C3` exposes exactly `1.0.0` and `1.1.0`:
+  - `ESP32_C3` `1.0.0` / `1.1.0` — ESP-IDF releases 2025-09-01 / 2026-11-16
+  - `ESP8266` `1.0.0` / `1.1.0` — Arduino Core releases 2016-06-23 / 2023-03-20
+  - `RPI_PICO` `1.0.0` / `1.1.0` — Pico SDK releases 2021-01-20 / 2026-09-04
+  All hardware filters return `200` (total 0), console `200`, `/health` ok
+  (database/queue/worker). No device rows were added.

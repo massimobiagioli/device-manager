@@ -388,5 +388,11 @@ compatibility.
 - `tests/test_migrations.py` asserts every hardware has exactly
   `["1.0.0", "1.1.0"]`, active state, source dates and RobotFile compatibility
   for all six versions. Suites unchanged: **175 Python**, **32 frontend / 8
-  files**; ruff/eslint/typecheck/build green. Live verification recorded after
-  deploy.
+  files**; ruff/eslint/typecheck/build green.
+- Live verification (deploy `93e362a`): `/api/v1/hardware` returns 3 active
+  rows (`ESP8266`, `RPI_PICO`, `ESP32_C3`); `/api/v1/firmware` returns exactly
+  6 active rows, `1.0.0` and `1.1.0` for each hardware, preserving release
+  dates in descriptions (Arduino Core 2016-06-23/2023-03-20, Pico SDK
+  2021-01-20/2026-09-04, ESP-IDF 2025-09-01/2026-11-16). Hardware filters
+  `ESP8266`/`RPI_PICO`/`ESP32_C3` return `200`; console `200`; `/health` ok;
+  no test devices created.
