@@ -3,7 +3,7 @@
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
 - **175 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **32 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
+- **34 frontend tests passing** in 8 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -396,3 +396,21 @@ compatibility.
   2021-01-20/2026-09-04, ESP-IDF 2025-09-01/2026-11-16). Hardware filters
   `ESP8266`/`RPI_PICO`/`ESP32_C3` return `200`; console `200`; `/health` ok;
   no test devices created.
+
+## Shared sortable table widget and block paginator (2026-12-18)
+
+- Owner feedback: hardware and firmware tables must be identical to the devices
+  table, use the same widget, be sortable on every column and have the block
+  paginator.
+- Added `frontend/src/components/DataTable.tsx` shared by `DevicesPage`,
+  `HardwarePage` and `FirmwarePage`; moved `paginationSequence`/sort helpers to
+  `frontend/src/lib/table.ts`. Hardware columns (Codice, Descrizione, Attivo)
+  and Firmware columns (Hardware, Versione, Descrizione, Attivo) are all
+  sortable locally; devices keep server-side sort/order. All three use the same
+  `.devices-table` styling, accessible region/caption, 44px sortable headers
+  with `aria-sort`, and the same always-visible block paginator (page size 10,
+  numbered pages/ellipsis, disabled edge arrows, `Mostrando x–y di z`).
+- Frontend tests updated/added: devices single-page paginator now visible;
+  hardware and firmware sorting/pagination tests cover every column, `aria-sort`,
+  page 2 blocks and reset to page 1 on sort. Frontend suite **34 tests in 8
+  files**; lint/typecheck/build green; Python unchanged (**175** tests).

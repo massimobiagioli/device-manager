@@ -602,26 +602,6 @@ thead th {
   min-width: 760px;
 }
 
-.devices-table th:nth-child(1) {
-  width: 32%;
-}
-
-.devices-table th:nth-child(2) {
-  width: 16%;
-}
-
-.devices-table th:nth-child(3) {
-  width: 15%;
-}
-
-.devices-table th:nth-child(4) {
-  width: 14%;
-}
-
-.devices-table th:nth-child(5) {
-  width: 23%;
-}
-
 .devices-table td {
   padding: 0.9rem 1rem;
   overflow-wrap: anywhere;

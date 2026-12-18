@@ -1,6 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, createFirmware, listFirmware, listHardware, updateFirmware } from '../api';
+import { DataTable, type DataTableColumn } from '../components/DataTable';
+import { sortTableRows, type TableSortDirection, type TableSortValue } from '../lib/table';
 import type { FirmwareItem, HardwareItem } from '../types';
+
+const PAGE_SIZE = 10;
+
+function firmwareSortValue(item: FirmwareItem, key: string): TableSortValue {
+  switch (key) {
+    case 'version':
+      return item.version;
+    case 'description':
+      return item.description;
+    case 'active':
+      return item.active;
+    default:
+      return item.hardware_code;
+  }
+}
 
 export function FirmwarePage() {
   const [items, setItems] = useState<FirmwareItem[]>([]);
@@ -14,6 +31,11 @@ export function FirmwarePage() {
   const [active, setActive] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [sort, setSort] = useState<{ key: string; direction: TableSortDirection }>({
+    key: 'hardware_code',
+    direction: 'asc',
+  });
+  const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -50,6 +72,7 @@ export function FirmwarePage() {
         active,
       });
       setItems((previous) => [...previous, created]);
+      setPage(1);
       setVersion('');
       setDescription('');
       setActive(true);
@@ -77,6 +100,61 @@ export function FirmwarePage() {
       setBusyId(null);
     }
   }
+
+  const sortedItems = sortTableRows(items, sort.key, sort.direction, firmwareSortValue);
+  const pageCount = Math.max(1, Math.ceil(sortedItems.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageItems = sortedItems.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
+
+  function handleSort(key: string) {
+    setSort((previous) => {
+      if (previous.key === key) {
+        return { key, direction: previous.direction === 'asc' ? 'desc' : 'asc' };
+      }
+      return { key, direction: 'asc' };
+    });
+    setPage(1);
+  }
+
+  const columns: Array<DataTableColumn<FirmwareItem>> = [
+    {
+      key: 'hardware_code',
+      label: 'Hardware',
+      width: '20%',
+      render: (item) => <span className="fw-version">{item.hardware_code}</span>,
+    },
+    {
+      key: 'version',
+      label: 'Versione',
+      width: '14%',
+      render: (item) => item.version,
+    },
+    {
+      key: 'description',
+      label: 'Descrizione',
+      width: '44%',
+      render: (item) => item.description || '—',
+    },
+    {
+      key: 'active',
+      label: 'Attivo',
+      width: '22%',
+      render: (item) => (
+        <button
+          type="button"
+          className={`secondary catalog-toggle ${item.active ? 'is-active' : ''}`}
+          onClick={() => void toggleActive(item)}
+          disabled={busyId === item.id}
+          aria-label={`${item.active ? 'Disattiva' : 'Attiva'} firmware ${item.version} per ${item.hardware_code}`}
+        >
+          {item.active ? 'Attivo' : 'Disattivato'}
+        </button>
+      ),
+    },
+  ];
 
   return (
     <section aria-labelledby="firmware-heading" className="stack">
@@ -174,41 +252,22 @@ export function FirmwarePage() {
           <p>Carica il primo firmware con il modulo qui sopra.</p>
         </div>
       ) : (
-        <div className="table-wrap" role="region" aria-label="Catalogo firmware" tabIndex={0}>
-          <table className="devices-table catalog-table">
-            <caption className="sr-only">Catalogo firmware</caption>
-            <thead>
-              <tr>
-                <th scope="col">Hardware</th>
-                <th scope="col">Versione</th>
-                <th scope="col">Descrizione</th>
-                <th scope="col">Attivo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id}>
-                  <td>
-                    <span className="fw-version">{item.hardware_code}</span>
-                  </td>
-                  <td>{item.version}</td>
-                  <td>{item.description || '—'}</td>
-                  <td>
-                    <button
-                      type="button"
-                      className={`secondary catalog-toggle ${item.active ? 'is-active' : ''}`}
-                      onClick={() => void toggleActive(item)}
-                      disabled={busyId === item.id}
-                      aria-label={`${item.active ? 'Disattiva' : 'Attiva'} firmware ${item.version} per ${item.hardware_code}`}
-                    >
-                      {item.active ? 'Attivo' : 'Disattivato'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={columns}
+          rows={pageItems}
+          rowKey={(item) => item.id}
+          sortKey={sort.key}
+          sortDirection={sort.direction}
+          onSort={handleSort}
+          page={currentPage}
+          pageSize={PAGE_SIZE}
+          total={items.length}
+          onPageChange={setPage}
+          ariaLabel="Catalogo firmware"
+          caption="Catalogo firmware, colonne ordinabili. Usa le intestazioni per ordinare."
+          paginationLabel="Paginazione firmware"
+          loading={loading}
+        />
       )}
     </section>
   );

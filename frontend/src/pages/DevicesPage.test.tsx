@@ -261,7 +261,7 @@ describe('DevicesPage grid, sorting and pagination', () => {
     });
   });
 
-  it('renders the standard refresh icon and hides pagination for one page', async () => {
+  it('renders the standard refresh icon and block pagination on one page', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
@@ -276,9 +276,14 @@ describe('DevicesPage grid, sorting and pagination', () => {
     expect(await screen.findByText('Pico laboratorio')).toBeInTheDocument();
     const refreshButton = screen.getByRole('button', { name: 'Aggiorna' });
     expect(refreshButton.querySelector('svg.refresh-icon')).not.toBeNull();
-    expect(
-      screen.queryByRole('navigation', { name: 'Paginazione dispositivi' }),
-    ).not.toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Paginazione dispositivi' });
+    expect(within(nav).getByText(/Mostrando/)).toHaveTextContent('Mostrando 1–1 di 1');
+    expect(within(nav).getByRole('button', { name: 'Pagina 1' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(nav).getByRole('button', { name: 'Pagina precedente' })).toBeDisabled();
+    expect(within(nav).getByRole('button', { name: 'Pagina successiva' })).toBeDisabled();
   });
 
   it('renders compact numbered pagination for multiple pages and navigates by offset', async () => {

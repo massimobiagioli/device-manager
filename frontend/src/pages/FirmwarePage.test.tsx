@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FirmwarePage } from './FirmwarePage';
@@ -63,6 +63,12 @@ describe('FirmwarePage', () => {
     expect(screen.getByLabelText('Hardware')).toHaveValue(hardware.id);
     expect(screen.getByText(/la compatibilità è calcolata dal sistema/i)).toBeInTheDocument();
     expect(screen.queryByLabelText('Compatibile')).not.toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Paginazione firmware' });
+    expect(within(nav).getByRole('button', { name: 'Pagina 1' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(nav).getByRole('button', { name: 'Pagina precedente' })).toBeDisabled();
 
     await user.type(screen.getByLabelText('Versione'), '1.1.0');
     await user.type(screen.getByLabelText('Descrizione'), 'new');
@@ -87,5 +93,101 @@ describe('FirmwarePage', () => {
     expect(
       screen.getByRole('button', { name: 'Attiva firmware 1.0.0 per ESP32_2018' }),
     ).toHaveTextContent('Disattivato');
+  });
+});
+
+describe('FirmwarePage shared table sorting and pagination', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('makes every column sortable and paginates blocks like devices', async () => {
+    const hardware = {
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      code: 'ESP8266',
+      description: 'ESP8266 board',
+      active: true,
+    };
+    const items = Array.from({ length: 12 }, (_, index) => {
+      const number = String(index).padStart(2, '0');
+      return {
+        id: `fw-${number}`,
+        hardware_id: hardware.id,
+        hardware_code: index % 2 === 0 ? 'ESP8266' : 'RPI_PICO',
+        version: `1.${index}.0`,
+        description: `FW ${number}`,
+        active: index % 3 === 0,
+      };
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/hardware')) {
+          return Promise.resolve(jsonResponse({ items: [hardware], total: 1 }));
+        }
+        if (url.endsWith('/api/v1/firmware')) {
+          return Promise.resolve(jsonResponse({ items, total: items.length }));
+        }
+        return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+      }),
+    );
+    const user = userEvent.setup();
+    render(<FirmwarePage />);
+
+    expect(await screen.findByRole('cell', { name: '1.0.0' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Paginazione firmware' });
+    expect(within(nav).getByText(/Mostrando/)).toHaveTextContent('Mostrando 1–10 di 12');
+    expect(screen.getByRole('columnheader', { name: /Hardware/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Ordina per Hardware' }));
+    expect(screen.getByRole('columnheader', { name: /Hardware/ })).toHaveAttribute(
+      'aria-sort',
+      'descending',
+    );
+    expect(within(screen.getAllByRole('row')[1]).getByText('RPI_PICO')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Ordina per Versione' }));
+    expect(screen.getByRole('columnheader', { name: /Versione/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
+    expect(within(screen.getAllByRole('row')[1]).getByText('1.0.0')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ordina per Versione' }));
+    expect(screen.getByRole('columnheader', { name: /Versione/ })).toHaveAttribute(
+      'aria-sort',
+      'descending',
+    );
+    expect(within(screen.getAllByRole('row')[1]).getByText('1.11.0')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Ordina per Descrizione' }));
+    expect(screen.getByRole('columnheader', { name: /Descrizione/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
+    expect(within(screen.getAllByRole('row')[1]).getByText('FW 00')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Ordina per Attivo' }));
+    expect(screen.getByRole('columnheader', { name: /Attivo/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
+    await user.click(screen.getByRole('button', { name: 'Ordina per Attivo' }));
+    expect(screen.getByRole('columnheader', { name: /Attivo/ })).toHaveAttribute(
+      'aria-sort',
+      'descending',
+    );
+
+    await user.click(within(nav).getByRole('button', { name: 'Pagina 2' }));
+    expect(within(nav).getByText(/Mostrando/)).toHaveTextContent('Mostrando 11–12 di 12');
+    expect(within(nav).getByRole('button', { name: 'Pagina 2' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(nav).getByRole('button', { name: 'Pagina successiva' })).toBeDisabled();
   });
 });

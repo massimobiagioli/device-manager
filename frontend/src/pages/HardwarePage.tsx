@@ -1,6 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, createHardware, listHardware, updateHardware } from '../api';
+import { DataTable, type DataTableColumn } from '../components/DataTable';
+import { sortTableRows, type TableSortDirection, type TableSortValue } from '../lib/table';
 import type { HardwareItem } from '../types';
+
+const PAGE_SIZE = 10;
+
+function hardwareSortValue(item: HardwareItem, key: string): TableSortValue {
+  switch (key) {
+    case 'description':
+      return item.description;
+    case 'active':
+      return item.active;
+    default:
+      return item.code;
+  }
+}
 
 export function HardwarePage() {
   const [items, setItems] = useState<HardwareItem[]>([]);
@@ -12,6 +27,11 @@ export function HardwarePage() {
   const [active, setActive] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [sort, setSort] = useState<{ key: string; direction: TableSortDirection }>({
+    key: 'code',
+    direction: 'asc',
+  });
+  const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -41,7 +61,8 @@ export function HardwarePage() {
         description: description.trim(),
         active,
       });
-      setItems((previous) => [...previous, created].sort((a, b) => a.code.localeCompare(b.code)));
+      setItems((previous) => [...previous, created]);
+      setPage(1);
       setCode('');
       setDescription('');
       setActive(true);
@@ -69,6 +90,55 @@ export function HardwarePage() {
       setBusyId(null);
     }
   }
+
+  const sortedItems = sortTableRows(items, sort.key, sort.direction, hardwareSortValue);
+  const pageCount = Math.max(1, Math.ceil(sortedItems.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageItems = sortedItems.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
+
+  function handleSort(key: string) {
+    setSort((previous) => {
+      if (previous.key === key) {
+        return { key, direction: previous.direction === 'asc' ? 'desc' : 'asc' };
+      }
+      return { key, direction: 'asc' };
+    });
+    setPage(1);
+  }
+
+  const columns: Array<DataTableColumn<HardwareItem>> = [
+    {
+      key: 'code',
+      label: 'Codice',
+      width: '22%',
+      render: (item) => <span className="fw-version">{item.code}</span>,
+    },
+    {
+      key: 'description',
+      label: 'Descrizione',
+      width: '56%',
+      render: (item) => item.description || '—',
+    },
+    {
+      key: 'active',
+      label: 'Attivo',
+      width: '22%',
+      render: (item) => (
+        <button
+          type="button"
+          className={`secondary catalog-toggle ${item.active ? 'is-active' : ''}`}
+          onClick={() => void toggleActive(item)}
+          disabled={busyId === item.id}
+          aria-label={`${item.active ? 'Disattiva' : 'Attiva'} hardware ${item.code}`}
+        >
+          {item.active ? 'Attivo' : 'Disattivato'}
+        </button>
+      ),
+    },
+  ];
 
   return (
     <section aria-labelledby="hardware-heading" className="stack">
@@ -150,39 +220,22 @@ export function HardwarePage() {
           <p>Carica il primo hardware con il modulo qui sopra.</p>
         </div>
       ) : (
-        <div className="table-wrap" role="region" aria-label="Catalogo hardware" tabIndex={0}>
-          <table className="devices-table catalog-table">
-            <caption className="sr-only">Catalogo hardware</caption>
-            <thead>
-              <tr>
-                <th scope="col">Codice</th>
-                <th scope="col">Descrizione</th>
-                <th scope="col">Attivo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id}>
-                  <td>
-                    <span className="fw-version">{item.code}</span>
-                  </td>
-                  <td>{item.description || '—'}</td>
-                  <td>
-                    <button
-                      type="button"
-                      className={`secondary catalog-toggle ${item.active ? 'is-active' : ''}`}
-                      onClick={() => void toggleActive(item)}
-                      disabled={busyId === item.id}
-                      aria-label={`${item.active ? 'Disattiva' : 'Attiva'} hardware ${item.code}`}
-                    >
-                      {item.active ? 'Attivo' : 'Disattivato'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={columns}
+          rows={pageItems}
+          rowKey={(item) => item.id}
+          sortKey={sort.key}
+          sortDirection={sort.direction}
+          onSort={handleSort}
+          page={currentPage}
+          pageSize={PAGE_SIZE}
+          total={items.length}
+          onPageChange={setPage}
+          ariaLabel="Catalogo hardware"
+          caption="Catalogo hardware, colonne ordinabili. Usa le intestazioni per ordinare."
+          paginationLabel="Paginazione hardware"
+          loading={loading}
+        />
       )}
     </section>
   );

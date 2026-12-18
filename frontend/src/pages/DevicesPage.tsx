@@ -2,49 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, listDevices } from '../api';
 import { DeviceStatusBadge } from '../components/Badges';
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  RefreshIcon,
-  SortIcon,
-} from '../components/Icons';
+import { DataTable, type DataTableColumn } from '../components/DataTable';
+import { RefreshIcon } from '../components/Icons';
 import { formatDate, formatTime, hardwareLabel } from '../lib/format';
-import type { DeviceSortField, DeviceListResponse, SortOrder } from '../types';
+import type {
+  DeviceListItem,
+  DeviceSortField,
+  DeviceListResponse,
+  SortOrder,
+} from '../types';
 
 const PAGE_SIZE = 10;
-type PageItem = number | 'ellipsis';
-
-const COLUMNS: Array<{ key: DeviceSortField; label: string; className: string }> = [
-  { key: 'name', label: 'Dispositivo', className: 'col-device' },
-  { key: 'hardware', label: 'Hardware', className: 'col-hardware' },
-  { key: 'firmware_version', label: 'Firmware', className: 'col-firmware' },
-  { key: 'status', label: 'Stato', className: 'col-status' },
-  { key: 'last_seen_at', label: 'Ultimo contatto', className: 'col-last-seen' },
-];
-
-function paginationSequence(current: number, total: number): PageItem[] {
-  if (total <= 7) {
-    return Array.from({ length: total }, (_, index) => index + 1);
-  }
-  const pages = new Set<number>([1, total, current - 1, current, current + 1]);
-  if (current <= 3) {
-    [2, 3, 4].forEach((page) => pages.add(page));
-  }
-  if (current >= total - 2) {
-    [total - 3, total - 2, total - 1].forEach((page) => pages.add(page));
-  }
-  const sorted = [...pages].filter((page) => page >= 1 && page <= total).sort((a, b) => a - b);
-  const sequence: PageItem[] = [];
-  let previous = 0;
-  for (const page of sorted) {
-    if (page - previous > 1) {
-      sequence.push('ellipsis');
-    }
-    sequence.push(page);
-    previous = page;
-  }
-  return sequence;
-}
 
 export function DevicesPage() {
   const [status, setStatus] = useState('');
@@ -137,8 +105,6 @@ export function DevicesPage() {
   const activeFilterCount = [status, online, hardware, firmware.trim(), compatibility].filter(Boolean).length;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const currentPage = Math.min(pageCount, Math.floor(offset / PAGE_SIZE) + 1);
-  const rangeStart = total === 0 ? 0 : offset + 1;
-  const rangeEnd = Math.min(offset + PAGE_SIZE, total);
 
   useEffect(() => {
     if (offset > 0 && offset >= total) {
@@ -172,6 +138,74 @@ export function DevicesPage() {
   }
 
   const busy = loading || refreshing;
+  const columns: Array<DataTableColumn<DeviceListItem>> = [
+    {
+      key: 'name',
+      label: 'Dispositivo',
+      width: '32%',
+      className: 'col-device',
+      render: (device) => (
+        <>
+          <Link className="entity-link" to={`/devices/${device.id}`}>
+            {device.name}
+          </Link>
+          <div>
+            <span className="uid-chip mono">{device.hardware_uid}</span>
+          </div>
+        </>
+      ),
+    },
+    {
+      key: 'hardware',
+      label: 'Hardware',
+      width: '16%',
+      className: 'col-hardware',
+      render: (device) => <span className="hardware-label">{hardwareLabel(device.hardware)}</span>,
+    },
+    {
+      key: 'firmware_version',
+      label: 'Firmware',
+      width: '15%',
+      className: 'col-firmware',
+      render: (device) => (
+        <>
+          <span className="fw-version">{device.firmware_version}</span>
+          {device.descriptor_version ? (
+            <div className="cell-meta muted">descriptor v{device.descriptor_version}</div>
+          ) : null}
+        </>
+      ),
+    },
+    {
+      key: 'status',
+      label: 'Stato',
+      width: '14%',
+      className: 'col-status',
+      render: (device) => (
+        <>
+          <DeviceStatusBadge device={device} />
+          <div
+            className={`cell-meta compat-meta ${
+              device.compatible === false ? 'is-incompatible' : 'is-compatible'
+            }`}
+          >
+            {device.compatible === false ? 'Non compatibile' : 'Compatibile'}
+          </div>
+        </>
+      ),
+    },
+    {
+      key: 'last_seen_at',
+      label: 'Ultimo contatto',
+      width: '23%',
+      className: 'col-last-seen',
+      render: (device) => (
+        <time dateTime={device.last_seen_at ?? undefined}>
+          {formatDate(device.last_seen_at)}
+        </time>
+      ),
+    },
+  ];
 
   return (
     <section aria-labelledby="devices-heading" className="stack" aria-busy={busy}>
@@ -331,137 +365,22 @@ export function DevicesPage() {
           )}
         </div>
       ) : items.length > 0 ? (
-        <>
-          <div
-            className="table-wrap"
-            role="region"
-            aria-label="Elenco dispositivi"
-            tabIndex={0}
-          >
-            <table className="devices-table">
-              <caption className="sr-only">
-                Elenco dispositivi, colonne ordinabili. Usa le intestazioni per ordinare.
-              </caption>
-              <thead>
-                <tr>
-                  {COLUMNS.map((column) => {
-                    const active = sort.key === column.key;
-                    return (
-                      <th
-                        key={column.key}
-                        scope="col"
-                        className={column.className}
-                        aria-sort={
-                          active
-                            ? sort.direction === 'asc'
-                              ? 'ascending'
-                              : 'descending'
-                            : 'none'
-                        }
-                      >
-                        <button
-                          type="button"
-                          className={`sort-button${active ? ' is-sorted' : ''}`}
-                          onClick={() => handleSort(column.key)}
-                          aria-label={`Ordina per ${column.label}`}
-                          title={`Ordina per ${column.label}`}
-                        >
-                          <span>{column.label}</span>
-                          <SortIcon direction={active ? sort.direction : null} />
-                        </button>
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((device) => (
-                  <tr key={device.id}>
-                    <td>
-                      <Link className="entity-link" to={`/devices/${device.id}`}>
-                        {device.name}
-                      </Link>
-                      <div>
-                        <span className="uid-chip mono">{device.hardware_uid}</span>
-                      </div>
-                    </td>
-                    <td>
-                      <span className="hardware-label">{hardwareLabel(device.hardware)}</span>
-                    </td>
-                    <td>
-                      <span className="fw-version">{device.firmware_version}</span>
-                      {device.descriptor_version ? (
-                        <div className="cell-meta muted">descriptor v{device.descriptor_version}</div>
-                      ) : null}
-                    </td>
-                    <td>
-                      <DeviceStatusBadge device={device} />
-                      <div className={`cell-meta compat-meta ${device.compatible === false ? 'is-incompatible' : 'is-compatible'}`}>
-                        {device.compatible === false ? 'Non compatibile' : 'Compatibile'}
-                      </div>
-                    </td>
-                    <td className="nowrap">
-                      <time dateTime={device.last_seen_at ?? undefined}>
-                        {formatDate(device.last_seen_at)}
-                      </time>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {pageCount > 1 && (
-            <nav className="pagination" aria-label="Paginazione dispositivi">
-              <p className="pagination-summary" aria-live="polite">
-                Mostrando <strong>{rangeStart}–{rangeEnd}</strong> di <strong>{total}</strong>
-              </p>
-              <div className="pagination-controls">
-                <button
-                  type="button"
-                  className="pagination-arrow"
-                  aria-label="Pagina precedente"
-                  title="Pagina precedente"
-                  onClick={() => goToPage(currentPage - 1)}
-                  disabled={currentPage === 1 || loading}
-                >
-                  <ChevronLeftIcon />
-                </button>
-                {paginationSequence(currentPage, pageCount).map((item, index) =>
-                  item === 'ellipsis' ? (
-                    <span
-                      className="pagination-ellipsis"
-                      key={`ellipsis-${index}`}
-                      aria-hidden="true"
-                    >
-                      …
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      key={item}
-                      aria-label={`Pagina ${item}`}
-                      aria-current={item === currentPage ? 'page' : undefined}
-                      onClick={() => goToPage(item)}
-                      disabled={loading}
-                    >
-                      {item}
-                    </button>
-                  ),
-                )}
-                <button
-                  type="button"
-                  className="pagination-arrow"
-                  aria-label="Pagina successiva"
-                  title="Pagina successiva"
-                  onClick={() => goToPage(currentPage + 1)}
-                  disabled={currentPage === pageCount || loading}
-                >
-                  <ChevronRightIcon />
-                </button>
-              </div>
-            </nav>
-          )}
-        </>
+        <DataTable
+          columns={columns}
+          rows={items}
+          rowKey={(device) => device.id}
+          sortKey={sort.key}
+          sortDirection={sort.direction}
+          onSort={(key) => handleSort(key as DeviceSortField)}
+          page={currentPage}
+          pageSize={PAGE_SIZE}
+          total={total}
+          onPageChange={goToPage}
+          ariaLabel="Elenco dispositivi"
+          caption="Elenco dispositivi, colonne ordinabili. Usa le intestazioni per ordinare."
+          paginationLabel="Paginazione dispositivi"
+          loading={loading}
+        />
       ) : null}
     </section>
   );
