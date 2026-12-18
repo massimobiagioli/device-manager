@@ -131,15 +131,20 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   `active`. `code` is immutable after creation; PATCH accepts `description`
   and `active`, and the console exposes only the `Attivo` switch. Compatibility
   is computed and read-only. Migration `0010_firmware_code_fixtures` trims the
-  starter catalog to exactly two hardware rows (`ESP8266`, the real Espressif
+  starter catalog to two real hardware fixtures (`ESP8266`, the real Espressif
   ESP8266EX part, and `RPI_PICO`, RP2040; "ESP8286" is the owner's accepted
-  spelling) with one firmware `1.0.0` each. Upstream release provenance is
-  mapped in `.docs/analysis/hardware-firmware-catalog.md`. ESP8266EX remains
-  Espressif's current ESP8266 part (no newer silicon revision).
+  spelling) with one firmware `1.0.0` each; migration `0011_mock_test_fixture`
+  adds the test-lab fixture hardware `MOCK` with firmware `MOCK01` (`1.0.0`) and
+  exactly one seeded offline test device `Device test MOCK` (`hardware_uid`
+  `mock-test-001`, active RobotFile v1 descriptor with telemetry, `set_relay`
+  and `read_sensor`). Upstream release provenance is mapped in
+  `.docs/analysis/hardware-firmware-catalog.md`. ESP8266EX remains Espressif's
+  current ESP8266 part (no newer silicon revision).
 - `GET/POST /api/v1/firmware`, `PATCH /api/v1/firmware/{id}` — firmware catalog
   linked to hardware: `hardware_id`, `code` (required immutable mnemonic of
   exactly 6 alphanumeric characters A-Z 0-9, normalized uppercase, globally
-  unique; fixture codes `ESP826` and `RPICO1`), `version` (SemVer, e.g. `1.0.0`),
+  unique; fixture codes `ESP826`, `RPICO1` and `MOCK01`), `version` (SemVer,
+  e.g. `1.0.0`),
   `description`, `active`; `code`, `hardware_id` and `version` are immutable
   after creation, PATCH accepts `description` and `active`; list responses
   include `hardware_code` and natural version order; unique per hardware/version

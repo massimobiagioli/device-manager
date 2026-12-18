@@ -257,3 +257,27 @@ containing a 6-character alphanumeric mnemonic.
   and duplicate code.
 - Fixture result: 2 hardware (`ESP8266`, `RPI_PICO`) and 2 firmware
   (`ESP826`, `RPICO1`, both `1.0.0`, both active).
+
+
+## MOCK hardware, firmware and single test device (2026-12-18)
+
+Owner request: add hardware `MOCK` and firmware `MOCK` associated with one
+test device used to verify the application.
+
+- Migration `0011_mock_test_fixture` adds:
+  - Hardware `MOCK` (id `11111111-1111-4111-8111-111111111104`, active,
+    description marks it as virtual test-lab hardware with no real board).
+  - Firmware code `MOCK01`, version `1.0.0` (linked to hardware `MOCK`, active,
+    description `Firmware MOCK 1.0.0 ... C11 bare-metal`). The 6-character code
+    follows the firmware code contract; version stays SemVer `1.0.0`.
+  - Exactly one seeded registry device `Device test MOCK` (`hardware_uid`
+    `mock-test-001`, id `55555555-5555-4555-8555-555555555501`, hardware
+    `MOCK`, firmware `1.0.0`, active, offline state) with RobotFile v1 version 1
+    (id `...5502`, name `mock-test-device`, telemetry channel with temperature
+    and relay_on, commands `set_relay` and `read_sensor`). Content hash matches
+    the canonical parsed YAML.
+- The simulator automatically exposes template `MOCK:1.0.0` (language `c`,
+  static RobotFile literal, compiles successfully with the virtual C compiler).
+- Downgrade `0011` removes the seeded device (and its descriptor/state/
+  dependent rows), then the `MOCK01` firmware and `MOCK` hardware, returning
+  to the 2-hardware/2-firmware catalog of `0010`.

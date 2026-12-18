@@ -8,7 +8,9 @@ from app.config import Settings
 from app.descriptor.parser import parse_robotfile_yaml
 from app.persistence import create_db_engine
 from app.persistence.migrations import run_migrations
-from app.persistence.models import Firmware, Hardware
+from app.persistence.models import Device, DeviceState, Firmware, Hardware, RobotFileVersion
+from app.simulator.compiler import compile_firmware
+from app.simulator.templates import build_template
 
 EXPECTED_TABLES = {
     "alembic_version",
@@ -142,30 +144,37 @@ def test_alembic_seeds_reliable_catalog_fixtures(tmp_path) -> None:
     try:
         with Session(engine) as session:
             hardware = {row.code: row for row in session.scalars(select(Hardware)).all()}
-            assert set(hardware) == {"ESP8266", "RPI_PICO"}
+            assert set(hardware) == {"ESP8266", "RPI_PICO", "MOCK"}
             assert all(row.active for row in hardware.values())
             assert "ESP8266EX" in hardware["ESP8266"].description
             assert "RP2040" in hardware["RPI_PICO"].description
+            assert "MOCK" in hardware["MOCK"].description
 
             firmware = {row.code: row for row in session.scalars(select(Firmware)).all()}
-            assert set(firmware) == {"ESP826", "RPICO1"}
+            assert set(firmware) == {"ESP826", "RPICO1", "MOCK01"}
             esp = firmware["ESP826"]
             pico = firmware["RPICO1"]
+            mock_fw = firmware["MOCK01"]
             assert esp.hardware_id == hardware["ESP8266"].id
             assert pico.hardware_id == hardware["RPI_PICO"].id
+            assert mock_fw.hardware_id == hardware["MOCK"].id
             assert esp.version == "1.0.0"
             assert pico.version == "1.0.0"
-            assert all(row.active for row in (esp, pico))
+            assert mock_fw.version == "1.0.0"
+            assert all(row.active for row in (esp, pico, mock_fw))
             assert "2016-06-23" in esp.description
             assert "2021-01-20" in pico.description
+            assert "MOCK" in mock_fw.description
             assert len(esp.code) == 6 and esp.code.isalnum()
             assert len(pico.code) == 6 and pico.code.isalnum()
+            assert len(mock_fw.code) == 6 and mock_fw.code.isalnum()
             versions = sorted(row.version for row in firmware.values())
-            assert versions == ["1.0.0", "1.0.0"]
+            assert versions == ["1.0.0", "1.0.0", "1.0.0"]
 
             for hardware_code, version in (
                 ("ESP8266", "1.0.0"),
                 ("RPI_PICO", "1.0.0"),
+                ("MOCK", "1.0.0"),
             ):
                 document = (
                     "robotfile: '1'\n"
@@ -185,5 +194,45 @@ def test_alembic_seeds_reliable_catalog_fixtures(tmp_path) -> None:
                 )
                 robotfile = parse_robotfile_yaml(document)
                 assert robotfile_compatibility_error(session, robotfile) is None
+
+            mock_devices = session.scalars(select(Device).where(Device.hardware == "MOCK")).all()
+            assert len(mock_devices) == 1
+            assert len(session.scalars(select(Device)).all()) == 1
+            device = mock_devices[0]
+            assert device.hardware_uid == "mock-test-001"
+            assert device.name == "Device test MOCK"
+            assert device.hardware == "MOCK"
+            assert device.firmware_version == "1.0.0"
+            assert device.status == "active"
+            assert device.compatibility_disabled is False
+            assert device.active_descriptor_id is not None
+            descriptor = session.get(RobotFileVersion, device.active_descriptor_id)
+            assert descriptor is not None
+            assert descriptor.device_id == device.id
+            assert descriptor.version == 1
+            assert descriptor.hardware == "MOCK"
+            assert descriptor.firmware_version == "1.0.0"
+            parsed_descriptor = parse_robotfile_yaml(descriptor.raw_yaml)
+            assert parsed_descriptor.content_hash == descriptor.content_hash
+            assert parsed_descriptor.canonical == descriptor.parsed
+            assert parsed_descriptor.channel("telemetry") is not None
+            assert parsed_descriptor.command_names() == ("set_relay", "read_sensor")
+            assert robotfile_compatibility_error(session, parsed_descriptor) is None
+            state = session.get(DeviceState, device.id)
+            assert state is not None
+            assert state.online is False
+            assert state.last_seen_at is None
+
+            template = build_template("MOCK", "1.0.0")
+            assert template.language == "c"
+            assert "ROBOTFILE_YAML" in template.code
+            compiled = compile_firmware(
+                hardware=template.hardware,
+                firmware_version=template.firmware_version,
+                language=template.language,
+                code=template.code,
+            )
+            assert compiled.success is True
+            assert compiled.diagnostics == []
     finally:
         engine.dispose()

@@ -1035,3 +1035,22 @@ validation.
   simulazione`, `sim-canvas-chip`, `Problemi`, `Apri console all’avvio`,
   `aria-keyshortcuts`, `Control+Shift+Enter` and
   `Simulazione ripristinata`; health endpoint 200.
+
+
+## MOCK hardware / firmware fixture with single test device (2026-12-18)
+
+- Migration `0011_mock_test_fixture`: adds active hardware `MOCK`, active
+  firmware `MOCK01` version `1.0.0`, and exactly one seeded active registry
+  device `Device test MOCK` (`hardware_uid mock-test-001`) with RobotFile v1
+  descriptor version 1 (telemetry + `set_relay` + `read_sensor`), canonical
+  hash/parsed validation and offline `DeviceState`. Downgrade removes device +
+  descriptor/state first, then firmware/hardware.
+- `tests/test_migrations.py` asserts 3 hardware (`ESP8266`, `RPI_PICO`,
+  `MOCK`), 3 firmware (`ESP826`, `RPICO1`, `MOCK01`) all `1.0.0`, exactly one
+  MOCK device, descriptor hash/parse compatibility, offline state, and that
+  the `MOCK:1.0.0` C template compiles successfully. 214 Python / 91 frontend
+  tests green; ruff/ESLint/typecheck/build/base-path build clean.
+- Live verification recorded after deploy: hardware 3, firmware 3, device
+  `Device test MOCK` present and compatible/offline; `/api/v1/devices` shows
+  exactly one MOCK device; simulator template `MOCK:1.0.0` language `c` and
+  compile success.
