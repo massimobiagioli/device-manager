@@ -1179,6 +1179,59 @@ export function migrateLegacyStarterCircuit(circuit: CircuitState): CircuitState
   };
 }
 
+/**
+ * Components wired to a breadboard (directly or through other non-board
+ * components) form its move group, so dragging the breadboard brings the
+ * assembled circuit with it. Microcontroller boards stay in place because
+ * they are tethered to the breadboard by jumper wires.
+ */
+export function breadboardMoveGroupIds(
+  components: CircuitComponent[],
+  wires: CircuitWire[],
+  breadboardId: string,
+): string[] {
+  const root = components.find((component) => component.id === breadboardId);
+  if (!root || root.kind !== 'breadboard') {
+    return components.some((component) => component.id === breadboardId)
+      ? [breadboardId]
+      : [];
+  }
+  const byId = new Map(components.map((component) => [component.id, component]));
+  const adjacency = new Map<string, Set<string>>();
+  for (const wire of wires) {
+    const from = wire.from.componentId;
+    const to = wire.to.componentId;
+    if (!byId.has(from) || !byId.has(to) || from === to) {
+      continue;
+    }
+    if (!adjacency.has(from)) {
+      adjacency.set(from, new Set());
+    }
+    if (!adjacency.has(to)) {
+      adjacency.set(to, new Set());
+    }
+    adjacency.get(from)?.add(to);
+    adjacency.get(to)?.add(from);
+  }
+  const group = new Set<string>([breadboardId]);
+  const queue = [breadboardId];
+  while (queue.length > 0) {
+    const current = queue.shift() as string;
+    for (const neighborId of adjacency.get(current) || []) {
+      if (group.has(neighborId)) {
+        continue;
+      }
+      const neighbor = byId.get(neighborId);
+      if (!neighbor || neighbor.kind === 'board') {
+        continue;
+      }
+      group.add(neighborId);
+      queue.push(neighborId);
+    }
+  }
+  return [...group];
+}
+
 export function createDefaultProject(template?: SimulatorTemplate): SimulatorProject {
   return {
     name: 'Progetto simulatore',

@@ -2042,3 +2042,82 @@ describe('Feedback Pulsantiera, LED, broker e file progetto', () => {
     });
   });
 });
+
+
+describe('Trascinamento breadboard con componenti collegati', () => {
+  it('muove con la breadboard tutti i componenti collegati e le pieghe dei fili interni, lasciando ferma la board', async () => {
+    const circuitProject = {
+      name: 'Circuito breadboard',
+      hardware: 'ESP8266',
+      firmwareVersion: '1.0.0',
+      language: 'c',
+      code: C_CODE,
+      components: [
+        { id: 'board-1', kind: 'board', x: 30, y: 70, rotation: 0, label: 'ESP8266', hardware: 'ESP8266', properties: {} },
+        { id: 'breadboard-1', kind: 'breadboard', x: 300, y: 70, rotation: 0, label: 'Breadboard', properties: { breadboardColor: 'white', rows: 10, columns: 30, orientation: 'horizontal', showLabels: true } },
+        { id: 'resistor-1', kind: 'resistor', x: 850, y: 180, rotation: 0, label: '220 Ω', properties: { resistanceOhm: 220 } },
+        { id: 'led-1', kind: 'led', x: 1040, y: 160, rotation: 0, label: 'LED', properties: { color: 'red' } },
+        { id: 'button-1', kind: 'pushbutton', x: 520, y: 430, rotation: 0, label: 'Pulsante', pressed: false, properties: { color: 'red', contactType: 'NO' } },
+      ],
+      wires: [
+        { id: 'wire-board-res', from: { componentId: 'board-1', portId: '3V3' }, to: { componentId: 'resistor-1', portId: 'p1' }, color: '#dc2626', bends: [{ id: 'b-external', x: 120, y: 40 }] },
+        { id: 'wire-res-bb', from: { componentId: 'resistor-1', portId: 'p2' }, to: { componentId: 'breadboard-1', portId: 'A1' }, color: '#f59e0b', bends: [{ id: 'b-internal', x: 700, y: 200 }] },
+        { id: 'wire-bb-led', from: { componentId: 'breadboard-1', portId: 'B1' }, to: { componentId: 'led-1', portId: 'a' }, color: '#0b5cad' },
+        { id: 'wire-bb-btn', from: { componentId: 'breadboard-1', portId: 'C1' }, to: { componentId: 'button-1', portId: 'p1' }, color: '#16a34a' },
+        { id: 'wire-btn-board', from: { componentId: 'button-1', portId: 'p2' }, to: { componentId: 'board-1', portId: 'GND1' }, color: '#16a34a' },
+      ],
+      virtualDeviceId: null,
+    };
+    window.localStorage.setItem(
+      'device-manager.simulator.project.v1',
+      JSON.stringify(circuitProject),
+    );
+    makeFetch();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const svg = container.querySelector('.sim-svg') as SVGSVGElement;
+    mockSvgRect(svg);
+    const breadboard = container.querySelector(
+      '[data-component-id="breadboard-1"]',
+    ) as SVGGElement;
+    const start = portCentre(container, 'breadboard-1', 'A1');
+    fireEvent.pointerDown(breadboard, { button: 0, clientX: start.x, clientY: start.y });
+    fireEvent.pointerMove(svg, { clientX: start.x + 100, clientY: start.y + 60 });
+    fireEvent.pointerUp(svg);
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as {
+        components?: Array<{ id: string; x: number; y: number }>;
+        wires?: Array<{ id: string; bends?: Array<{ id: string; x: number; y: number }> }>;
+      };
+      const position = (id: string) => {
+        const component = stored.components?.find((item) => item.id === id);
+        return [component?.x, component?.y];
+      };
+      expect(position('breadboard-1')).toEqual([400, 130]);
+      expect(position('resistor-1')).toEqual([950, 240]);
+      expect(position('led-1')).toEqual([1140, 220]);
+      expect(position('button-1')).toEqual([620, 490]);
+      expect(position('board-1')).toEqual([30, 70]);
+      const internalBend = stored.wires
+        ?.find((wire) => wire.id === 'wire-res-bb')
+        ?.bends?.find((bend) => bend.id === 'b-internal');
+      expect(internalBend).toMatchObject({ x: 800, y: 260 });
+      const externalBend = stored.wires
+        ?.find((wire) => wire.id === 'wire-board-res')
+        ?.bends?.find((bend) => bend.id === 'b-external');
+      expect(externalBend).toMatchObject({ x: 120, y: 40 });
+    });
+    expect(
+      container
+        .querySelector('[data-component-id="resistor-1"]')
+        ?.getAttribute('transform'),
+    ).toContain('translate(950 240)');
+    expect(
+      container
+        .querySelector('[data-component-id="breadboard-1"]')
+        ?.getAttribute('transform'),
+    ).toContain('translate(400 130)');
+  });
+});

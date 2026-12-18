@@ -361,3 +361,23 @@ On Simulator load (`SimulatorPage.loadData`):
   modifica `broker_config.h` e verifica sorgente composto). Aggiornati i test
   esistenti di layout/editor e circuito di esempio. Suite **97 frontend in 10 file**
   verde; lint/typecheck/build/base-path build puliti.
+
+
+## Trascinamento solidale della breadboard (2026-12-18)
+
+- Quando si trascina una breadboard, `breadboardMoveGroupIds` calcola il gruppo
+  collegato tramite i fili: breadboard, componenti collegati direttamente ai suoi
+  pin e componenti collegati transitivamente attraverso altri componenti non-board.
+  Le board microcontroller (ESP8266, RPI_PICO, MOCK) restano ferme, perché sono
+  collegate tramite jumper e non fanno parte del gruppo trascinato.
+- Tutti i componenti del gruppo si spostano insieme con lo stesso delta snapped
+  sulla griglia da 10 px; i fili interni al gruppo aggiornano gli endpoint e le
+  pieghe (`bends`) vengono traslate dello stesso delta, mantenendo la forma.
+  I fili verso componenti/board esterni restano agganciati e si allungano.
+- Il comportamento si applica solo al trascinamento della breadboard; il
+  trascinamento di un singolo componente continua a spostare solo quel componente.
+- Test: unit test `breadboardMoveGroupIds` (gruppo diretto/transitivo, board
+  esclusa) e test UI di trascinamento breadboard che verifica posizioni di
+  breadboard, resistenza, LED e pulsante, board invariata, piega interna traslata
+  e piega esterna invariata. Suite **100 frontend in 10 file** verde;
+  lint/typecheck/build/base-path puliti.

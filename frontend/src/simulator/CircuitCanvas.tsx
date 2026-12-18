@@ -19,6 +19,7 @@ import {
   WORLD_WIDTH,
   addWireBendAtMidpoint,
   boardColorOption,
+  breadboardMoveGroupIds,
   breadboardBaseGeometry,
   breadboardColorOption,
   clampBreadboardColumns,
@@ -53,6 +54,7 @@ import type {
   CircuitComponent,
   CircuitState,
   CircuitWire,
+  WireBend,
   WireEndpoint,
 } from './types';
 
@@ -102,6 +104,9 @@ export function CircuitCanvas({
     startY: number;
     panX: number;
     panY: number;
+    memberIds?: string[];
+    initialPositions?: Record<string, { x: number; y: number }>;
+    initialBends?: Record<string, WireBend[]>;
   } | null>(null);
 
   const palette = useMemo(() => paletteItems(hardwareCodes), [hardwareCodes]);
@@ -474,6 +479,27 @@ export function CircuitCanvas({
       return;
     }
     const world = clientToWorld(event.clientX, event.clientY);
+    const memberIds =
+      component.kind === 'breadboard'
+        ? breadboardMoveGroupIds(circuit.components, circuit.wires, component.id)
+        : [component.id];
+    const memberSet = new Set(memberIds);
+    const initialPositions: Record<string, { x: number; y: number }> = {};
+    for (const member of circuit.components) {
+      if (memberSet.has(member.id)) {
+        initialPositions[member.id] = { x: member.x, y: member.y };
+      }
+    }
+    const initialBends: Record<string, WireBend[]> = {};
+    for (const wire of circuit.wires) {
+      if (
+        memberSet.has(wire.from.componentId) &&
+        memberSet.has(wire.to.componentId) &&
+        wire.bends?.length
+      ) {
+        initialBends[wire.id] = wire.bends.map((bend) => ({ ...bend }));
+      }
+    }
     dragRef.current = {
       type: 'component',
       id: component.id,
@@ -483,6 +509,9 @@ export function CircuitCanvas({
       startY: event.clientY,
       panX: pan.x,
       panY: pan.y,
+      memberIds,
+      initialPositions,
+      initialBends,
     };
   }
 
@@ -578,13 +607,43 @@ export function CircuitCanvas({
       return;
     }
     if (drag.type === 'component' && drag.id) {
-      const x = Math.round((world.x - drag.offsetX) / 10) * 10;
-      const y = Math.round((world.y - drag.offsetY) / 10) * 10;
+      const initial = drag.initialPositions?.[drag.id];
+      if (!initial || !drag.initialPositions) {
+        return;
+      }
+      const deltaX = Math.round((world.x - drag.offsetX - initial.x) / 10) * 10;
+      const deltaY = Math.round((world.y - drag.offsetY - initial.y) / 10) * 10;
+      const memberSet = new Set(drag.memberIds || [drag.id]);
       onChange({
         ...circuit,
-        components: circuit.components.map((component) =>
-          component.id === drag.id ? { ...component, x, y } : component,
-        ),
+        components: circuit.components.map((component) => {
+          const origin = drag.initialPositions?.[component.id];
+          return origin
+            ? { ...component, x: origin.x + deltaX, y: origin.y + deltaY }
+            : component;
+        }),
+        wires: circuit.wires.map((wire) => {
+          if (
+            !(
+              memberSet.has(wire.from.componentId) &&
+              memberSet.has(wire.to.componentId)
+            )
+          ) {
+            return wire;
+          }
+          const originBends = drag.initialBends?.[wire.id];
+          if (!originBends || !wire.bends) {
+            return wire;
+          }
+          return {
+            ...wire,
+            bends: originBends.map((bend) => ({
+              ...bend,
+              x: bend.x + deltaX,
+              y: bend.y + deltaY,
+            })),
+          };
+        }),
       });
     }
   }

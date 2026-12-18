@@ -1141,3 +1141,15 @@ validation.
   `/health` 200. Old `sim/led/state` survives only as legacy migration marker
   for stored broker config, not as active broker topic. No backend/DB/infra
   changes.
+
+
+## Trascinamento breadboard con componenti collegati (2026-12-18)
+
+- Trascinando la breadboard si muovono con essa i componenti collegati ai suoi pin
+  (direttamente o tramite altri componenti non-board), mentre le board restano
+  ferme; i fili interni traslano anche le pieghe, quelli esterni seguono gli
+  endpoint.
+- Test: unit test `breadboardMoveGroupIds` + test UI drag breadboard con verifica
+  posizioni di breadboard/resistenza/LED/pulsante, board invariata e pieghe;
+  suite **214 Python / 100 frontend in 10 file** verde; ESLint/typecheck/build/
+  `VITE_BASE_PATH=/device-manager/` puliti. Nessun backend/DB/infra/Gate P toccato.

@@ -7,6 +7,7 @@ import {
   ESP8266_PINS,
   addWireBendAtMidpoint,
   breadboardBaseGeometry,
+  breadboardMoveGroupIds,
   breadboardPinCount,
   breadboardPinGroups,
   breadboardGeometry,
@@ -477,5 +478,50 @@ describe('flexible jumper wires', () => {
     const moved = replaceWireEndpoint(current, 'to', endpoint);
     expect(moved.to).toEqual(endpoint);
     expect(moved.bends).toEqual(current.bends);
+  });
+});
+
+
+describe('breadboard move group', () => {
+  it('collects components wired to the breadboard, directly or transitively, but not boards', () => {
+    const circuit = defaultStarterCircuit();
+    circuit.wires = [
+      {
+        id: 'w-resistor-board',
+        from: { componentId: 'board-1', portId: '3V3' },
+        to: { componentId: 'resistor-1', portId: 'p1' },
+        color: '#dc2626',
+      },
+      {
+        id: 'w-resistor-bb',
+        from: { componentId: 'resistor-1', portId: 'p2' },
+        to: { componentId: 'breadboard-1', portId: 'A1' },
+        color: '#f59e0b',
+      },
+      {
+        id: 'w-bb-led',
+        from: { componentId: 'breadboard-1', portId: 'B1' },
+        to: { componentId: 'led-1', portId: 'a' },
+        color: '#0b5cad',
+      },
+      {
+        id: 'w-led-button',
+        from: { componentId: 'led-1', portId: 'k' },
+        to: { componentId: 'button-1', portId: 'p1' },
+        color: '#16a34a',
+      },
+    ];
+    const group = breadboardMoveGroupIds(
+      circuit.components,
+      circuit.wires,
+      'breadboard-1',
+    );
+    expect(group).toEqual(
+      expect.arrayContaining(['breadboard-1', 'resistor-1', 'led-1', 'button-1']),
+    );
+    expect(group).not.toContain('board-1');
+    expect(breadboardMoveGroupIds(circuit.components, circuit.wires, 'resistor-1')).toEqual([
+      'resistor-1',
+    ]);
   });
 });
