@@ -3125,3 +3125,106 @@ button.secondary-danger:hover:not(:disabled) {
     padding: 1rem;
   }
 }
+
+/* Circuit Playbook panel */
+.playbook-dialog {
+  width: min(680px, 100%);
+}
+
+.playbook-lead {
+  margin: 0.75rem 0 1rem;
+}
+
+.playbook-summary {
+  margin: 0.75rem 0 1rem;
+}
+
+.playbook-kit {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0.75rem 0 0.75rem;
+  max-height: 280px;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.playbook-kit-group {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.6rem 0.75rem;
+  background: var(--surface-soft);
+}
+
+.playbook-kit-group h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.9rem;
+  color: var(--primary);
+}
+
+.playbook-kit-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.playbook-kit-group li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.playbook-kit-group li.is-extra {
+  border-left: 3px solid #f59e0b;
+  padding-left: 0.45rem;
+}
+
+.playbook-kit-group li span:first-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.playbook-kit-group small {
+  color: var(--muted);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.playbook-meta {
+  margin: 0.5rem 0 0.75rem;
+  font-size: 0.85rem;
+}
+
+.playbook-actions {
+  margin-bottom: 0.65rem;
+}
+
+.playbook-note {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 640px) {
+  .playbook-dialog {
+    width: 100%;
+    padding: 1rem;
+  }
+
+  .playbook-kit {
+    max-height: none;
+  }
+
+  .playbook-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .playbook-actions .button-link {
+    justify-content: center;
+    text-align: center;
+  }
+}

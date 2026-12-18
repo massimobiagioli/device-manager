@@ -20,6 +20,7 @@ import { formatDate, messageKindLabel, messageOutcomeLabel, payloadPreview } fro
 import type { CommandDetail, DeviceDetail, MessageItem } from '../types';
 import { CircuitCanvas } from '../simulator/CircuitCanvas';
 import { FlashWizard } from '../simulator/FlashWizard';
+import { PlaybookPanel } from '../simulator/PlaybookPanel';
 import { SimulatorCodeEditor } from '../simulator/SimulatorCodeEditor';
 import {
   createDefaultProject,
@@ -97,6 +98,7 @@ export function SimulatorPage() {
   const [compileResult, setCompileResult] = useState<SimulatorCompileResult | null>(null);
   const [compileError, setCompileError] = useState<string | null>(null);
   const [flashOpen, setFlashOpen] = useState(false);
+  const [playbookOpen, setPlaybookOpen] = useState(false);
   const [virtualBusy, setVirtualBusy] = useState(false);
   const [virtualError, setVirtualError] = useState<string | null>(null);
   const [virtualMessage, setVirtualMessage] = useState<string | null>(null);
@@ -591,6 +593,14 @@ export function SimulatorPage() {
             disabled={compiling || !project.code.trim() || Boolean(legacyLanguage)}
           >
             {compiling ? 'Compilazione...' : 'Compila'}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setPlaybookOpen(true)}
+            disabled={Boolean(legacyLanguage)}
+          >
+            Playbook
           </button>
           <button
             type="button"
@@ -1188,6 +1198,11 @@ export function SimulatorPage() {
             onCompile={compileProject}
             onPromote={promoteProject}
             onFlash={flashProject}
+          />
+          <PlaybookPanel
+            open={playbookOpen}
+            project={project}
+            onClose={() => setPlaybookOpen(false)}
           />
         </>
       ) : null}

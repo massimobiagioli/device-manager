@@ -12,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -255,6 +256,39 @@ class SimulatorDevice(Base):
     flashed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+
+
+class SimulatorPlaybook(Base):
+    """Immutable Playbook snapshot generated from a validated simulator project."""
+
+    __tablename__ = "simulator_playbooks"
+    __table_args__ = (
+        UniqueConstraint("project_key", "revision", name="uq_simulator_playbooks_project_revision"),
+        Index("ix_simulator_playbooks_project_created", "project_key", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    project_key: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    simulator_device_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("simulator_devices.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    project_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    hardware: Mapped[str] = mapped_column(String(64), nullable=False)
+    firmware_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    language: Mapped[str] = mapped_column(String(16), nullable=False, default="python")
+    robotfile_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    manifest: Mapped[dict] = mapped_column(JSON, nullable=False)
+    html_text: Mapped[str] = mapped_column(Text, nullable=False)
+    html_checksum: Mapped[str] = mapped_column(String(64), nullable=False)
+    pdf_bytes: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    pdf_checksum: Mapped[str] = mapped_column(String(64), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    storage_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
 
 
 class WorkerHeartbeat(Base):

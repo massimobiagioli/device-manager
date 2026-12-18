@@ -84,12 +84,15 @@ def _payload_too_large(max_bytes: int, path: str) -> JSONResponse:
 
 
 ASSISTANT_PROPOSE_PATH = "/api/v1/simulator/assistant/propose"
+PLAYBOOK_CREATE_PATH = "/api/v1/simulator/playbook"
 
 
 def request_body_limit(settings: Settings, path: str) -> int:
-    """Return the body-size limit; the assistant upload route allows one bounded file."""
+    """Return the body-size limit; allow bounded uploads and Playbook projects."""
     if path == ASSISTANT_PROPOSE_PATH:
         return settings.max_request_body_bytes + settings.assistant_max_upload_bytes
+    if path == PLAYBOOK_CREATE_PATH:
+        return settings.max_request_body_bytes + settings.playbook_max_body_bytes
     return settings.max_request_body_bytes
 
 
@@ -170,7 +173,10 @@ def install_security_middleware(app: FastAPI, settings: Settings) -> None:
     app.add_middleware(
         RequestBodyLimitMiddleware,
         max_bytes=settings.max_request_body_bytes,
-        path_limits={ASSISTANT_PROPOSE_PATH: request_body_limit(settings, ASSISTANT_PROPOSE_PATH)},
+        path_limits={
+            ASSISTANT_PROPOSE_PATH: request_body_limit(settings, ASSISTANT_PROPOSE_PATH),
+            PLAYBOOK_CREATE_PATH: request_body_limit(settings, PLAYBOOK_CREATE_PATH),
+        },
     )
 
     @app.middleware("http")

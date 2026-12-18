@@ -71,7 +71,7 @@ app/
   main.py       API app factory (`uvicorn app.main:app`)
   celery_app.py Celery app: AMQPS broker, durable `dm.celery`, Beat schedule
   tasks.py      Celery tasks: ingest, command dispatch, heartbeat/sweeps/rollups/retention
-  simulator/    MicroPython templates with static ROBOTFILE_YAML, compatibility, virtual compiler, virtual device service
+  simulator/    MicroPython templates with static ROBOTFILE_YAML, compatibility, virtual compiler, virtual device service, Playbook generator/HTML/PDF
   assistant/    PydanticAI + DeepSeek circuit assistant, config loader, validation, attachments
 config/         non-secret assistant model configuration (assistant.yaml)
   ingest_gateway.py raw ingress relay (`python -m app.ingest_gateway`) -> Celery tasks
@@ -155,6 +155,14 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   (txt, md, PDF, images via OCR when `tesseract` is available) are in-memory
   only, bounded and treated as untrusted data. See
   `.docs/analysis/circuit-assistant.md`.
+- `POST /api/v1/simulator/playbook`, `GET /api/v1/simulator/playbook/{id}`,
+  `GET .../{id}/view`, `GET .../{id}/pdf` — dynamically generates and stores the
+  circuit Playbook: kit list, LEGO-style step-by-step instructions, standalone
+  printable HTML (opens in a new tab) and A4 PDF download. Snapshots are saved
+  under `PLAYBOOK_STORAGE_DIR` (`storage/playbooks`, configurable to the
+  MagicBox storage mount) with manifest/kit/HTML/PDF files and mirrored in the
+  `simulator_playbooks` table with retention; validation reuses the exclusive
+  simulator compatibility rules. See `.docs/analysis/circuit-playbook.md`.
 - `GET /api/v1/simulator/templates`, `POST /api/v1/simulator/compile` (requires `circuit`),
   `GET/POST /api/v1/simulator/devices`, `GET /api/v1/simulator/devices/{id}`,
   `POST /api/v1/simulator/devices/{id}/ingest`, `POST /api/v1/simulator/devices/{id}/flash`

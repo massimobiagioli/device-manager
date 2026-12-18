@@ -24,6 +24,7 @@ EXPECTED_TABLES = {
     "messages",
     "robotfiles",
     "simulator_devices",
+    "simulator_playbooks",
     "worker_heartbeats",
 }
 
@@ -86,6 +87,19 @@ def test_alembic_upgrade_is_idempotent_on_sqlite(tmp_path) -> None:
             "flashed_checksum",
             "flashed_at",
         } <= simulator_columns
+        playbook_columns = {
+            column["name"] for column in inspect(engine).get_columns("simulator_playbooks")
+        }
+        assert {
+            "project_key",
+            "revision",
+            "content_hash",
+            "manifest",
+            "html_text",
+            "pdf_bytes",
+            "pdf_checksum",
+            "storage_path",
+        } <= playbook_columns
     finally:
         engine.dispose()
 

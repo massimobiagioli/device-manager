@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 
 class DescriptorMetadata(BaseModel):
@@ -332,3 +332,55 @@ class SimulatorDeviceListResponse(BaseModel):
 class SimulatorFlashResponse(BaseModel):
     device: SimulatorDeviceItem
     compile: SimulatorCompileResponse
+
+
+class SimulatorPlaybookRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    name: str = Field(min_length=1, max_length=80)
+    hardware: str = Field(min_length=1, max_length=64)
+    firmware_version: str = Field(
+        min_length=1,
+        max_length=32,
+        validation_alias=AliasChoices("firmware_version", "firmwareVersion"),
+    )
+    language: str = Field(default="python", max_length=16)
+    code: str = Field(min_length=1, max_length=50_000)
+    components: list[dict[str, Any]] = Field(default_factory=list, max_length=40)
+    wires: list[dict[str, Any]] = Field(default_factory=list, max_length=120)
+    simulator_device_id: uuid.UUID | None = None
+
+
+class SimulatorPlaybookResponse(BaseModel):
+    playbook_id: str
+    project_key: str
+    revision: int
+    content_hash: str
+    robotfile_hash: str | None = None
+    generated_at: str
+    project_name: str
+    hardware: str
+    hardware_label: str = ""
+    firmware_version: str
+    language: str
+    difficulty: str = ""
+    difficulty_level: int = 1
+    estimated_minutes: int = 10
+    estimated_time: str = ""
+    age_text: str = "10+ anni"
+    page_count: int = 0
+    kit: list[dict[str, Any]] = Field(default_factory=list)
+    kit_count: int
+    extra_pieces: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    steps: list[dict[str, Any]] = Field(default_factory=list)
+    steps_count: int
+    files: dict[str, str] = Field(default_factory=dict)
+    html_url: str
+    pdf_url: str
+    pdf_filename: str
+    pdf_available: bool = True
+    html_checksum: str
+    pdf_checksum: str
+    size_bytes: int
+    created: bool | None = None

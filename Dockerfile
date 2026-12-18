@@ -45,9 +45,11 @@ RUN useradd --system --uid 10001 --no-create-home app
 WORKDIR /app
 COPY --from=build --chown=app:app /app /app
 COPY --from=frontend-build --chown=app:app /frontend/dist /app/frontend/dist
+RUN mkdir -p /app/storage/playbooks && chown -R app:app /app/storage
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
-    FRONTEND_DIST_DIR=/app/frontend/dist
+    FRONTEND_DIST_DIR=/app/frontend/dist \
+    PLAYBOOK_STORAGE_DIR=/app/storage/playbooks
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \

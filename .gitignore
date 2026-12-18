@@ -11,3 +11,4 @@ __pycache__/
 fake-device-state*.json
 .local/share/fake-device/
 fake_device_state*.json
+storage/

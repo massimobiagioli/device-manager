@@ -189,3 +189,82 @@ export interface SimulatorAssistantResponse {
   proposal: SimulatorAssistantProject;
   compile: SimulatorAssistantCompile;
 }
+
+export interface SimulatorPlaybookKitItem {
+  id: string;
+  group: string;
+  widget: string;
+  label: string;
+  detail: string;
+  quantity: number;
+  extra: boolean;
+  color?: string | null;
+  icon?: string;
+}
+
+export interface SimulatorPlaybookKitGroup {
+  id: string;
+  title: string;
+  items: SimulatorPlaybookKitItem[];
+}
+
+export interface SimulatorPlaybookStepPart {
+  widget: string;
+  label: string;
+  qty: number;
+  icon: string;
+}
+
+export interface SimulatorPlaybookStep {
+  n: number;
+  id: string;
+  phase: string;
+  title: string;
+  sub: string;
+  parts: SimulatorPlaybookStepPart[];
+  instruction: string;
+  coords: string[];
+  tip: string;
+  checks: string[];
+  visual: {
+    visible: string[];
+    new: string[];
+    visibleWires: string[];
+    newWires: string[];
+  };
+}
+
+export interface SimulatorPlaybookResponse {
+  playbook_id: string;
+  project_key: string;
+  revision: number;
+  content_hash: string;
+  robotfile_hash?: string | null;
+  generated_at: string;
+  project_name: string;
+  hardware: string;
+  hardware_label?: string;
+  firmware_version: string;
+  language: string;
+  difficulty?: string;
+  difficulty_level?: number;
+  estimated_minutes?: number;
+  estimated_time?: string;
+  age_text?: string;
+  page_count?: number;
+  kit: SimulatorPlaybookKitGroup[];
+  kit_count: number;
+  extra_pieces: string[];
+  warnings: string[];
+  steps: SimulatorPlaybookStep[];
+  steps_count: number;
+  files?: Record<string, string>;
+  html_url: string;
+  pdf_url: string;
+  pdf_filename: string;
+  pdf_available: boolean;
+  html_checksum: string;
+  pdf_checksum: string;
+  size_bytes: number;
+  created?: boolean | null;
+}

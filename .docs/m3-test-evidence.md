@@ -2,8 +2,8 @@
 
 Local verification (SQLite + in-memory broker/queue; 2026-12-17):
 
-- **201 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
-- **72 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
+- **205 Python tests passing**; `ruff check .` and `ruff format --check .` clean.
+- **74 frontend tests passing** in 10 files; `npm run lint`, `npm run typecheck`,
   `npm run build` and `VITE_BASE_PATH=/device-manager/ npm run build` green with lockfile/`npm ci`.
 - Synthetic benchmark (`.docs/analysis/performance-report.md`): 1000 messages,
   SQLite/in-memory, throughput 455.9 msg/s, p50 1.871 ms / p95 2.977 ms,
@@ -492,7 +492,7 @@ compatibility.
   forward/ack/nack and reconnect loop, ingest enrollment/permanent errors,
   retry headers/DLQ mapping, command wrapper/retry mapping, eager task
   entrypoint, periodic wrappers and unique MQTT client id. Full suites:
-  **201 Python tests**, **46 frontend tests / 8 files**; ruff clean.
+  **205 Python tests**, **46 frontend tests / 8 files**; ruff clean.
 - Portainer/ACL activation (`worker`, `beat`, `gateway` services, `dm.celery`
   queue permission) belongs to Neeskens/Cruyff; `deploy/stack.yml` was not
   edited by Rep. Deployment/live verification recorded after infra activation.
@@ -548,7 +548,7 @@ defects. Findings fixed:
    Descriptor field types in the console are localized (`Stringa`, `Intero`,
    `Numero`, `Booleano`, `Elenco`).
 
-Verification: **201 Python tests** (3 new: immutable catalog PATCH, natural
+Verification: **205 Python tests** (3 new: immutable catalog PATCH, natural
 firmware order, observed legacy hardware filter, dispatcher incompatibility and
 incompatible command reason checks included in updated catalog/command tests;
 `test_catalog.py` existing assertions extended) and **46 frontend tests in 8
@@ -562,6 +562,38 @@ legacy incompatible device returns 409 `device_incompatible`; hardware filter
 `?hardware=esp32` returns 200 total 2 and unknown code 422 `invalid_query`;
 hardware code / firmware version PATCH return 422 `invalid_request`; live
 catalog remains 3 hardware / 6 firmware with natural `1.0.0`/`1.1.0` order.
+
+## Circuit Playbook: dynamic kit, LEGO steps, HTML/PDF and storage (2026-12-18)
+
+- Simulator top bar **Playbook** opens a dialog that validates the current
+  project through the shared compatibility rules, generates and stores a
+  deterministic Playbook snapshot, shows the grouped dynamic kit and warnings
+  for unconnected widgets, and offers **Apri in nuova scheda** (`target=_blank`,
+  `rel=noopener noreferrer`) and **Scarica PDF** download links.
+- Kit aggregation: board/breadboard (10×30 default → 400 points), LEDs by
+  colour, resistors by value, pushbuttons by NA/NC, power by voltage, wires
+  grouped with colour breakdown/length range; unconnected widgets remain
+  visible under `Pezzi extra nel banco` without steps; total pieces includes
+  wires; "Serve anche a casa" lists USB/PC uncounted.
+- LEGO-style steps: preparation, component placement (polarity/resistor/button
+  tips, exact wire coordinates), one step per coloured wire, final checklist
+  derived from the circuit; child-friendly Italian, safety rules, honest
+  virtual-bench wording.
+- Standalone self-contained HTML (inline CSS/SVG, no scripts/external URLs,
+  A4 print CSS, mobile layout, checkboxes, breadboard guide, cover, final
+  "Accendi e gioca" with troubleshooting) rendered from the same manifest as
+  the dependency-free A4 PDF generator (pypdf parses pages and Italian text).
+- Storage: `PLAYBOOK_STORAGE_DIR` atomic snapshot directories with
+  `manifest.json`, `kit.json`, `playbook.html`, `playbook.pdf`; DB migration
+  `0009_simulator_playbooks` mirrors snapshot blobs/metadata with idempotent
+  reuse by content hash and retention (latest 5 revisions).
+- API: `POST /api/v1/simulator/playbook` (201 new / 200 reuse, 422 invalid
+  project with Italian errors, 503 storage unavailable), `GET .../{id}`,
+  `GET .../{id}/view` (HTML + strict CSP inline style only), `GET .../{id}/pdf`
+  (attachment PDF).
+- Tests: **205 Python tests**, **74 frontend tests in 10 files**; ruff,
+  ESLint, typecheck, build/base-path build green.
+- Live verification: pending deployment below.
 
 ## Simulator MicroPython + static RobotFile compatibility (2026-12-18)
 
@@ -587,7 +619,7 @@ templates, compile, promotion, Flash and AI assistant.
 - UI: MicroPython labels, static RobotFile note in editor and Flash wizard,
   compile sends circuit; legacy C++ stored projects/devices blocked with
   Italian banner and **Rigenera dal template MicroPython** button.
-- Tests: **201 Python tests**, **72 frontend tests in 10 files**; ruff,
+- Tests: **205 Python tests**, **74 frontend tests in 10 files**; ruff,
   ESLint, typecheck, build and base-path build green.
 - Live verification (commit `dd833d0`, bundle `index-BGWBq2PK.js` /
   `index-CNd7xoWc.css`): 6/6 live templates MicroPython with static
@@ -664,7 +696,7 @@ simulator and firmware RAD/IDE:
   `src/pages/SimulatorPage.test.tsx` (4 workspace/virtual/Flash tests) plus
   App route/menu test; widget inspector editing and persisted properties across
   all palette widgets; elastic wire paths/bends/UI and persistence; total
-  **201 Python tests** and **72 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
+  **205 Python tests** and **74 frontend tests in 10 files**; ruff/ESLint/typecheck/build green.
 - Embedded assistant live evidence (commit `f4369ae`, bundle
   `index-CpLoxQdQ.js` / `index-CNd7xoWc.css`): assistant panel/upload/apply/
   error strings live; status endpoint returns deepseek/deepseek-chat with

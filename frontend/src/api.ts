@@ -7,6 +7,7 @@ import type {
   SimulatorDeviceListResponse,
   SimulatorFlashResponse,
   SimulatorIngestResponse,
+  SimulatorPlaybookResponse,
   SimulatorTemplateListResponse,
 } from './simulator/types';
 import type {
@@ -117,6 +118,12 @@ const ITALIAN_ERROR_MESSAGES: Record<string, string> = {
   attachment_ocr_unavailable:
     'OCR immagini non disponibile su questo server. Carica un file di testo, Markdown o PDF.',
   attachment_ocr_failed: 'Impossibile estrarre il testo dall’immagine allegata.',
+  playbook_invalid_project:
+    'Il circuito non è compatibile con hardware, firmware e RobotFile statico: correggi gli errori e riprova.',
+  playbook_storage_unavailable:
+    'Impossibile salvare il Playbook nello storage MagicBox. Riprova tra poco.',
+  playbook_not_found: 'Playbook non trovato o rimosso.',
+  playbook_device_not_found: 'Virtual device del Playbook non trovato.',
 };
 
 export function apiErrorMessage(error: unknown, fallback: string): string {
@@ -439,5 +446,22 @@ export function proposeSimulatorAssistant(
   return request<SimulatorAssistantResponse>('/api/v1/simulator/assistant/propose', {
     method: 'POST',
     body: formData,
+  });
+}
+
+
+export function createSimulatorPlaybook(payload: {
+  name: string;
+  hardware: string;
+  firmware_version: string;
+  language: string;
+  code: string;
+  components: CircuitState['components'];
+  wires: CircuitState['wires'];
+  simulator_device_id?: string | null;
+}): Promise<SimulatorPlaybookResponse> {
+  return request<SimulatorPlaybookResponse>('/api/v1/simulator/playbook', {
+    method: 'POST',
+    body: JSON.stringify(payload),
   });
 }

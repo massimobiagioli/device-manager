@@ -117,6 +117,7 @@ interface MockOptions {
   assistantReady?: boolean;
   assistantResponse?: Record<string, unknown>;
   assistantFailure?: { status: number; code: string; detail: string };
+  playbookFailure?: { status: number; code: string; detail: string };
 }
 
 function assistantProposal(project: Record<string, unknown>) {
@@ -202,12 +203,114 @@ function assistantProposal(project: Record<string, unknown>) {
   };
 }
 
+function playbookResponse(body: Record<string, unknown>) {
+  return {
+    playbook_id: '99999999-9999-4999-8999-999999999999',
+    project_key: 'project-progetto-simulatore',
+    revision: 1,
+    content_hash: 'c'.repeat(64),
+    robotfile_hash: 'd'.repeat(64),
+    generated_at: '2026-12-18T13:20:00Z',
+    project_name: body.name || 'Progetto simulatore',
+    hardware: body.hardware || 'ESP8266',
+    hardware_label: 'ESP8266',
+    firmware_version: body.firmware_version || '1.0.0',
+    language: 'python',
+    difficulty: 'Facile',
+    difficulty_level: 1,
+    estimated_minutes: 25,
+    estimated_time: 'Circa 25 minuti',
+    age_text: '10+ anni',
+    page_count: 13,
+    kit: [
+      {
+        id: 'supporti',
+        title: 'Scheda e basetta',
+        items: [
+          {
+            id: 'board:ESP8266',
+            group: 'supporti',
+            widget: 'board',
+            label: 'Scheda ESP8266',
+            detail: 'Scheda di controllo ESP8266',
+            quantity: 1,
+            extra: false,
+            icon: 'board',
+          },
+          {
+            id: 'breadboard:Breadboard 30 × 10',
+            group: 'supporti',
+            widget: 'breadboard',
+            label: 'Breadboard 30 × 10',
+            detail: '400 punti (fori + binari)',
+            quantity: 1,
+            extra: false,
+            icon: 'breadboard',
+          },
+        ],
+      },
+      {
+        id: 'componenti',
+        title: 'Componenti',
+        items: [
+          {
+            id: 'led:red',
+            group: 'componenti',
+            widget: 'led',
+            label: 'LED rosso',
+            detail: '5 mm · gamba lunga = +, gamba corta = −',
+            quantity: 1,
+            extra: false,
+            icon: 'led',
+          },
+        ],
+      },
+      {
+        id: 'extra',
+        title: 'Pezzi extra nel banco',
+        items: [
+          {
+            id: 'pushbutton:NO',
+            group: 'extra',
+            widget: 'pushbutton',
+            label: 'Pulsante momentaneo (NA)',
+            detail: 'Extra non collegato · 4 piedini',
+            quantity: 1,
+            extra: true,
+            icon: 'pushbutton',
+          },
+        ],
+      },
+    ],
+    kit_count: 4,
+    extra_pieces: ['Pulsante momentaneo (NA)'],
+    warnings: ['Attenzione: Pulsante momentaneo (NA) sono pezzi extra non collegati.'],
+    steps: [],
+    steps_count: 2,
+    files: {
+      manifest: 'manifest.json',
+      html: 'playbook.html',
+      pdf: 'playbook.pdf',
+      kit: 'kit.json',
+    },
+    html_url: '/api/v1/simulator/playbook/99999999-9999-4999-8999-999999999999/view',
+    pdf_url: '/api/v1/simulator/playbook/99999999-9999-4999-8999-999999999999/pdf',
+    pdf_filename: 'playbook-progetto-simulatore-r1.pdf',
+    pdf_available: true,
+    html_checksum: 'e'.repeat(64),
+    pdf_checksum: 'f'.repeat(64),
+    size_bytes: 12345,
+    created: true,
+  };
+}
+
 function makeFetch(options: MockOptions = {}) {
   let compileCalls = 0;
   let simDevices = options.createDevice ? [simDevice()] : [];
   let commands = options.commands || [];
   const ingestCalls: Array<Record<string, unknown>> = [];
   const assistantRequests: FormData[] = [];
+  const playbookRequests: Array<Record<string, unknown>> = [];
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method || 'GET';
@@ -264,6 +367,24 @@ function makeFetch(options: MockOptions = {}) {
           200,
         ),
       );
+    }
+    if (url.endsWith('/api/v1/simulator/playbook') && method === 'POST') {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      playbookRequests.push(body);
+      if (options.playbookFailure) {
+        return Promise.resolve(
+          jsonResponse(
+            {
+              title: 'Progetto non compatibile',
+              status: options.playbookFailure.status,
+              detail: options.playbookFailure.detail,
+              code: options.playbookFailure.code,
+            },
+            options.playbookFailure.status,
+          ),
+        );
+      }
+      return Promise.resolve(jsonResponse(playbookResponse(body), 201));
     }
     if (url.endsWith('/api/v1/simulator/devices') && method === 'GET') {
       return Promise.resolve(jsonResponse({ items: simDevices, total: simDevices.length }));
@@ -369,7 +490,7 @@ function makeFetch(options: MockOptions = {}) {
     return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
   });
   vi.stubGlobal('fetch', fetchMock);
-  return { fetchMock, ingestCalls, assistantRequests };
+  return { fetchMock, ingestCalls, assistantRequests, playbookRequests };
 }
 
 function renderSimulator() {
@@ -966,5 +1087,72 @@ describe('Assistente AI', () => {
     expect(
       screen.queryByRole('region', { name: 'Proposta dell’assistente' }),
     ).not.toBeInTheDocument();
+  });
+});
+
+
+describe('Playbook del circuito', () => {
+  it('genera il Playbook, mostra il kit e apre HTML in nuova scheda o scarica il PDF', async () => {
+    const { playbookRequests } = makeFetch();
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    await user.click(screen.getByRole('button', { name: 'Playbook' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Playbook del circuito' });
+    expect(await within(dialog).findByText(/Revisione 1/)).toBeInTheDocument();
+    expect(within(dialog).getByText('Scheda ESP8266')).toBeInTheDocument();
+    expect(within(dialog).getByText('LED rosso')).toBeInTheDocument();
+    expect(within(dialog).getByText('Pezzi extra nel banco')).toBeInTheDocument();
+    expect(within(dialog).getByText(/sono pezzi extra non collegati/)).toBeInTheDocument();
+    expect(within(dialog).getAllByText(/4 pezzi · 2 passi/).length).toBeGreaterThan(0);
+
+    expect(playbookRequests).toHaveLength(1);
+    expect(playbookRequests[0]).toMatchObject({
+      name: 'Progetto simulatore',
+      hardware: 'ESP8266',
+      firmware_version: '1.0.0',
+      language: 'python',
+      simulator_device_id: null,
+    });
+    expect(Array.isArray(playbookRequests[0].components)).toBe(true);
+    expect(Array.isArray(playbookRequests[0].wires)).toBe(true);
+    expect(String(playbookRequests[0].code)).toContain('ROBOTFILE_YAML');
+
+    const openLink = within(dialog).getByRole('link', { name: 'Apri in nuova scheda' });
+    expect(openLink).toHaveAttribute('target', '_blank');
+    expect(openLink).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(openLink.getAttribute('href')).toBe(
+      '/api/v1/simulator/playbook/99999999-9999-4999-8999-999999999999/view',
+    );
+    const pdfLink = within(dialog).getByRole('link', { name: 'Scarica PDF' });
+    expect(pdfLink).toHaveAttribute('download', 'playbook-progetto-simulatore-r1.pdf');
+    expect(pdfLink.getAttribute('href')).toBe(
+      '/api/v1/simulator/playbook/99999999-9999-4999-8999-999999999999/pdf',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Chiudi Playbook' }));
+    expect(
+      screen.queryByRole('dialog', { name: 'Playbook del circuito' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('mostra un errore italiano con Riprova quando il progetto non è compatibile', async () => {
+    const { playbookRequests } = makeFetch({
+      playbookFailure: {
+        status: 422,
+        code: 'playbook_invalid_project',
+        detail: 'Progetto non compatibile',
+      },
+    });
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    await user.click(screen.getByRole('button', { name: 'Playbook' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Playbook del circuito' });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /non è compatibile con hardware, firmware e RobotFile statico/,
+    );
+    expect(within(dialog).queryByRole('link', { name: 'Apri in nuova scheda' })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Riprova' }));
+    await waitFor(() => expect(playbookRequests).toHaveLength(2));
   });
 });

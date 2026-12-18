@@ -93,7 +93,7 @@ specification.
   10 files**: legacy C++ project blocked + regenerate; compile sends circuit and
   MicroPython; template switch; assistant/Flash flows. ESLint, typecheck, build
   and `VITE_BASE_PATH=/device-manager/` build green.
-- Backend total **201 Python tests**; ruff check/format green.
+- Backend total **205 Python tests**; ruff check/format green.
 - Real local DeepSeek check (no secret printed): prompt asking for red LED on
   D1 with 220 Ω and MicroPython firmware returned a valid MicroPython project
   with static `ROBOTFILE_YAML`, board/resistor/LED circuit, compile success

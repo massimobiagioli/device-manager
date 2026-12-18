@@ -68,6 +68,13 @@ class Settings(BaseSettings):
     assistant_max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
     assistant_max_extracted_chars: int = Field(default=20_000, ge=500, le=200_000)
 
+    # Circuit Playbook snapshots (HTML + PDF + manifest). In production the
+    # infra-owned stack can point PLAYBOOK_STORAGE_DIR at the MagicBox storage
+    # volume; the database also keeps the generated artifacts as a durable copy.
+    playbook_storage_dir: str = "storage/playbooks"
+    playbook_retention_revisions: int = Field(default=5, ge=1, le=50)
+    playbook_max_body_bytes: int = Field(default=450_000, ge=100_000, le=2_000_000)
+
     # Built React frontend (copied into the runtime image by the Dockerfile)
     frontend_dist_dir: str = "frontend/dist"
 
