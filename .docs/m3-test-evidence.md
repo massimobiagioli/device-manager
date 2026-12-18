@@ -283,5 +283,10 @@ parameters, and a RobotFile view/download point was missing on the device page.
   line, RobotFile panel lazy fetch/download/region with verbatim YAML, empty
   params omitted on CommandPage. Python: **167 tests** green;
   ruff/eslint/typecheck/build green.
-- Live verification of the corrective YAML-only deploy is recorded after
-  Jenkins deployment.
+- Live verification of corrective deploy `4a282e1`: console 200; bundle
+  `index-BsAzq6pj.js` has the RobotFile panel/confirmation and no JSON helper
+  (`.robot.json` absent). Existing descriptor with legacy JSON storage downloads
+  as `200 application/yaml; charset=utf-8` with
+  `Content-Disposition: attachment; filename="greenhouse-thermostat-v1.robot.yaml"`,
+  `nosniff`, `no-store`; 945-byte YAML body starts `channels:`, parses with the
+  strict YAML parser and matches the active descriptor canonical hash.

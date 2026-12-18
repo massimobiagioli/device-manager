@@ -51,3 +51,16 @@ Owner: Rep (Lead Dev), following owner feedback.
   covers omitting empty parameters block.
 - Suites: **167 Python tests**, **27 frontend tests in 6 files**; ruff, eslint,
   typecheck and builds (including `VITE_BASE_PATH=/device-manager/`) green.
+
+## Live verification (YAML-only corrective deploy `4a282e1`)
+
+- Console `HEAD` returns `200`; bundle `index-BsAzq6pj.js` contains
+  `Scarica RobotFile`, `Visualizza contenuto`, `Confermi l'invio del comando`
+  and `Parametri:`, with no `con parametri`, no `.robot.json` and no JSON
+  pretty-print helper.
+- Live download of the existing descriptor stored from legacy JSON:
+  `200 application/yaml; charset=utf-8`,
+  `content-disposition: attachment; filename="greenhouse-thermostat-v1.robot.yaml"`,
+  `x-content-type-options: nosniff`, `cache-control: no-store`; body is YAML
+  (945 bytes, starts `channels:`), parses with the strict YAML 1.2 parser and
+  its canonical hash matches the active descriptor hash.
