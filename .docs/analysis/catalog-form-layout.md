@@ -43,6 +43,16 @@ with no control box, so labels, inputs and the checkbox did not align visually.
   `VITE_BASE_PATH=/device-manager/` green. Python unchanged (**175** tests,
   ruff clean).
 
-## Live verification
+## Live verification (2026-12-18)
 
-Recorded after deploy of the commit.
+- Deployed `909bdf2`; console `https://magicbox.local/device-manager/` returns
+  `200`; bundle `index-B1F7CKGV.js` / `index-z3aeRmeF.css`.
+- Live JS bundle contains the shared switch and form grid classes
+  (`switch-control`, `switch-track`, `switch-thumb`,
+  `catalog-form-grid-hardware`, `catalog-form-grid-firmware`).
+- Live CSS includes the aligned grids (`minmax(0,1.55fr)`), switch styles and
+  responsive breakpoints at `820px`/`560px` (compiled `width<=820px` /
+  `width<=560px`).
+- Live APIs remain healthy: 3 hardware rows, 6 firmware rows; `/health` `ok`.
+- Automated tests: **36 frontend tests in 8 files** including aligned-form and
+  switch tests on both Hardware and Firmware; Python unchanged **175**.

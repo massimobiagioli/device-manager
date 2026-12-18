@@ -437,3 +437,7 @@ compatibility.
   visible state text, posting `active: false`, reset to `Attivo` after create.
   Frontend suite **36 tests in 8 files**; Python unchanged (**175** tests);
   lint/typecheck/build green.
+- Live verification (`909bdf2`, bundle `index-B1F7CKGV.js` /
+  `index-z3aeRmeF.css`): console `200`; JS contains switch/form-grid classes;
+  CSS contains aligned grid proportions, switch styles and `width<=820px` /
+  `width<=560px` breakpoints; live APIs 3 hardware / 6 firmware; `/health` ok.
