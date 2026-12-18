@@ -166,8 +166,9 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
 - `GET /api/v1/simulator/assistant/status`,
   `POST /api/v1/simulator/assistant/propose` — embedded AI circuit assistant
   (PydanticAI, DeepSeek-only provider). Model and base URL come from
-  `config/assistant.yaml`; `DEEPSEEK_API_KEY` lives only in the git-ignored
-  `.env`/runtime environment. The assistant returns a structured, server-side
+  `config/assistant.yaml`; `DEEPSEEK_API_KEY` lives only in the Portainer
+  stack environment or a git-ignored `.env` and is mapped into the containers
+  by `deploy/stack.yml`. The assistant returns a structured, server-side
   validated proposal (active catalog hardware/firmware, board match, widget
   kinds/properties, wire ports, virtual compiler check); nothing is persisted
   until the operator clicks **Applica proposta**. Optional attachment uploads
@@ -499,11 +500,20 @@ The Dockerfile frontend build stage runs frontend lint/type-check/tests/build
 whenever the runtime image is built (main). Branch CI frontend checks require
 the shared Jenkins template to add a Node stage; this belongs to Neeskens/Cruyff.
 
-`deploy/stack.yml` publishes `127.0.0.1:${APP_PORT}` (port from the MagicBox
-apps registry) to container port 8000; Kong serves it at
-`https://magicbox.local/<app>`, with the `/<app>` prefix stripped. Nothing in
-`Jenkinsfile` or `deploy/` is app-specific; if the app listens on another
-port, change 8000 in `Dockerfile` and `deploy/stack.yml`.
+`deploy/stack.yml` runs the containers with host networking and binds uvicorn
+to `127.0.0.1:${APP_PORT}` (port from the MagicBox apps registry); nothing
+is published on `0.0.0.0`. Kong serves it at `https://magicbox.local/<app>`,
+with the `/<app>` prefix stripped.
+
+Runtime env wiring is a two-step change: a value must be present in the
+Portainer stack environment **and** referenced in `x-app-environment` in
+`deploy/stack.yml`. Git-ignored `.env.app.local` files are not copied into
+containers, so a secret saved only there never reaches the running app.
+Jenkins Verify fails the deploy if `DATABASE_URL`, `QUEUE_USERNAME`,
+`QUEUE_PASSWORD`, `MQTT_USERNAME`, `MQTT_PASSWORD` or `DEEPSEEK_API_KEY` is
+missing/empty in the app container, or if `PLAYBOOK_STORAGE_BACKEND=s3` without
+`PLAYBOOK_S3_ACCESS_KEY`/`PLAYBOOK_S3_SECRET_KEY`. After deploy check
+`/health` and `/api/v1/simulator/assistant/status` (`ready: true`).
 
 Runtime deployment needs the database/broker/MQTT environment (from the vault),
 `REQUIRE_DEVICE_TOKEN=true`, the M3 hardening settings (`CSRF_HEADER_*`,

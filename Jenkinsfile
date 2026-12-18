@@ -100,6 +100,28 @@ pipeline {
               fi
             done
             if [ "$image" = "$IMAGE" ] && [ "$health" = healthy ] && [ -z "$waiting" ]; then
+              env_dump=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$APP" 2>/dev/null || true)
+              missing=""
+              for required in DATABASE_URL QUEUE_USERNAME QUEUE_PASSWORD MQTT_USERNAME MQTT_PASSWORD DEEPSEEK_API_KEY; do
+                value=$(printf '%s\n' "$env_dump" | sed -n "s/^${required}=//p" | head -n 1)
+                if [ -z "$value" ]; then
+                  missing="$missing $required"
+                fi
+              done
+              playbook_backend=$(printf '%s\n' "$env_dump" | sed -n 's/^PLAYBOOK_STORAGE_BACKEND=//p' | head -n 1)
+              if [ "$playbook_backend" = "s3" ]; then
+                for required in PLAYBOOK_S3_ACCESS_KEY PLAYBOOK_S3_SECRET_KEY; do
+                  value=$(printf '%s\n' "$env_dump" | sed -n "s/^${required}=//p" | head -n 1)
+                  if [ -z "$value" ]; then
+                    missing="$missing $required"
+                  fi
+                done
+              fi
+              if [ -n "$missing" ]; then
+                echo "Missing/empty runtime env on $APP:$missing"
+                echo "Set them in the Portainer stack environment and map them in deploy/stack.yml."
+                exit 1
+              fi
               echo "$APP and Celery services are running $IMAGE: https://magicbox.local/$APP"
               exit 0
             fi

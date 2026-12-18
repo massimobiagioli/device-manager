@@ -170,6 +170,8 @@ Checks:
 | DLQ growing | Inspect reason via `/api/v1/ops/dlq`; fix cause; requeue with `POST /api/v1/ops/dlq/requeue` |
 | Rollup/Grafana lag | Worker rollup runs every 5 min; check worker logs `message_rollups_recomputed`; dashboards default UTC |
 | Broker credentials missing | App/worker fail closed (`/health` queue error, worker reconnect logs); restore env from vault, never use guest |
+| Assistant `ready: false` / `assistant_api_key_missing` | Check `/api/v1/simulator/assistant/status`; set `DEEPSEEK_API_KEY` in the Portainer stack environment and ensure it is mapped in `deploy/stack.yml` (`x-app-environment`), then redeploy. A value only in a local `.env` never reaches the container |
+| Playbook S3 errors (`NoSuchBucket`, `AccessDenied`) | Check `PLAYBOOK_STORAGE_BACKEND=s3` and `PLAYBOOK_S3_ACCESS_KEY`/`PLAYBOOK_S3_SECRET_KEY` in the Portainer stack env and compose mapping; credentials must stay scoped to bucket `device-manager-playbooks` prefix `device-manager/playbooks` |
 
 ## 9. Configuration reference (M3 additions)
 
@@ -181,7 +183,17 @@ Checks:
 `RETENTION_INTERVAL_S`, `RAW_MESSAGE_RETENTION_DAYS`,
 `ROLLUP_RETENTION_DAYS`, `FLEET_SAMPLE_RETENTION_DAYS`,
 `COMMAND_RETENTION_DAYS`, `COMMAND_DISPATCH_MAX_ATTEMPTS`,
-`COMMAND_DISPATCH_BACKOFF_S`, `DLQ_REQUEUE_MAX_MESSAGES`. See `.env.example`.
+`COMMAND_DISPATCH_BACKOFF_S`, `DLQ_REQUEUE_MAX_MESSAGES`.
+
+Runtime wiring (Portainer stack env -> `deploy/stack.yml` `x-app-environment`):
+`DATABASE_URL`, `QUEUE_USERNAME`, `QUEUE_PASSWORD`, `MQTT_USERNAME`,
+`MQTT_PASSWORD`, `DEEPSEEK_API_KEY` are mandatory and checked by Jenkins
+Verify; when `PLAYBOOK_STORAGE_BACKEND=s3`, `PLAYBOOK_S3_ACCESS_KEY` and
+`PLAYBOOK_S3_SECRET_KEY` are checked too. `PLAYBOOK_STORAGE_BACKEND`, `PLAYBOOK_S3_ENDPOINT`,
+`PLAYBOOK_S3_REGION`, `PLAYBOOK_S3_BUCKET`, `PLAYBOOK_S3_PREFIX`,
+`PLAYBOOK_S3_CA_PATH`, `PLAYBOOK_S3_PATH_STYLE` and
+`PLAYBOOK_S3_AUTO_CREATE_BUCKET` configure RustFS. Never commit values; see
+`.env.example`.
 
 ## 10. v1 limitations / NO-GO gates
 
