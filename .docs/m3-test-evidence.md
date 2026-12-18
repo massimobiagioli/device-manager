@@ -229,4 +229,15 @@ older-style edge buttons.
   icon/single-page paginator hidden, and numbered pagination/offset navigation.
   Suites: **162 Python tests**, **22 frontend tests / 6 files**, ruff/eslint
   clean, typecheck and builds (including `VITE_BASE_PATH`) green.
-- Live verification: recorded after Jenkins deployment of this change.
+- **Live verification (2026-12-18, image `b02738e`):**
+  - `GET /device-manager/api/v1/devices?sort=name&order=asc` -> 200 with
+    `fake-deploy-001` then `fake-m2-rep-001` (tie-break by hardware UID);
+    `order=desc` reverses the tie-break.
+  - `GET ...?sort=last_seen_at&order=desc` -> 200 newest contact first
+    (`fake-m2-rep-001` 16:49 before `fake-deploy-001` 16:20).
+  - Invalid `sort=password` and `order=sideways` -> `422 invalid_query` RFC 7807.
+  - Live console HTML references new bundle `index-C79h4G9z.js` /
+    `index-y2iCfglh.css`; bundle contains sort labels, `refresh-icon`,
+    `pagination-controls`, `sort-button`, `.devices-table` and `.uid-chip`.
+  - With the current 2-device fleet the paginator is intentionally hidden (single
+    page); multi-page numbered navigation is covered by frontend tests.
