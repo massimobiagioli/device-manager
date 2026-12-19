@@ -148,6 +148,12 @@ Firmware C11 per esecuzione diretta sull'hardware, senza sistema operativo, del 
   l’invio al server e il contenuto del messaggio pubblicato.
 - **STOP** spegne il LED, azzera la simulazione e torna alla modalità di progetto.
 - Nessuna credenziale o segreto deve essere salvato nei file del progetto.
+
+## Esporta e importa il progetto (VS Code)
+
+- **Esporta progetto** scarica un archivio ZIP con i file del progetto, \`robotfile.yaml\` e \`project.json\` (circuito e impostazioni): aprilo in VS Code.
+- Modifica \`main.c\`, \`robotfile.yaml\` (che rigenera \`robotfile.h\`), \`broker_config.h\` o \`README.md\`, poi usa **Importa progetto** nel simulatore.
+- \`bsp.h\` è di sola lettura e viene normalizzato dal simulatore.
 `;
 }
 

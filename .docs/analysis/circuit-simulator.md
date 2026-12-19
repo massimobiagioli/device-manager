@@ -616,3 +616,56 @@ monta fisicamente sulla basetta.
   idempotenza/preservazione personalizzazioni, auto-seat al drop, inspector con
   stato e sgancio, ripristino con `Carica esempio` e migrazione automatica del
   progetto salvato.
+
+## Import/export progetto per VS Code e Flash secondario (2026-12-19)
+
+Feedback owner seq5859 (screenshot: pulsante `Flash` blu primario evidenziato):
+- **Flash secondario**: il pulsante `Flash` nella barra superiore del simulatore
+  usa ora `className="secondary"` (bianco/neutro come `Carica esempio`,
+  `Compila`, `Playbook`, `Esporta progetto`, `Importa progetto`), con tooltip
+  `Flash virtuale: installa il firmware sul dispositivo virtuale`; resta
+  disabilitato senza firmware/template. L’unico pulsante primario della zona
+  simulazione resta `RUN` nella pulsantiera. Nessun cambio di comportamento al
+  wizard di Flash virtuale.
+- **Esporta progetto**: nuovo pulsante secondario `Esporta progetto` (disabilitato
+  durante RUN/import) che genera e scarica `progetto-<slug>.zip` con:
+  - `project.json`: `format: device-manager-simulator-project`, `version: 1`,
+    nome, hardware, versione firmware, `language: "c"`, `virtualDeviceId`,
+    `components`, `wires` e copia dei file;
+  - `main.c`, `robotfile.h`, `broker_config.h`, `bsp.h`, `README.md` (stessi file
+    del progetto simulatore, con `bsp.h` di sola lettura);
+  - `robotfile.yaml`: RobotFile YAML leggibile/modificabile in VS Code.
+  ZIP non compresso (metodo store) scritto lato browser senza dipendenze,
+  timestamp DOS fisso e flag UTF-8; feedback `Progetto esportato: <filename> · 7
+  file · apri in VS Code`. Blocco con errore italiano se il RobotFile YAML
+  corrente non è valido. Il README generato documenta il flusso VS Code.
+- **Importa progetto**: nuovo pulsante secondario `Importa progetto` + input file
+  `Scegli file progetto da importare` (`accept=".zip,.json,application/zip,application/json"`),
+  disabilitato durante RUN/import. Accetta:
+  - ZIP esportato dal simulatore (anche ricompresso deflate o con una cartella
+    radice, es. ri-zippato dopo estrazione), con o senza `project.json`;
+  - `project.json` / snapshot progetto JSON.
+  Lettura ZIP in memoria (limite 2 MB archivio, 1 MB/file, 4 MB decompressi, 200
+  voci, UTF-8 obbligatorio, controllo CRC e dimensione, rifiuto percorsi `..`/
+    assoluti/cifrati); supporto metodo store e deflate-raw via
+  `DecompressionStream`, errore italiano se il browser non lo supporta.
+  - Se `robotfile.yaml` è stato modificato nel ZIP viene validato con lo stesso
+    schema RobotFile v1 e rigenera `robotfile.h`; altrimenti viene validato
+    `robotfile.h`. `main.c` e `robotfile.h` obbligatori; gli altri file mancanti
+    vengono normalizzati (README/broker config non legacy preservati, `bsp.h`
+    canonical). Circuito normalizzato, board sincronizzata con l’hardware,
+    template hardware/firmware verificato tra quelli attivi, `virtualDeviceId`
+    mantenuto solo se il virtual device esiste ancora.
+  - Applicazione atomica: in caso di file non valido/formato/oversize/template
+    mancante viene mostrato `Import progetto non riuscito: ...` in un banner
+    `role="alert"` e il progetto corrente non viene toccato. Successo:
+    `Progetto importato: <file> · 5 file firmware aggiornati.`, `yamlText`/`yamlError`
+    risincronizzati, `activeFile` torna a `main.c`, compile/errori puliti, progetto
+    salvato in localStorage.
+- **Test**: nuovo `projectBundle.test.ts` (round-trip ZIP completo, filename slug,
+  file modificati, `robotfile.yaml` → `robotfile.h`, JSON raw, formati/header
+  invalidi, ZIP deflate reale); test SimulatorPage per Flash secondario/tooltip,
+  export ZIP (`progetto-progetto-simulatore.zip`, 7 file, toast), import ZIP con
+  `main.c` e `README.md` modificati, persistenza localStorage e import invalido
+  che preserva il progetto. Suite **161 frontend in 15 file** e **229 Python**
+  verdi; Ruff/ESLint/typecheck/build/base-path puliti.

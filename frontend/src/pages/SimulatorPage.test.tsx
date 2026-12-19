@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SimulatorPage } from './SimulatorPage';
+import { buildProjectBundle } from '../simulator/projectBundle';
+import type { SimulatorProject } from '../simulator/types';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -3198,5 +3200,124 @@ describe('Componenti innestati nella breadboard', () => {
         portId: 'p1',
       });
     });
+  });
+});
+
+
+describe('Flash secondario, export/import progetto per VS Code', () => {
+  it('mostra Flash secondario e gestisce export ZIP e import progetto modificato', async () => {
+    makeFetch();
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+
+    const flash = screen.getByRole('button', { name: 'Flash' });
+    expect(flash).toHaveClass('secondary');
+    expect(flash).not.toHaveClass('primary');
+    expect(flash).toHaveAttribute(
+      'title',
+      'Flash virtuale: installa il firmware sul dispositivo virtuale',
+    );
+    const exportButton = screen.getByRole('button', { name: 'Esporta progetto' });
+    const importButton = screen.getByRole('button', { name: 'Importa progetto' });
+    expect(exportButton).toBeInTheDocument();
+    expect(importButton).toBeInTheDocument();
+    expect(screen.getByLabelText('Scegli file progetto da importare')).toHaveAttribute(
+      'accept',
+      '.zip,.json,application/zip,application/json',
+    );
+
+    const storedProject = () =>
+      JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as {
+        name: string;
+        hardware: string;
+        firmwareVersion: string;
+        language: 'c';
+        code: string;
+        components: Array<Record<string, unknown>>;
+        wires: Array<Record<string, unknown>>;
+        files: Record<string, string>;
+        virtualDeviceId: string | null;
+      };
+    await waitFor(() => {
+      expect(storedProject().files?.['main.c']).toContain('int main');
+    });
+    const stored = storedProject();
+
+    const createObjectURL = vi.fn((_blob: Blob) => 'blob:project');
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: createObjectURL,
+      configurable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: revokeObjectURL,
+      configurable: true,
+    });
+    const downloadedAnchors: HTMLAnchorElement[] = [];
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        downloadedAnchors.push(this);
+      });
+    await user.click(exportButton);
+    expect(createObjectURL).toHaveBeenCalled();
+    expect(downloadedAnchors[0].download).toBe('progetto-progetto-simulatore.zip');
+    expect(
+      await screen.findByText(
+        'Progetto esportato: progetto-progetto-simulatore.zip · 7 file · apri in VS Code',
+      ),
+    ).toBeInTheDocument();
+    const exportedBlob = createObjectURL.mock.calls[0][0];
+    expect(exportedBlob.type).toBe('application/zip');
+    clickSpy.mockRestore();
+
+    const editedProject = {
+      ...stored,
+      name: 'Progetto da VS Code',
+      files: {
+        ...stored.files,
+        'main.c': `${stored.files['main.c']}\n/* modifica VS Code */\n`,
+        'README.md': '# Note da VS Code\n',
+      },
+    };
+    const bundle = buildProjectBundle(editedProject as unknown as SimulatorProject);
+    const input = screen.getByLabelText('Scegli file progetto da importare');
+    await user.upload(
+      input,
+      new File([new Uint8Array(bundle.bytes)], 'progetto-vscode.zip', {
+        type: 'application/zip',
+      }),
+    );
+    expect(
+      await screen.findByText(
+        'Progetto importato: progetto-vscode.zip · 5 file firmware aggiornati.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Nome progetto')).toHaveValue('Progetto da VS Code');
+    expect(
+      (screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement).value,
+    ).toContain('modifica VS Code');
+    await waitFor(() => {
+      const persisted = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      );
+      expect(persisted.name).toBe('Progetto da VS Code');
+      expect(persisted.files['main.c']).toContain('modifica VS Code');
+    });
+
+    await user.upload(
+      input,
+      new File(['non è un progetto'], 'rotto.json', { type: 'application/json' }),
+    );
+    expect(
+      await screen.findByText(/Import progetto non riuscito:/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Nome progetto')).toHaveValue('Progetto da VS Code');
+    expect(
+      (screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement).value,
+    ).toContain('modifica VS Code');
   });
 });

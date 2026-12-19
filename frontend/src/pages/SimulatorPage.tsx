@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ApiError,
@@ -24,6 +24,11 @@ import { FlashWizard } from '../simulator/FlashWizard';
 import { PlaybookPanel } from '../simulator/PlaybookPanel';
 import { SimRunPanel, type SimulationSessionState } from '../simulator/SimRunPanel';
 import { RobotFileYamlEditor } from '../simulator/RobotFileYamlEditor';
+import {
+  MAX_PROJECT_BUNDLE_BYTES,
+  buildProjectBundle,
+  importProjectBundle,
+} from '../simulator/projectBundle';
 import { SimulatorCodeEditor } from '../simulator/SimulatorCodeEditor';
 import { VirtualDeviceCreateForm } from '../simulator/VirtualDeviceCreateForm';
 import {
@@ -171,6 +176,11 @@ export function SimulatorPage() {
   const [compileError, setCompileError] = useState<string | null>(null);
   const [flashOpen, setFlashOpen] = useState(false);
   const [playbookOpen, setPlaybookOpen] = useState(false);
+  const [bundleBusy, setBundleBusy] = useState(false);
+  const [bundleNotice, setBundleNotice] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [virtualBusy, setVirtualBusy] = useState(false);
   const [virtualError, setVirtualError] = useState<string | null>(null);
   const [virtualMessage, setVirtualMessage] = useState<string | null>(null);
@@ -193,6 +203,7 @@ export function SimulatorPage() {
     useState<SimulatorAssistantResponse | null>(null);
   const [assistantApplied, setAssistantApplied] = useState<string | null>(null);
   const assistantFileRef = useRef<HTMLInputElement>(null);
+  const projectImportInputRef = useRef<HTMLInputElement>(null);
   const [sessionState, setSessionState] = useState<SimulationSessionState>('idle');
   const [elapsedMs, setElapsedMs] = useState(0);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
@@ -1014,6 +1025,155 @@ export function SimulatorPage() {
     );
   }
 
+  function handleExportProject() {
+    if (sessionActive || bundleBusy) {
+      return;
+    }
+    if (yamlError) {
+      setBundleNotice({
+        kind: 'error',
+        text: `Esporta progetto non riuscito: correggi l’errore YAML a riga ${yamlError.line}, colonna ${yamlError.column}.`,
+      });
+      return;
+    }
+    try {
+      const bundle = buildProjectBundle({
+        ...project,
+        files: projectFiles,
+      });
+      const blob = new Blob([bundle.bytes as BlobPart], { type: 'application/zip' });
+      const canObjectUrl = typeof URL.createObjectURL === 'function';
+      const url = canObjectUrl ? URL.createObjectURL(blob) : '';
+      const anchor = document.createElement('a');
+      anchor.href = url || 'data:application/zip;base64,';
+      anchor.download = bundle.filename;
+      anchor.rel = 'noopener';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      if (canObjectUrl) {
+        window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      }
+      setBundleNotice({
+        kind: 'success',
+        text: `Progetto esportato: ${bundle.filename} · ${PROJECT_FILE_NAMES.length + 2} file · apri in VS Code`,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Errore sconosciuto.';
+      setBundleNotice({
+        kind: 'error',
+        text: `Esporta progetto non riuscito: ${message}`,
+      });
+    }
+  }
+
+  function openProjectImportPicker() {
+    if (sessionActive || bundleBusy) {
+      return;
+    }
+    if (projectImportInputRef.current) {
+      projectImportInputRef.current.value = '';
+      projectImportInputRef.current.click();
+    }
+  }
+
+  async function handleProjectImportFile(file: File) {
+    if (projectImportInputRef.current) {
+      projectImportInputRef.current.value = '';
+    }
+    setBundleNotice(null);
+    if (file.size > MAX_PROJECT_BUNDLE_BYTES) {
+      setBundleNotice({
+        kind: 'error',
+        text: 'Import progetto non riuscito: il file supera il limite di 2 MB.',
+      });
+      return;
+    }
+    const lower = file.name.toLowerCase();
+    const type = (file.type || '').toLowerCase();
+    const accepted =
+      lower.endsWith('.zip') ||
+      lower.endsWith('.json') ||
+      type === 'application/zip' ||
+      type === 'application/x-zip-compressed' ||
+      type === 'application/json';
+    if (!accepted) {
+      setBundleNotice({
+        kind: 'error',
+        text: `Import progetto non riuscito: formato non supportato (${file.name || 'file'}). Usa .zip o .json.`,
+      });
+      return;
+    }
+    setBundleBusy(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      const imported = await importProjectBundle(buffer, {
+        ...project,
+        files: projectFiles,
+      });
+      const matchingTemplate = templates.find(
+        (template) =>
+          template.hardware === imported.hardware &&
+          template.firmware_version === imported.firmwareVersion,
+      );
+      if (templates.length > 0 && !matchingTemplate) {
+        throw new Error(
+          `template firmware non disponibile per ${imported.hardware} ${imported.firmwareVersion}.`,
+        );
+      }
+      const virtualDeviceId =
+        imported.virtualDeviceId &&
+        simDevices.some((device) => device.id === imported.virtualDeviceId)
+          ? imported.virtualDeviceId
+          : null;
+      const importedYamlState = yamlEditorStateFromFiles(imported.files);
+      if (importedYamlState.error) {
+        throw new Error(
+          `RobotFile non valido a riga ${importedYamlState.error.line}, colonna ${importedYamlState.error.column}: ${importedYamlState.error.message}`,
+        );
+      }
+      setCompileResult(null);
+      setCompileError(null);
+      setRunAlert(null);
+      setSessionNotice(null);
+      setStorageNotice(null);
+      setActiveFile(DEFAULT_ACTIVE_FILE);
+      setYamlText(importedYamlState.yaml);
+      setYamlError(null);
+      setProject({ ...imported, virtualDeviceId });
+      setDeviceErrors({});
+      setVirtualError(null);
+      setVirtualMessage(null);
+      if (virtualDeviceId) {
+        setDeviceName('');
+        setDeviceCode('');
+      } else {
+        setDeviceName(imported.name || 'Progetto simulatore');
+        setDeviceCode(generateDeviceCodeSuggestion());
+      }
+      setBundleNotice({
+        kind: 'success',
+        text: `Progetto importato: ${file.name} · ${PROJECT_FILE_NAMES.length} file firmware aggiornati.`,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Errore sconosciuto.';
+      setBundleNotice({
+        kind: 'error',
+        text: `Import progetto non riuscito: ${message}`,
+      });
+    } finally {
+      setBundleBusy(false);
+    }
+  }
+
+  function handleProjectImportChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+    void handleProjectImportFile(file);
+  }
+
   function handleOpenFlash() {
     if (yamlError) {
       setProblemsOpen(true);
@@ -1229,12 +1389,39 @@ export function SimulatorPage() {
           </button>
           <button
             type="button"
-            className="primary"
+            className="secondary"
+            onClick={handleExportProject}
+            disabled={bundleBusy || sessionActive}
+            title="Esporta il progetto firmware (.zip con main.c, robotfile.h, robotfile.yaml, broker_config.h, bsp.h, README.md e project.json) per VS Code"
+          >
+            Esporta progetto
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={openProjectImportPicker}
+            disabled={bundleBusy || sessionActive}
+            title="Importa un progetto .zip o .json esportato dal simulatore e modificato in VS Code"
+          >
+            {bundleBusy ? 'Importazione...' : 'Importa progetto'}
+          </button>
+          <button
+            type="button"
+            className="secondary"
             onClick={handleOpenFlash}
             disabled={!project.code.trim() || templates.length === 0}
+            title="Flash virtuale: installa il firmware sul dispositivo virtuale"
           >
             Flash
           </button>
+          <input
+            ref={projectImportInputRef}
+            type="file"
+            className="sr-only"
+            accept=".zip,.json,application/zip,application/json"
+            aria-label="Scegli file progetto da importare"
+            onChange={handleProjectImportChange}
+          />
         </div>
       </div>
 
@@ -1256,6 +1443,24 @@ export function SimulatorPage() {
             onClick={() => setStorageNotice(null)}
           >
             Chiudi avviso
+          </button>
+        </div>
+      )}
+
+      {bundleNotice && (
+        <div
+          className={
+            bundleNotice.kind === 'success' ? 'success-banner' : 'error-banner'
+          }
+          role={bundleNotice.kind === 'success' ? 'status' : 'alert'}
+        >
+          <p>{bundleNotice.text}</p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setBundleNotice(null)}
+          >
+            Chiudi
           </button>
         </div>
       )}
