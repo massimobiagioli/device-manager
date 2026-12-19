@@ -102,4 +102,27 @@ Devices list and Device detail.
 
 - **229 Python tests** and **155 frontend tests in 14 files** green; Ruff,
   ESLint, typecheck, build and `VITE_BASE_PATH=/device-manager/` build clean.
-- Live verification recorded below after deploy.
+- **Live verification (commit `53d04be`, bundle `index-DE_Kt6U4.js`
+  532.033 byte, CSS `index-BsoQutlM.css` 73.533 byte, `/health` 200)**:
+  migration 0013 applied on startup; both live devices `GET
+  /api/v1/devices/{id}/mqtt-monitor` return 200 (`Device test MOCK` empty with
+  `has_more:false`, virtual `Banco prova C bare-metal` has backfilled `enroll` +
+  `heartbeat` events). Live SSE through Kong: opening stream with `after_id=3`
+  then posting a real simulator heartbeat `uptime_s=55` delivered `id: 4` /
+  `event: mqtt` within 2 s without buffering; replay with `after_id=0` returned
+  ids 1–4; replay with `Last-Event-ID: 2` returned ids 3–4; unknown device
+  stream → 404 `device_not_found`. Live IN/OUT flow: accepted `channel_data`
+  id5, rejected `channel_data` id6 with fake `password`/`access_token` masked as
+  `********` and no secret in response, command `set_relay` dispatched by the
+  real worker as `id 7 OUT command sent`, then simulated `command_ack` id8 and
+  `command_result` id9 `IN`; history shows both directions and kinds
+  `channel_data`, `command`, `command_ack`, `command_result`, `enroll`,
+  `heartbeat`. Live bundle contains `MQTT MONITOR`, `MQTT monitor`, `Mostra
+  flusso`, `Nascondi flusso`, `PAUSA FLUSSO`, `RIPRENDI`, `Carica precedenti`,
+  `Torna ai messaggi più recenti`, `Log MQTT scaricato`; live CSS contains
+  `--terminal-bg:#000`, `#4dff66`, `#24b84a`, `#b8ffc5`, `#ffd166` and terminal
+  layout classes.
+- **Not covered**: real-browser visual measurement at 1280/1024/768/390 on
+  `magicbox.local` (local browser rejects the MagicBox certificate); DOM tests,
+  responsive CSS rules, prototype measurements and live bundle/CSS checks are
+  green.
