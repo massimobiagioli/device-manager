@@ -210,3 +210,51 @@ on the virtual workbench.
     Neeskens before this check (0 Playbooks), and these two verified revisions
     are the first live S3 Playbook snapshots. Latest details are also recorded
     in `.docs/m3-test-evidence.md`.
+
+
+## Passi di montaggio illustrati con fori reali (2026-12-19)
+
+Feedback owner seq5494: il Playbook live mostrava una breadboard astratta, etichette
+sovrapposte, il termine inglese `ASSEMBLY` e nessuna indicazione di dove infilare
+i piedini (es. pulsante). Corretto in generazione, HTML, PDF e copy.
+
+- **Layout dal circuito**: `build_circuit_layout` legge gli `occupant` dei fori
+  della breadboard salvati dal simulatore e risolve i fori reali di resistore,
+  LED e pulsante (`C4`/`C11`, `C20`/`C22`, `C14`/`C17` nello starter). Se un
+  componente collegato non è ancora innestato, il Playbook propone fori liberi
+  coerenti con il passo 15 px del simulatore; i fili che partono da un pin
+  innestato usano un foro libero della stessa colonna (`A4`, `A11`, `A14`, ...)
+  come su una breadboard fisica, mentre i fili verso la scheda usano i pin reali
+  (`3V3_2`, `GND3`). Lo starter live produce i passi filo `3V3_2 → A4`,
+  `A11 → A14`, `A17 → A20`, `A22 → T-15`, `T-1 → GND3`.
+- **Card “Dove va …” e vista ingrandita**: ogni passo di posizionamento ha ora
+  una card ambra con titolo (`Dove va il pulsante`), pill numerate con foro,
+  ruolo e coordinata (`1 C14 · Piede 1 · riga C, colonna 14`) e nota semplice;
+  sotto, un SVG dedicato ingrandisce le colonne interessate della breadboard con
+  numeri in alto, lettere di riga a sinistra, fori reali, strisce ambra
+  tratteggiate, anelli bersaglio e il componente già innestato con terminali
+  argentati nei fori (pulsante, LED con `+`/`−`, resistore beige con bande
+  colore). Nessuna etichetta copre i fori bersaglio. Il disegno d'insieme dei
+  passi supporti/fili/controllo mostra scheda e breadboard reali, fori, pin
+  usati della scheda, componenti innestati ed evidenzia il filo nuovo e i fori
+  di destinazione; le etichette dei componenti sono alternate se vicine.
+- **Copy italiana**: fasi `Preparazione`/`Montaggio`/`Controllo finale` (niente
+  `ASSEMBLY`/`Assembly`/`Inspection`), `Pulsante a pressione` al posto di
+  `Pulsante momentaneo (NA)`, titoli `Inserisci il resistore 220 Ω nella
+  breadboard`, `Inserisci il LED rosso nella breadboard`, `Inserisci il
+  pulsante nella breadboard`, istruzioni con i fori esatti, consiglio che spiega
+  la striscia verticale (`C14`/`A14`), passo di controllo con i fori montati.
+- **Guida breadboard**: SVG aggiornato con 10 righe A–J, 30 colonne numerate,
+  gola centrale, binari `+`/`−`, colonna 12 evidenziata e tre regole in card.
+- **PDF**: lo step renderizza la stessa card “Dove va …” e una vista ingrandita
+  vettoriale della breadboard con fori, coordinate, componente innestato e
+  didascalia; il disegno d'insieme usa scheda, breadboard, pin e componenti
+  reali. Testo estratto verificato con `pypdf`.
+- **Revisioni**: `PLAYBOOK_RENDER_VERSION = 2` entra in `content_hash` (manifest `render_version: 2`), così le istanze già salvate in MagicBox storage con il vecchio rendering vengono rigenerate alla prima apertura invece di riutilizzare l’HTML precedente.
+- **Test**: nuovo test backend sul circuito starter montato (fori `C4`/`C11`,
+  `C14`/`C17`, `C20`/`C22`, ruoli, coordinate filo, card, SVG ingrandito, HTML
+  senza `ASSEMBLY`, PDF con `Dove va il pulsante`/`C14`/`C17`); aggiornati i
+  test kit/titoli. Suite **224 Python** e **147 frontend in 12 file** verdi;
+  Ruff/ESLint/typecheck/build/base-path puliti. Verifica visiva nel browser
+  locale del Playbook HTML (1265×715, passi resistore/LED/pulsante e passo filo)
+  e del PDF a pagina 7 (passo pulsante) senza sovrapposizioni né troncamenti.

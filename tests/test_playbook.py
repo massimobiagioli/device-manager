@@ -151,15 +151,16 @@ def test_playbook_generates_dynamic_kit_steps_html_pdf_and_reuses_snapshot(
     assert "Breadboard 30 × 10" in kit_items
     assert "LED rosso" in kit_items
     assert "Resistore 220 Ω" in kit_items
-    assert "Pulsante momentaneo (NA)" in kit_items
+    assert "Pulsante a pressione" in kit_items
     assert kit_items["Fili jumper"]["quantity"] == 6
     assert "rosso ×2" in kit_items["Fili jumper"]["detail"]
     assert body["extra_pieces"] == []
     assert body["warnings"] == []
     step_titles = [step["title"] for step in body["steps"]]
     assert step_titles[0] == "Prepara il banco di lavoro"
-    assert any("Metti il LED rosso" in title for title in step_titles)
-    assert any("Metti il resistore 220 Ω" in title for title in step_titles)
+    assert any("Inserisci il LED rosso nella breadboard" in title for title in step_titles)
+    assert any("Inserisci il resistore 220 Ω nella breadboard" in title for title in step_titles)
+    assert any("Inserisci il pulsante nella breadboard" in title for title in step_titles)
     assert step_titles[-1] == "Controlla tutto il montaggio"
     assert body["steps"][-1]["checks"]
 
@@ -182,6 +183,14 @@ def test_playbook_generates_dynamic_kit_steps_html_pdf_and_reuses_snapshot(
     assert "Passo 1 di" in html_text
     assert "Ho fatto questo passo" in html_text
     assert "Accendi e gioca" in html_text
+    assert "ASSEMBLY" not in html_text
+    assert "Dove va il pulsante" in html_text
+    assert "Dove va il resistore 220 Ω" in html_text
+    assert "Dove va il LED rosso" in html_text
+    assert "Inserisci il pulsante nella breadboard" in html_text
+    assert "NUOVO · Pulsante a pressione" in html_text
+    assert "Vista ingrandita" in html_text
+    assert "Pulsante momentaneo" not in html_text
     assert "<script" not in html_text.lower()
     assert "http://" not in html_text and "https://" not in html_text
     assert "@media print" in html_text
@@ -193,6 +202,9 @@ def test_playbook_generates_dynamic_kit_steps_html_pdf_and_reuses_snapshot(
     assert "Serra intelligente" in extracted
     assert "Kit del circuito" in extracted
     assert "Accendi e gioca" in extracted
+    assert "DOVE VA IL PULSANTE" in extracted.upper()
+    assert "Pulsante a pressione" in extracted
+    assert "ASSEMBLY" not in extracted
 
     manifest_resp = client.get(f"/api/v1/simulator/playbook/{playbook_id}")
     assert manifest_resp.status_code == 200
@@ -263,13 +275,13 @@ def test_playbook_marks_unconnected_widgets_as_extra_and_ignores_steps(
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["kit_count"] == 6 + 6
-    assert any("Pulsante normalmente chiuso (NC)" in label for label in body["extra_pieces"])
+    assert any("Pulsante a pressione (chiuso a riposo)" in label for label in body["extra_pieces"])
     assert body["warnings"] and "extra non collegati" in body["warnings"][0]
     extra_groups = [group for group in body["kit"] if group["id"] == "extra"]
     assert extra_groups and extra_groups[0]["items"][0]["extra"] is True
     html_text = client.get(f"/api/v1/simulator/playbook/{body['playbook_id']}/view").text
     assert "Pezzi extra nel banco" in html_text
-    assert "Pulsante normalmente chiuso (NC)" in html_text
+    assert "Pulsante a pressione (chiuso a riposo)" in html_text
     # No assembly step was generated for the unconnected widget.
     assert not any("extra" in step["id"] for step in body["steps"])
 
@@ -511,3 +523,185 @@ def test_playbook_s3_requires_credentials_and_https(client, settings, session_fa
     assert response.status_code == 503
     with session_factory() as session:
         assert session.scalars(select(SimulatorPlaybook)).all() == []
+
+
+def test_playbook_mounted_starter_shows_exact_breadboard_holes_zoom_and_pdf(
+    client, settings, tmp_path
+) -> None:
+    from app.simulator.boards import breadboard_ports
+
+    settings.playbook_storage_dir = str(tmp_path / "playbooks")
+    _template(client)
+    occupied = {
+        "C4": ("resistor-1", "p1"),
+        "C11": ("resistor-1", "p2"),
+        "C14": ("button-1", "p1"),
+        "C17": ("button-1", "p2"),
+        "C20": ("led-1", "a"),
+        "C22": ("led-1", "k"),
+    }
+    holes = [
+        {
+            "id": hole,
+            "occupant": (
+                {"componentId": occupied[hole][0], "portId": occupied[hole][1]}
+                if hole in occupied
+                else None
+            ),
+        }
+        for hole in breadboard_ports(10, 30)
+    ]
+    components = [
+        {
+            "id": "board-1",
+            "kind": "board",
+            "x": 32,
+            "y": 112,
+            "rotation": 0,
+            "hardware": "esp32",
+            "properties": {"boardColor": "blue"},
+        },
+        {
+            "id": "breadboard-1",
+            "kind": "breadboard",
+            "x": 336,
+            "y": 300,
+            "rotation": 0,
+            "label": "Breadboard",
+            "properties": {
+                "breadboardColor": "white",
+                "rows": 10,
+                "columns": 30,
+                "orientation": "horizontal",
+                "showLabels": True,
+            },
+            "holes": holes,
+        },
+        {
+            "id": "resistor-1",
+            "kind": "resistor",
+            "x": 415,
+            "y": 366,
+            "rotation": 0,
+            "properties": {"resistanceOhm": 220},
+        },
+        {
+            "id": "led-1",
+            "kind": "led",
+            "x": 635,
+            "y": 300,
+            "rotation": 0,
+            "properties": {"color": "red"},
+        },
+        {
+            "id": "button-1",
+            "kind": "pushbutton",
+            "x": 545,
+            "y": 320,
+            "rotation": 0,
+            "properties": {"color": "red", "contactType": "NO"},
+        },
+    ]
+    wires = [
+        {
+            "id": "wire-1",
+            "from": {"componentId": "board-1", "portId": "3V3"},
+            "to": {"componentId": "resistor-1", "portId": "p1"},
+            "color": "#dc2626",
+        },
+        {
+            "id": "wire-2",
+            "from": {"componentId": "resistor-1", "portId": "p2"},
+            "to": {"componentId": "button-1", "portId": "p1"},
+            "color": "#f59e0b",
+        },
+        {
+            "id": "wire-3",
+            "from": {"componentId": "button-1", "portId": "p2"},
+            "to": {"componentId": "led-1", "portId": "a"},
+            "color": "#0b5cad",
+        },
+        {
+            "id": "wire-4",
+            "from": {"componentId": "led-1", "portId": "k"},
+            "to": {"componentId": "breadboard-1", "portId": "T-15"},
+            "color": "#16a34a",
+        },
+        {
+            "id": "wire-5",
+            "from": {"componentId": "breadboard-1", "portId": "T-1"},
+            "to": {"componentId": "board-1", "portId": "GND"},
+            "color": "#16a34a",
+        },
+    ]
+    response = client.post(
+        "/api/v1/simulator/playbook",
+        json=_payload_by_client(client, components=components, wires=wires),
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    steps = {step["id"]: step for step in body["steps"]}
+    button_step = steps["place-button-1"]
+    assert button_step["title"] == "Inserisci il pulsante nella breadboard"
+    assert button_step["phase"] == "assembly"
+    assert button_step["dove"]["title"] == "Dove va il pulsante"
+    assert [entry["hole"] for entry in button_step["dove"]["holes"]] == ["C14", "C17"]
+    assert [entry["role"] for entry in button_step["dove"]["holes"]] == ["Piede 1", "Piede 2"]
+    assert "C14" in button_step["instruction"]
+    assert "C17" in button_step["instruction"]
+    assert "colonne 14 e 17" in button_step["instruction"]
+    assert button_step["coords"] == [
+        "Piede 1 → foro C14",
+        "Piede 2 → foro C17",
+    ]
+    resistor_step = steps["place-resistor-1"]
+    assert [entry["hole"] for entry in resistor_step["dove"]["holes"]] == ["C4", "C11"]
+    led_step = steps["place-led-1"]
+    assert [entry["hole"] for entry in led_step["dove"]["holes"]] == ["C20", "C22"]
+    assert [entry["role"] for entry in led_step["dove"]["holes"]] == [
+        "Gamba lunga (+)",
+        "Gamba corta (−)",
+    ]
+    wire_steps = [step for step in body["steps"] if step["id"].startswith("wire-")]
+    coordinates = [step["coords"][0] for step in wire_steps]
+    assert "3V3 → A4" in coordinates
+    assert "A11 → A14" in coordinates
+    assert "A17 → A20" in coordinates
+    assert "A22 → T-15" in coordinates
+    assert "T-1 → GND" in coordinates
+    for step in wire_steps:
+        assert "∞" not in step["instruction"]
+        assert "foro" in step["instruction"] or "pin" in step["instruction"]
+
+    html_text = client.get(f"/api/v1/simulator/playbook/{body['playbook_id']}/view").text
+    assert "Montaggio" in html_text
+    assert "ASSEMBLY" not in html_text
+    assert "Preparazione" in html_text
+    assert "Controllo finale" in html_text
+    assert "Dove va il pulsante" in html_text
+    assert "Piede 1 · riga C, colonna 14" in html_text
+    assert "Piede 2 · riga C, colonna 17" in html_text
+    assert "NUOVO · Pulsante a pressione" in html_text
+    assert "Inserisci il pulsante nella breadboard" in html_text
+    assert "Il corpo resta sopra la basetta" in html_text
+    assert "Pulsante momentaneo" not in html_text
+    assert html_text.count('class="scene placement-scene"') == 3
+    assert "Giallo = dove infilare" in html_text
+    assert "Vista ingrandita" in html_text
+    assert "foro C14" in html_text and "foro C17" in html_text
+    assert "foro A4" in html_text and "foro A22" in html_text
+    expected_aria = (
+        'aria-label="Dove va il pulsante: Piede 1 nel foro C14 (riga C, colonna 14), '
+        'Piede 2 nel foro C17 (riga C, colonna 17)"'
+    )
+    assert expected_aria in html_text
+
+    pdf = client.get(f"/api/v1/simulator/playbook/{body['playbook_id']}/pdf")
+    assert pdf.status_code == 200
+    reader = PdfReader(io.BytesIO(pdf.content))
+    extracted = "\n".join(page.extract_text() or "" for page in reader.pages)
+    assert "DOVE VA IL PULSANTE" in extracted.upper()
+    assert "C14" in extracted and "C17" in extracted
+    assert "Pulsante a pressione" in extracted
+    assert "ASSEMBLY" not in extracted
+    assert "Inserisci il pulsante nella breadboard" in extracted
