@@ -669,3 +669,12 @@ Feedback owner seq5859 (screenshot: pulsante `Flash` blu primario evidenziato):
   `main.c` e `README.md` modificati, persistenza localStorage e import invalido
   che preserva il progetto. Suite **161 frontend in 15 file** e **229 Python**
   verdi; Ruff/ESLint/typecheck/build/base-path puliti.
+- **Verifica live (commit `b1fa2b6`, bundle `index-CMLgn9jo.js` 545.630 byte,
+  CSS `index-BsoQutlM.css`, `/health` 200)**: il bundle live contiene `Esporta
+  progetto`, `Importa progetto`, `Scegli file progetto da importare`, tooltip
+  `Flash virtuale: installa il firmware sul dispositivo virtuale`, formato
+  `device-manager-simulator-project`, prefisso `progetto-` e il README aggiornato
+  `Esporta e importa il progetto`. Test DOM completi su ZIP store/deflate,
+  round-trip, modifica file, rigenerazione da YAML, errori atomici, export/import
+  UI e classe `secondary` del pulsante Flash. Non eseguita misurazione visiva in
+  browser reale su `magicbox.local` (certificato locale rifiutato dal browser).
