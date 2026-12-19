@@ -16,6 +16,7 @@ import {
   clampBreadboardRows,
   componentDefinition,
   componentDisplayLabel,
+  componentMount,
   componentPorts,
   componentProperties,
   defaultLabelForComponent,
@@ -43,6 +44,7 @@ interface WidgetInspectorProps {
   components: CircuitComponent[];
   wires: CircuitWire[];
   onUpdate: (next: CircuitComponent) => void;
+  onUnseat: () => void;
   onResizeBreadboard: (next: CircuitComponent, wireIds: string[]) => void;
   onUpdateWire: (next: CircuitWire) => void;
   onAddWireBend: () => void;
@@ -83,6 +85,7 @@ export function WidgetInspector({
   components,
   wires,
   onUpdate,
+  onUnseat,
   onResizeBreadboard,
   onUpdateWire,
   onAddWireBend,
@@ -104,6 +107,7 @@ export function WidgetInspector({
   const componentId = component?.id;
   const resistance = component ? componentProperties(component).resistanceOhm || 220 : 220;
   const resistorBands = component?.kind === 'resistor' ? resistorColorBands(resistance) : [];
+  const mount = component ? componentMount(components, component.id) : null;
 
   useEffect(() => {
     setResistanceDraft(String(resistance));
@@ -628,6 +632,18 @@ export function WidgetInspector({
                     : portLabels.join(', ') || '—'}
               </dd>
             </div>
+            {component.kind !== 'breadboard' && component.kind !== 'board' && (
+              <div>
+                <dt>Montaggio</dt>
+                <dd>
+                  {mount
+                    ? `Innestato su breadboard · fori ${mount.placements
+                        .map((placement) => placement.holeId)
+                        .join(', ')}`
+                    : 'Non innestato sulla breadboard'}
+                </dd>
+              </div>
+            )}
             {component.kind === 'pushbutton' && (
               <div>
                 <dt>Stato</dt>
@@ -636,6 +652,17 @@ export function WidgetInspector({
             )}
           </dl>
         </section>
+
+        {mount && (
+          <section className="sim-property-section" aria-label="Innesto breadboard">
+            <p className="sim-property-help">
+              Il componente è fisicamente innestato nella breadboard e si sposta con essa.
+            </p>
+            <button type="button" className="secondary" onClick={onUnseat}>
+              Sgancia dalla breadboard
+            </button>
+          </section>
+        )}
 
         {component.kind === 'breadboard' && (
           <details className="sim-pin-groups">

@@ -27,6 +27,7 @@ import {
   clampBreadboardRows,
   componentDefinition,
   componentDisplayLabel,
+  componentMount,
   componentPorts,
   componentProperties,
   createComponentFromPalette,
@@ -229,11 +230,15 @@ export function CircuitCanvas({
     if (locked || !selectedId) {
       return;
     }
+    const rotated = circuit.components.map((component) =>
+      component.id === selectedId ? rotateComponent(component) : component,
+    );
+    const wasSeated = Boolean(componentMount(circuit.components, selectedId));
     emitChange({
       ...circuit,
-      components: circuit.components.map((component) =>
-        component.id === selectedId ? rotateComponent(component) : component,
-      ),
+      components: wasSeated
+        ? unseatComponent(rotated, selectedId)
+        : rotated,
     });
   }
 
@@ -438,7 +443,9 @@ export function CircuitCanvas({
     const fallbackX = 180 + (existingBoards % 4) * 150;
     const fallbackY = 480 + Math.floor(existingBoards / 4) * 70;
     const component = createComponentFromPalette(item, fallbackX, fallbackY);
-    emitChange({ ...circuit, components: [...circuit.components, component] });
+    const candidate = [...circuit.components, component];
+    const nextComponents = autoSeatComponent(candidate, component.id) ?? candidate;
+    emitChange({ ...circuit, components: nextComponents });
     setSelectedId(component.id);
     setSelectedWireId(null);
   }
@@ -468,7 +475,9 @@ export function CircuitCanvas({
     }
     const point = clientToWorld(event.clientX, event.clientY);
     const component = createComponentFromPalette(item, point.x, point.y);
-    emitChange({ ...circuit, components: [...circuit.components, component] });
+    const candidate = [...circuit.components, component];
+    const nextComponents = autoSeatComponent(candidate, component.id) ?? candidate;
+    emitChange({ ...circuit, components: nextComponents });
     setSelectedId(component.id);
     setSelectedWireId(null);
   }
@@ -957,11 +966,15 @@ export function CircuitCanvas({
         : 220;
     const resistorBands =
       component.kind === 'resistor' ? resistorColorBands(resistorOhms) : [];
+    const isSeated =
+      component.kind !== 'breadboard' &&
+      component.kind !== 'board' &&
+      Boolean(componentMount(circuit.components, component.id));
     return (
       <g
         key={component.id}
         transform={`translate(${component.x} ${component.y}) rotate(${component.rotation} ${definition.width / 2} ${definition.height / 2})`}
-        className={`sim-component sim-component-${component.kind}${selected ? ' is-selected' : ''}${component.pressed ? ' is-pressed' : ''}`}
+        className={`sim-component sim-component-${component.kind}${selected ? ' is-selected' : ''}${component.pressed ? ' is-pressed' : ''}${isSeated ? ' is-seated' : ''}`}
         onPointerDown={(event) => handleComponentPointerDown(event, component)}
         onClick={(event) => {
           if (ignoreNextPortClickRef.current) {
@@ -1004,6 +1017,7 @@ export function CircuitCanvas({
         }}
         data-component-id={component.id}
         data-component-kind={component.kind}
+        data-seated={isSeated ? 'true' : undefined}
       >
         {component.kind === 'breadboard' && (() => {
           const rows = clampBreadboardRows(properties.rows ?? 10);
@@ -1280,9 +1294,9 @@ export function CircuitCanvas({
         {component.kind === 'resistor' && (
           <>
             <line x1={0} y1={20} x2={25} y2={20} stroke="#94a3b8" strokeWidth={5} />
-            <line x1={85} y1={20} x2={110} y2={20} stroke="#94a3b8" strokeWidth={5} />
+            <line x1={85} y1={20} x2={105} y2={20} stroke="#94a3b8" strokeWidth={5} />
             <line x1={0} y1={20} x2={25} y2={20} stroke="#e2e8f0" strokeWidth={2} />
-            <line x1={85} y1={20} x2={110} y2={20} stroke="#e2e8f0" strokeWidth={2} />
+            <line x1={85} y1={20} x2={105} y2={20} stroke="#e2e8f0" strokeWidth={2} />
             <rect
               x={24}
               y={6}
@@ -1367,7 +1381,7 @@ export function CircuitCanvas({
               </text>
             )}
             <line x1={20} y1={58} x2={20} y2={66} stroke="#64748b" strokeWidth={3} />
-            <line x1={60} y1={58} x2={60} y2={66} stroke="#64748b" strokeWidth={3} />
+            <line x1={65} y1={58} x2={65} y2={66} stroke="#64748b" strokeWidth={3} />
             <text x={40} y={74} textAnchor="middle" className="sim-part-label">
               {label}
             </text>
@@ -1392,11 +1406,11 @@ export function CircuitCanvas({
               {label === formatVoltage(voltage) ? 'DC' : label}
             </text>
             <line x1={25} y1={58} x2={25} y2={74} stroke="#64748b" strokeWidth={3} />
-            <line x1={65} y1={58} x2={65} y2={74} stroke="#64748b" strokeWidth={3} />
+            <line x1={70} y1={58} x2={70} y2={74} stroke="#64748b" strokeWidth={3} />
             <text x={25} y={72} textAnchor="middle" className="sim-mini-label">
               -
             </text>
-            <text x={65} y={72} textAnchor="middle" className="sim-mini-label">
+            <text x={70} y={72} textAnchor="middle" className="sim-mini-label">
               +
             </text>
           </>
@@ -1966,6 +1980,15 @@ export function CircuitCanvas({
             components: circuit.components.map((component) =>
               component.id === next.id ? next : component,
             ),
+          });
+        }}
+        onUnseat={() => {
+          if (locked || !selectedComponent) {
+            return;
+          }
+          emitChange({
+            ...circuit,
+            components: unseatComponent(circuit.components, selectedComponent.id),
           });
         }}
         onUpdateWire={updateWire}

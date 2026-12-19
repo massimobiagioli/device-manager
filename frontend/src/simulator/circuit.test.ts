@@ -6,6 +6,7 @@ import {
   WIRE_COLOR_OPTIONS,
   ESP8266_PINS,
   addWireBendAtMidpoint,
+  autoSeatComponent,
   breadboardBaseGeometry,
   breadboardMoveGroupIds,
   breadboardPinCount,
@@ -491,7 +492,7 @@ describe('flexible jumper wires', () => {
 
 
 describe('compact starter circuit layout', () => {
-  it('keeps all starter parts separate, top row compact and ground return on the breadboard rail', () => {
+  it('mounts resistor, pushbutton and LED in breadboard row C holes with aligned pins and clean wires', () => {
     const circuit = defaultStarterCircuit();
     const byId = (id: string) => {
       const component = circuit.components.find((item) => item.id === id);
@@ -502,10 +503,39 @@ describe('compact starter circuit layout', () => {
     };
     expect(byId('board-1')).toMatchObject({ x: 32, y: 112 });
     expect(byId('breadboard-1')).toMatchObject({ x: 336, y: 300 });
-    expect(byId('resistor-1')).toMatchObject({ x: 344, y: 124 });
-    expect(byId('button-1')).toMatchObject({ x: 496, y: 100 });
-    expect(byId('led-1')).toMatchObject({ x: 632, y: 92 });
-    const boxes = circuit.components.map((component) => {
+    expect(byId('resistor-1')).toMatchObject({ x: 415, y: 366 });
+    expect(byId('button-1')).toMatchObject({ x: 545, y: 320 });
+    expect(byId('led-1')).toMatchObject({ x: 635, y: 300 });
+
+    const breadboard = byId('breadboard-1');
+    expect(mountedComponentIds(breadboard)).toEqual([
+      'resistor-1',
+      'button-1',
+      'led-1',
+    ]);
+    const expectedSeats: Array<[string, string, string]> = [
+      ['resistor-1', 'p1', 'C4'],
+      ['resistor-1', 'p2', 'C11'],
+      ['button-1', 'p1', 'C14'],
+      ['button-1', 'p2', 'C17'],
+      ['led-1', 'a', 'C20'],
+      ['led-1', 'k', 'C22'],
+    ];
+    const boardPorts = componentPorts(breadboard);
+    for (const [componentId, portId, holeId] of expectedSeats) {
+      expect(holeById(breadboard, holeId)?.occupant).toEqual({
+        componentId,
+        portId,
+      });
+      const pin = componentPorts(byId(componentId)).find((port) => port.portId === portId);
+      const hole = boardPorts.find((port) => port.portId === holeId);
+      expect(pin).toBeDefined();
+      expect(hole).toBeDefined();
+      expect(pin?.x).toBeCloseTo(hole?.x ?? -1, 5);
+      expect(pin?.y).toBeCloseTo(hole?.y ?? -1, 5);
+    }
+
+    const boardBox = (component: CircuitComponent) => {
       const definition = componentDefinition(
         component.kind,
         component.properties,
@@ -518,16 +548,28 @@ describe('compact starter circuit layout', () => {
         right: component.x + definition.width,
         bottom: component.y + definition.height,
       };
-    });
-    for (let i = 0; i < boxes.length; i += 1) {
-      for (let j = i + 1; j < boxes.length; j += 1) {
-        const a = boxes[i];
-        const b = boxes[j];
+    };
+    const breadboardBox = boardBox(breadboard);
+    const freeBoxes = circuit.components
+      .filter((component) => component.id !== 'breadboard-1')
+      .map(boardBox);
+    for (let i = 0; i < freeBoxes.length; i += 1) {
+      for (let j = i + 1; j < freeBoxes.length; j += 1) {
+        const a = freeBoxes[i];
+        const b = freeBoxes[j];
         const overlaps =
           a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
         expect(overlaps, `${a.id} overlaps ${b.id}`).toBe(false);
       }
     }
+    for (const id of ['resistor-1', 'button-1', 'led-1']) {
+      const box = boardBox(byId(id));
+      expect(box.left).toBeGreaterThanOrEqual(breadboardBox.left);
+      expect(box.right).toBeLessThanOrEqual(breadboardBox.right);
+      expect(box.top).toBeGreaterThanOrEqual(breadboardBox.top);
+      expect(box.bottom).toBeLessThanOrEqual(breadboardBox.bottom);
+    }
+
     expect(circuit.wires.map((wire) => wire.id)).toEqual([
       'wire-1',
       'wire-2',
@@ -547,6 +589,42 @@ describe('compact starter circuit layout', () => {
       from: { componentId: 'breadboard-1', portId: 'T-1' },
       to: { componentId: 'board-1', portId: 'GND3' },
     });
+    expect(simulateCircuit(circuit).litLeds['led-1']).toBe(false);
+    const pressed = {
+      ...circuit,
+      components: circuit.components.map((component) =>
+        component.id === 'button-1' ? { ...component, pressed: true } : component,
+      ),
+    };
+    expect(simulateCircuit(pressed).litLeds['led-1']).toBe(true);
+  });
+
+  it('keeps the mounted starter idempotent and preserves custom changes', () => {
+    const starter = defaultStarterCircuit();
+    expect(migrateLegacyStarterCircuit(starter)).toBe(starter);
+    const moved = {
+      ...starter,
+      components: starter.components.map((component) =>
+        component.id === 'board-1' ? { ...component, x: 48 } : component,
+      ),
+    };
+    expect(migrateLegacyStarterCircuit(moved)).toBe(moved);
+    const unseatedBoard = starter.components.find((component) => component.id === 'breadboard-1')!;
+    const unseated = {
+      ...starter,
+      components: starter.components.map((component) =>
+        component.id === 'breadboard-1'
+          ? {
+              ...component,
+              holes: breadboardHoles(unseatedBoard).map((hole) => ({
+                ...hole,
+                occupant: null,
+              })),
+            }
+          : component,
+      ),
+    };
+    expect(migrateLegacyStarterCircuit(unseated)).toBe(unseated);
   });
 
   it('migrates the previous spacious series starter layout and keeps custom extras', () => {
@@ -600,8 +678,16 @@ describe('compact starter circuit layout', () => {
     ];
     const migrated = migrateLegacyStarterCircuit(existing);
     expect(migrated.components.find((item) => item.id === 'resistor-1')).toMatchObject({
-      x: 344,
-      y: 124,
+      x: 415,
+      y: 366,
+    });
+    expect(migrated.components.find((item) => item.id === 'button-1')).toMatchObject({
+      x: 545,
+      y: 320,
+    });
+    expect(migrated.components.find((item) => item.id === 'led-1')).toMatchObject({
+      x: 635,
+      y: 300,
     });
     expect(migrated.components.find((item) => item.id === 'board-1')).toMatchObject({
       x: 32,
@@ -611,8 +697,21 @@ describe('compact starter circuit layout', () => {
       x: 900,
       y: 520,
     });
+    const migratedBreadboard = migrated.components.find(
+      (item) => item.id === 'breadboard-1',
+    )!;
+    expect(mountedComponentIds(migratedBreadboard)).toEqual([
+      'resistor-1',
+      'button-1',
+      'led-1',
+    ]);
     expect(migrated.wires).toHaveLength(5);
     expect(migrated.wires.some((wire) => wire.to.portId === 'GND1')).toBe(false);
+    expect(
+      migrated.wires.some(
+        (wire) => wire.from.componentId === 'breadboard-1' && wire.from.portId === 'T-1',
+      ),
+    ).toBe(true);
     expect(simulateCircuit(migrated).litLeds['led-1']).toBe(false);
     const pressed = {
       ...migrated,
@@ -629,6 +728,86 @@ describe('compact starter circuit layout', () => {
       ),
     };
     expect(migrateLegacyStarterCircuit(customMoved)).toBe(customMoved);
+  });
+
+  it('migrates the previous compact floating starter layout into breadboard holes', () => {
+    const previous = defaultStarterCircuit();
+    const oldPositions: Record<string, { x: number; y: number }> = {
+      'board-1': { x: 32, y: 112 },
+      'breadboard-1': { x: 336, y: 300 },
+      'resistor-1': { x: 344, y: 124 },
+      'button-1': { x: 496, y: 100 },
+      'led-1': { x: 632, y: 92 },
+    };
+    const previousBoard = previous.components.find(
+      (component) => component.id === 'breadboard-1',
+    )!;
+    previous.components = previous.components.map((component) => {
+      if (component.id === 'breadboard-1') {
+        return {
+          ...component,
+          holes: breadboardHoles(previousBoard).map((hole) => ({
+            ...hole,
+            occupant: null,
+          })),
+        };
+      }
+      return { ...component, ...oldPositions[component.id] };
+    });
+    previous.wires = [
+      {
+        id: 'wire-1',
+        from: { componentId: 'board-1', portId: '3V3_2' },
+        to: { componentId: 'resistor-1', portId: 'p1' },
+        color: '#dc2626',
+      },
+      {
+        id: 'wire-2',
+        from: { componentId: 'resistor-1', portId: 'p2' },
+        to: { componentId: 'button-1', portId: 'p1' },
+        color: '#f59e0b',
+      },
+      {
+        id: 'wire-3',
+        from: { componentId: 'button-1', portId: 'p2' },
+        to: { componentId: 'led-1', portId: 'a' },
+        color: '#0b5cad',
+      },
+      {
+        id: 'wire-4',
+        from: { componentId: 'led-1', portId: 'k' },
+        to: { componentId: 'breadboard-1', portId: 'T-15' },
+        color: '#16a34a',
+      },
+      {
+        id: 'wire-5',
+        from: { componentId: 'breadboard-1', portId: 'T-1' },
+        to: { componentId: 'board-1', portId: 'GND3' },
+        color: '#16a34a',
+      },
+    ];
+    const migrated = migrateLegacyStarterCircuit(previous);
+    expect(migrated).not.toBe(previous);
+    expect(migrated.components.find((item) => item.id === 'resistor-1')).toMatchObject({
+      x: 415,
+      y: 366,
+    });
+    const migratedBreadboard = migrated.components.find(
+      (item) => item.id === 'breadboard-1',
+    )!;
+    expect(holeById(migratedBreadboard, 'C4')?.occupant).toEqual({
+      componentId: 'resistor-1',
+      portId: 'p1',
+    });
+    expect(
+      migrated.wires.some(
+        (wire) =>
+          wire.from.componentId === 'led-1' &&
+          wire.from.portId === 'k' &&
+          wire.to.componentId === 'breadboard-1' &&
+          wire.to.portId === 'T-15',
+      ),
+    ).toBe(true);
   });
 });
 
@@ -861,6 +1040,64 @@ describe('breadboard hole E-R model and move group', () => {
       portId: 'a',
     });
     expect(holeById(resized, 'J30')).toBeNull();
+  });
+});
+
+describe('auto-seating on breadboard drop', () => {
+  it('seats both pins of a dropped component at aligned holes', () => {
+    const breadboard: CircuitComponent = {
+      id: 'breadboard-1',
+      kind: 'breadboard',
+      x: 336,
+      y: 300,
+      rotation: 0,
+      label: 'Breadboard',
+      properties: {
+        breadboardColor: 'white',
+        rows: 10,
+        columns: 30,
+        orientation: 'horizontal',
+        showLabels: true,
+      },
+      holes: breadboardHoles({
+        id: 'breadboard-1',
+        kind: 'breadboard',
+        x: 336,
+        y: 300,
+        rotation: 0,
+        properties: {
+          breadboardColor: 'white',
+          rows: 10,
+          columns: 30,
+          orientation: 'horizontal',
+          showLabels: true,
+        },
+      }),
+    };
+    const resistor: CircuitComponent = {
+      id: 'resistor-new',
+      kind: 'resistor',
+      x: 415 - 5,
+      y: 366 + 4,
+      rotation: 0,
+      properties: { resistanceOhm: 220 },
+    };
+    const seated = autoSeatComponent([breadboard, resistor], 'resistor-new');
+    expect(seated).not.toBeNull();
+    const moved = seated!.find((component) => component.id === 'resistor-new')!;
+    expect(moved.x).toBe(415);
+    expect(moved.y).toBe(366);
+    const resultBoard = seated!.find((component) => component.id === 'breadboard-1')!;
+    expect(holeById(resultBoard, 'C4')?.occupant).toEqual({
+      componentId: 'resistor-new',
+      portId: 'p1',
+    });
+    expect(holeById(resultBoard, 'C11')?.occupant).toEqual({
+      componentId: 'resistor-new',
+      portId: 'p2',
+    });
+    expect(autoSeatComponent([breadboard, resistor], 'resistor-new')).not.toBeNull();
+    expect(autoSeatComponent([breadboard], 'missing')).toBeNull();
   });
 });
 

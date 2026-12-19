@@ -576,3 +576,43 @@ strutturato mantenendo invariato il contratto del firmware (letterale statico
   (apertura YAML, modifica valida → C/compilazione, modifica invalida →
   blocco/focus/rollback, Formatta/Esporta/Importa valido-invalido-oversize,
   cambio scheda e Tab/Ctrl+S).
+
+## Componenti dello starter innestati nella breadboard (2026-12-19)
+
+Feedback owner seq5473: resistenza, pulsante e LED dello starter erano disegnati
+sopra la breadboard senza occupare alcun foro. Ora il circuito di esempio li
+monta fisicamente sulla basetta.
+
+- **Starter montato**: breadboard 10 × 30 a (336, 300); resistenza in `C4`/`C11`
+  a (415, 366), pulsante in `C14`/`C17` a (545, 320), LED in `C20`/`C22` a
+  (635, 300). I pin cadono esattamente sui fori occupati (la spaziatura dei pin
+  di resistenza, pulsante, LED e alimentazione è allineata al passo 15 px delle
+  colonne: 105, 45, 30, 45 px) e i corpi sono contenuti nella breadboard senza
+  sovrapposizioni. I 5 fili del serie restano quelli del layout compatto
+  (`3V3_2 → resistenza p1`, `p2 → pulsante p1`, `p2 → LED a`, `LED k → T-15`,
+  `T-1 → GND3`).
+- **Migrazione automatica**: `migrateLegacyStarterCircuit` riconosce anche il
+  precedente starter compatto con componenti flottanti (posizioni 344,124 /
+  496,100 / 632,92 e stessi 5 fili), lo riposiziona e lo innesta; continua a
+  migrare i layout serie precedenti e quello sempre acceso, preservando
+  componenti extra, proprietà e progetti spostati personalizzati. Lo starter
+  già montato è idempotente (anche se l’utente sgancia un componente).
+- **Innesto da palette e trascinamento**: il drop di un componente dalla palette
+  sulla breadboard chiama `autoSeatComponent` e lo innesta se i fori sono
+  liberi; il drag individuale continua a staccare durante il movimento e
+  riagganciare al rilascio. La rotazione di un componente innestato lo sgancia
+  per mantenere coerenti pin e fori.
+- **Solver**: i pin dei componenti innestati sono uniti elettricamente al foro
+  occupato, quindi collegare un filo a un foro della breadboard o a un pin
+  innestato nella stessa striscia equivale fisicamente; `simulateCircuit`
+  continua a dare LED spento a riposo e acceso premendo il pulsante.
+- **Inspector**: per i componenti montabili mostra `Montaggio` con
+  `Innestato su breadboard · fori ...` oppure `Non innestato sulla breadboard`
+  e il pulsante `Sgancia dalla breadboard`; il componente SVG espone
+  `data-seated="true"` quando è innestato.
+- **Test**: 147 frontend in 12 file e 223 Python verdi; lint, typecheck, build e
+  build con `VITE_BASE_PATH=/device-manager/` puliti. Nuovi test per starter
+  montato e pin allineati ai fori, migrazione del vecchio starter compatto,
+  idempotenza/preservazione personalizzazioni, auto-seat al drop, inspector con
+  stato e sgancio, ripristino con `Carica esempio` e migrazione automatica del
+  progetto salvato.

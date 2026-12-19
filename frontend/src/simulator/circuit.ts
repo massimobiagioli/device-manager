@@ -1052,11 +1052,11 @@ const DEFINITIONS: Record<ComponentKind, ComponentDefinition> = {
     },
   },
   resistor: {
-    width: 110,
+    width: 105,
     height: 40,
     ports: {
       p1: { x: 0, y: 20, label: '1' },
-      p2: { x: 110, y: 20, label: '2' },
+      p2: { x: 105, y: 20, label: '2' },
     },
   },
   pushbutton: {
@@ -1064,7 +1064,7 @@ const DEFINITIONS: Record<ComponentKind, ComponentDefinition> = {
     height: 70,
     ports: {
       p1: { x: 20, y: 66, label: '1' },
-      p2: { x: 60, y: 66, label: '2' },
+      p2: { x: 65, y: 66, label: '2' },
     },
   },
   power: {
@@ -1072,7 +1072,7 @@ const DEFINITIONS: Record<ComponentKind, ComponentDefinition> = {
     height: 80,
     ports: {
       minus: { x: 25, y: 74, label: '-' },
-      plus: { x: 65, y: 74, label: '+' },
+      plus: { x: 70, y: 74, label: '+' },
     },
   },
 };
@@ -1427,6 +1427,15 @@ function buildGraph(circuit: CircuitState, includeResistors: boolean): DisjointS
           Array.from({ length: BREADBOARD_RAIL_HOLES }, (_, index) => `${prefix}${index + 1}`),
         );
       }
+      for (const hole of breadboardHoles(component)) {
+        if (!hole.occupant) {
+          continue;
+        }
+        connect(
+          { componentId: hole.occupant.componentId, portId: hole.occupant.portId },
+          { componentId: component.id, portId: hole.id },
+        );
+      }
     } else if (component.kind === 'board') {
       // Physically repeated supply/ground pins on a board belong to the same
       // electrical nets (e.g. ESP8266 3V3_1..3V3_3 and GND1..GND4).
@@ -1539,9 +1548,78 @@ export function rotateComponent(component: CircuitComponent): CircuitComponent {
   return { ...component, rotation: (component.rotation + 90) % 360 };
 }
 
+const STARTER_BREADBOARD_POSITION = { x: 336, y: 300 };
+const STARTER_BREADBOARD_PROPERTIES: WidgetProperties = {
+  breadboardColor: 'white',
+  rows: 10,
+  columns: 30,
+  orientation: 'horizontal',
+  showLabels: true,
+};
+const STARTER_COMPONENT_PROPERTIES: Record<string, WidgetProperties> = {
+  'resistor-1': { resistanceOhm: 220 },
+  'button-1': { color: 'red', contactType: 'NO' },
+  'led-1': { color: 'red' },
+};
+const STARTER_COMPONENT_KINDS: Record<string, ComponentKind> = {
+  'resistor-1': 'resistor',
+  'button-1': 'pushbutton',
+  'led-1': 'led',
+};
+const STARTER_SEATS: Array<{
+  componentId: string;
+  placements: HolePlacement[];
+}> = [
+  {
+    componentId: 'resistor-1',
+    placements: [
+      { portId: 'p1', holeId: 'C4' },
+      { portId: 'p2', holeId: 'C11' },
+    ],
+  },
+  {
+    componentId: 'button-1',
+    placements: [
+      { portId: 'p1', holeId: 'C14' },
+      { portId: 'p2', holeId: 'C17' },
+    ],
+  },
+  {
+    componentId: 'led-1',
+    placements: [
+      { portId: 'a', holeId: 'C20' },
+      { portId: 'k', holeId: 'C22' },
+    ],
+  },
+];
+
+function starterSeatedPosition(
+  componentId: string,
+  anchorPortId: string,
+  anchorHoleId: string,
+): { x: number; y: number } {
+  const kind = STARTER_COMPONENT_KINDS[componentId];
+  const properties = STARTER_COMPONENT_PROPERTIES[componentId];
+  const definition = componentDefinition(kind, properties);
+  const localPort = definition.ports[anchorPortId];
+  const hole = breadboardBaseGeometry(10, 30).ports[anchorHoleId];
+  return {
+    x: Math.round(STARTER_BREADBOARD_POSITION.x + hole.x - localPort.x),
+    y: Math.round(STARTER_BREADBOARD_POSITION.y + hole.y - localPort.y),
+  };
+}
+
 const STARTER_POSITIONS: Record<string, { x: number; y: number }> = {
-  // Compact series layout: board on the left, the three series elements in a
-  // neat row above the breadboard, negative return on the top rail.
+  // Seated series layout: board on the left, resistor, pushbutton and LED
+  // inserted into breadboard row C holes so their pins are physically mounted.
+  'board-1': { x: 32, y: 112 },
+  'breadboard-1': { ...STARTER_BREADBOARD_POSITION },
+  'resistor-1': starterSeatedPosition('resistor-1', 'p1', 'C4'),
+  'button-1': starterSeatedPosition('button-1', 'p1', 'C14'),
+  'led-1': starterSeatedPosition('led-1', 'a', 'C20'),
+};
+
+const COMPACT_STARTER_POSITIONS: Record<string, { x: number; y: number }> = {
   'board-1': { x: 32, y: 112 },
   'breadboard-1': { x: 336, y: 300 },
   'resistor-1': { x: 344, y: 124 },
@@ -1558,69 +1636,69 @@ const LEGACY_STARTER_POSITIONS: Record<string, { x: number; y: number }> = {
 };
 
 export function defaultStarterCircuit(): CircuitState {
+  let components: CircuitComponent[] = [
+    {
+      id: 'board-1',
+      kind: 'board',
+      x: STARTER_POSITIONS['board-1'].x,
+      y: STARTER_POSITIONS['board-1'].y,
+      rotation: 0,
+      label: 'ESP8266',
+      hardware: 'ESP8266',
+      properties: {},
+    },
+    {
+      id: 'breadboard-1',
+      kind: 'breadboard',
+      x: STARTER_POSITIONS['breadboard-1'].x,
+      y: STARTER_POSITIONS['breadboard-1'].y,
+      rotation: 0,
+      label: 'Breadboard',
+      properties: { ...STARTER_BREADBOARD_PROPERTIES },
+      holes: materializeBreadboardHoles(STARTER_BREADBOARD_PROPERTIES),
+    },
+    {
+      id: 'resistor-1',
+      kind: 'resistor',
+      x: STARTER_POSITIONS['resistor-1'].x,
+      y: STARTER_POSITIONS['resistor-1'].y,
+      rotation: 0,
+      label: '220 Ω',
+      properties: { ...STARTER_COMPONENT_PROPERTIES['resistor-1'] },
+    },
+    {
+      id: 'led-1',
+      kind: 'led',
+      x: STARTER_POSITIONS['led-1'].x,
+      y: STARTER_POSITIONS['led-1'].y,
+      rotation: 0,
+      label: 'LED',
+      properties: { ...STARTER_COMPONENT_PROPERTIES['led-1'] },
+    },
+    {
+      id: 'button-1',
+      kind: 'pushbutton',
+      x: STARTER_POSITIONS['button-1'].x,
+      y: STARTER_POSITIONS['button-1'].y,
+      rotation: 0,
+      label: 'Pulsante',
+      pressed: false,
+      properties: { ...STARTER_COMPONENT_PROPERTIES['button-1'] },
+    },
+  ];
+  for (const seat of STARTER_SEATS) {
+    const result = seatComponent(
+      components,
+      seat.componentId,
+      'breadboard-1',
+      seat.placements,
+    );
+    if (!result.error) {
+      components = result.components;
+    }
+  }
   return {
-    components: [
-      {
-        id: 'board-1',
-        kind: 'board',
-        x: STARTER_POSITIONS['board-1'].x,
-        y: STARTER_POSITIONS['board-1'].y,
-        rotation: 0,
-        label: 'ESP8266',
-        hardware: 'ESP8266',
-        properties: {},
-      },
-      {
-        id: 'breadboard-1',
-        kind: 'breadboard',
-        x: STARTER_POSITIONS['breadboard-1'].x,
-        y: STARTER_POSITIONS['breadboard-1'].y,
-        rotation: 0,
-        label: 'Breadboard',
-        properties: {
-          breadboardColor: 'white',
-          rows: 10,
-          columns: 30,
-          orientation: 'horizontal',
-          showLabels: true,
-        },
-        holes: materializeBreadboardHoles({
-          breadboardColor: 'white',
-          rows: 10,
-          columns: 30,
-          orientation: 'horizontal',
-          showLabels: true,
-        }),
-      },
-      {
-        id: 'resistor-1',
-        kind: 'resistor',
-        x: STARTER_POSITIONS['resistor-1'].x,
-        y: STARTER_POSITIONS['resistor-1'].y,
-        rotation: 0,
-        label: '220 Ω',
-        properties: { resistanceOhm: 220 },
-      },
-      {
-        id: 'led-1',
-        kind: 'led',
-        x: STARTER_POSITIONS['led-1'].x,
-        y: STARTER_POSITIONS['led-1'].y,
-        rotation: 0,
-        label: 'LED',
-        properties: { color: 'red' },
-      },
-      {
-        id: 'button-1',
-        kind: 'pushbutton',
-        x: STARTER_POSITIONS['button-1'].x,
-        y: STARTER_POSITIONS['button-1'].y,
-        rotation: 0,
-        label: 'Pulsante',
-        pressed: false,
-        properties: { color: 'red', contactType: 'NO' },
-      },
-    ],
+    components,
     wires: [
       {
         id: 'wire-1',
@@ -1683,8 +1761,11 @@ function wireLinks(
   });
 }
 
-function isLegacyStarterLayout(circuit: CircuitState): boolean {
-  return Object.entries(LEGACY_STARTER_POSITIONS).every(([id, expected]) => {
+function matchesStarterPositions(
+  circuit: CircuitState,
+  positions: Record<string, { x: number; y: number }>,
+): boolean {
+  return Object.entries(positions).every(([id, expected]) => {
     const component = circuit.components.find((item) => item.id === id);
     return Boolean(
       component &&
@@ -1726,8 +1807,9 @@ function starterWireKeys(
 }
 
 /**
- * Migrates the old always-on starter circuit and the previous sprawling series
- * starter layout to the compact, readable series example, preserving custom
+ * Migrates the old always-on starter circuit, the previous sprawling series
+ * layout and the previous compact floating layout to the mounted series
+ * example (components seated in breadboard holes), preserving custom
  * components, properties, extra wires and project files.
  */
 export function migrateLegacyStarterCircuit(circuit: CircuitState): CircuitState {
@@ -1741,7 +1823,12 @@ export function migrateLegacyStarterCircuit(circuit: CircuitState): CircuitState
   if (!board || !breadboard || !resistor || !led || !button) {
     return circuit;
   }
-  if (!isLegacyStarterLayout(circuit)) {
+  if (matchesStarterPositions(circuit, STARTER_POSITIONS)) {
+    return circuit;
+  }
+  const legacyLayout = matchesStarterPositions(circuit, LEGACY_STARTER_POSITIONS);
+  const compactLayout = matchesStarterPositions(circuit, COMPACT_STARTER_POSITIONS);
+  if (!legacyLayout && !compactLayout) {
     return circuit;
   }
   const legacyPattern =
@@ -1753,7 +1840,13 @@ export function migrateLegacyStarterCircuit(circuit: CircuitState): CircuitState
     wireLinks(circuit, resistor.id, 'p2', button.id, 'p1') &&
     wireLinks(circuit, button.id, 'p2', led.id, 'a') &&
     wireLinks(circuit, led.id, 'k', board.id, 'GND1');
-  if (!legacyPattern && !previousSeriesPattern) {
+  const compactPattern =
+    wireLinks(circuit, board.id, '3V3_2', resistor.id, 'p1') &&
+    wireLinks(circuit, resistor.id, 'p2', button.id, 'p1') &&
+    wireLinks(circuit, button.id, 'p2', led.id, 'a') &&
+    wireLinks(circuit, led.id, 'k', breadboard.id, 'T-15') &&
+    wireLinks(circuit, breadboard.id, 'T-1', board.id, 'GND3');
+  if (!legacyPattern && !previousSeriesPattern && !compactPattern) {
     return circuit;
   }
   const starterKeys = starterWireKeys(circuit, legacyPattern, previousSeriesPattern);
@@ -1802,26 +1895,39 @@ export function migrateLegacyStarterCircuit(circuit: CircuitState): CircuitState
       color: '#16a34a',
     },
   ];
+  let nextComponents: CircuitComponent[] = circuit.components.map((component) => {
+    const position = STARTER_POSITIONS[component.id];
+    if (!position) {
+      return component;
+    }
+    if (component.id === 'button-1') {
+      return {
+        ...component,
+        ...position,
+        rotation: 0,
+        pressed: false,
+        properties: {
+          ...componentProperties(component),
+          contactType: 'NO',
+        },
+      };
+    }
+    return { ...component, ...position, rotation: 0 };
+  });
+  for (const seat of STARTER_SEATS) {
+    const result = seatComponent(
+      nextComponents,
+      seat.componentId,
+      'breadboard-1',
+      seat.placements,
+    );
+    if (result.error) {
+      return circuit;
+    }
+    nextComponents = result.components;
+  }
   return {
-    components: circuit.components.map((component) => {
-      const position = STARTER_POSITIONS[component.id];
-      if (!position) {
-        return component;
-      }
-      if (component.id === 'button-1') {
-        return {
-          ...component,
-          ...position,
-          rotation: 0,
-          pressed: false,
-          properties: {
-            ...componentProperties(component),
-            contactType: 'NO',
-          },
-        };
-      }
-      return { ...component, ...position, rotation: 0 };
-    }),
+    components: nextComponents,
     wires: [...preserved, ...wires],
   };
 }

@@ -1043,7 +1043,7 @@ describe('Widget properties inspector', () => {
     expect(within(general).getByText('LED')).toBeInTheDocument();
     expect(within(general).getByText('led-1')).toBeInTheDocument();
     expect(within(general).getByText(/Posizione/)).toBeInTheDocument();
-    expect(within(general).getByText(/X 632 px · Y 92 px/)).toBeInTheDocument();
+    expect(within(general).getByText(/X 635 px · Y 300 px/)).toBeInTheDocument();
     expect(within(general).getByText(/70 × 90 px/)).toBeInTheDocument();
     expect(within(general).getByText(/^0°$/)).toBeInTheDocument();
     expect(within(general).getByText(/A, K/)).toBeInTheDocument();
@@ -3053,5 +3053,150 @@ describe('RobotFile YAML editor nel simulatore', () => {
       'heartbeat_interval_s: 30  ',
     );
     expect(original).toContain('heartbeat_interval_s');
+  });
+});
+
+
+describe('Componenti innestati nella breadboard', () => {
+  it('mostra lo starter montato nella breadboard, sgancia e ripristina con Carica esempio', async () => {
+    makeFetch();
+    const user = userEvent.setup();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const resistor = container.querySelector('[data-component-id="resistor-1"]') as SVGGElement;
+    const button = container.querySelector('[data-component-id="button-1"]') as SVGGElement;
+    const led = container.querySelector('[data-component-id="led-1"]') as SVGGElement;
+    expect(resistor).toHaveAttribute('data-seated', 'true');
+    expect(button).toHaveAttribute('data-seated', 'true');
+    expect(led).toHaveAttribute('data-seated', 'true');
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as {
+        components?: Array<{
+          id: string;
+          holes?: Array<{ id: string; occupant: { componentId: string; portId: string } | null }>;
+        }>;
+      };
+      const breadboard = stored.components?.find((item) => item.id === 'breadboard-1');
+      expect(breadboard?.holes?.find((hole) => hole.id === 'C4')?.occupant).toEqual({
+        componentId: 'resistor-1',
+        portId: 'p1',
+      });
+      expect(breadboard?.holes?.find((hole) => hole.id === 'C14')?.occupant).toEqual({
+        componentId: 'button-1',
+        portId: 'p1',
+      });
+      expect(breadboard?.holes?.find((hole) => hole.id === 'C20')?.occupant).toEqual({
+        componentId: 'led-1',
+        portId: 'a',
+      });
+    });
+
+    fireEvent.click(resistor);
+    const inspector = screen.getByRole('complementary', { name: 'Proprietà widget' });
+    expect(
+      within(inspector).getByText('Innestato su breadboard · fori C4, C11'),
+    ).toBeInTheDocument();
+    await user.click(
+      within(inspector).getByRole('button', { name: 'Sgancia dalla breadboard' }),
+    );
+    expect(
+      within(inspector).getByText('Non innestato sulla breadboard'),
+    ).toBeInTheDocument();
+    expect(resistor).not.toHaveAttribute('data-seated');
+    expect(
+      within(inspector).queryByRole('button', { name: 'Sgancia dalla breadboard' }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Carica esempio' }));
+    expect(
+      container.querySelector('[data-component-id="resistor-1"]'),
+    ).toHaveAttribute('data-seated', 'true');
+    fireEvent.click(container.querySelector('[data-component-id="resistor-1"]') as SVGGElement);
+    expect(
+      within(screen.getByRole('complementary', { name: 'Proprietà widget' })).getByText(
+        'Innestato su breadboard · fori C4, C11',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('migra automaticamente il vecchio starter compatto salvato nella breadboard', async () => {
+    const oldStarter = {
+      name: 'Progetto simulatore',
+      hardware: 'ESP8266',
+      firmwareVersion: '1.0.0',
+      language: 'c',
+      code: C_CODE,
+      components: [
+        { id: 'board-1', kind: 'board', x: 32, y: 112, rotation: 0, label: 'ESP8266', hardware: 'ESP8266', properties: {} },
+        {
+          id: 'breadboard-1',
+          kind: 'breadboard',
+          x: 336,
+          y: 300,
+          rotation: 0,
+          label: 'Breadboard',
+          properties: {
+            breadboardColor: 'white',
+            rows: 10,
+            columns: 30,
+            orientation: 'horizontal',
+            showLabels: true,
+          },
+        },
+        { id: 'resistor-1', kind: 'resistor', x: 344, y: 124, rotation: 0, label: '220 Ω', properties: { resistanceOhm: 220 } },
+        { id: 'led-1', kind: 'led', x: 632, y: 92, rotation: 0, label: 'LED', properties: { color: 'red' } },
+        { id: 'button-1', kind: 'pushbutton', x: 496, y: 100, rotation: 0, label: 'Pulsante', pressed: false, properties: { color: 'red', contactType: 'NO' } },
+      ],
+      wires: [
+        { id: 'wire-1', from: { componentId: 'board-1', portId: '3V3_2' }, to: { componentId: 'resistor-1', portId: 'p1' }, color: '#dc2626' },
+        { id: 'wire-2', from: { componentId: 'resistor-1', portId: 'p2' }, to: { componentId: 'button-1', portId: 'p1' }, color: '#f59e0b' },
+        { id: 'wire-3', from: { componentId: 'button-1', portId: 'p2' }, to: { componentId: 'led-1', portId: 'a' }, color: '#0b5cad' },
+        { id: 'wire-4', from: { componentId: 'led-1', portId: 'k' }, to: { componentId: 'breadboard-1', portId: 'T-15' }, color: '#16a34a' },
+        { id: 'wire-5', from: { componentId: 'breadboard-1', portId: 'T-1' }, to: { componentId: 'board-1', portId: 'GND3' }, color: '#16a34a' },
+      ],
+      virtualDeviceId: null,
+      files: undefined,
+    };
+    window.localStorage.setItem(
+      'device-manager.simulator.project.v1',
+      JSON.stringify(oldStarter),
+    );
+    makeFetch();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    expect(
+      container.querySelector('[data-component-id="resistor-1"]'),
+    ).toHaveAttribute('data-seated', 'true');
+    expect(container.querySelector('[data-component-id="button-1"]')).toHaveAttribute(
+      'data-seated',
+      'true',
+    );
+    expect(container.querySelector('[data-component-id="led-1"]')).toHaveAttribute(
+      'data-seated',
+      'true',
+    );
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as {
+        components?: Array<{
+          id: string;
+          x?: number;
+          y?: number;
+          holes?: Array<{ id: string; occupant: { componentId: string; portId: string } | null }>;
+        }>;
+      };
+      expect(stored.components?.find((item) => item.id === 'resistor-1')).toMatchObject({
+        x: 415,
+        y: 366,
+      });
+      const breadboard = stored.components?.find((item) => item.id === 'breadboard-1');
+      expect(breadboard?.holes?.find((hole) => hole.id === 'C4')?.occupant).toEqual({
+        componentId: 'resistor-1',
+        portId: 'p1',
+      });
+    });
   });
 });
