@@ -470,6 +470,22 @@ describe('FirmwarePage mnemonic code column and sorting', () => {
   });
 });
 
+async function openFirmwareActions(
+  user: ReturnType<typeof userEvent.setup>,
+  code: string,
+  version: string,
+  hardware: string,
+) {
+  await user.click(
+    screen.getByRole('button', {
+      name: `Azioni firmware ${code} ${version} per ${hardware}`,
+    }),
+  );
+  return screen.getByRole('menu', {
+    name: `Azioni per firmware ${code} ${version}`,
+  });
+}
+
 describe('FirmwarePage full CRUD and boilerplate download', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -552,10 +568,24 @@ describe('FirmwarePage full CRUD and boilerplate download', () => {
     expect(headers[0]).toHaveAttribute('aria-sort', 'ascending');
     expect(headers[5]).not.toHaveAttribute('aria-sort');
     expect(screen.queryByRole('button', { name: 'Ordina per Azioni' })).not.toBeInTheDocument();
+    const trigger = screen.getByRole('button', {
+      name: 'Azioni firmware ESP826 1.0.0 per ESP8266',
+    });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      screen.queryByRole('button', { name: /Scarica Boilerplate firmware/ }),
+    ).not.toBeInTheDocument();
+    const menu = await openFirmwareActions(user, 'ESP826', '1.0.0', 'ESP8266');
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Modifica',
+      'Scarica Boilerplate',
+      'Elimina',
+    ]);
+    await user.keyboard('{Escape}');
 
-    await user.click(
-      screen.getByRole('button', { name: 'Modifica firmware ESP826 1.0.0 per ESP8266' }),
-    );
+    await openFirmwareActions(user, 'ESP826', '1.0.0', 'ESP8266');
+    await user.click(screen.getByRole('menuitem', { name: 'Modifica' }));
     const editForm = screen.getByRole('form', {
       name: 'Modifica firmware ESP826 1.0.0 per ESP8266',
     });
@@ -588,9 +618,8 @@ describe('FirmwarePage full CRUD and boilerplate download', () => {
     render(<FirmwarePage />);
 
     expect(await screen.findByRole('cell', { name: 'ESP826' })).toBeInTheDocument();
-    await user.click(
-      screen.getByRole('button', { name: 'Elimina firmware ESP826 1.0.0 per ESP8266' }),
-    );
+    await openFirmwareActions(user, 'ESP826', '1.0.0', 'ESP8266');
+    await user.click(screen.getByRole('menuitem', { name: 'Elimina' }));
     const dialog = screen.getByRole('alertdialog');
     expect(
       within(dialog).getByRole('heading', {
@@ -626,9 +655,8 @@ describe('FirmwarePage full CRUD and boilerplate download', () => {
     render(<FirmwarePage />);
 
     expect(await screen.findByRole('cell', { name: 'ESP826' })).toBeInTheDocument();
-    await user.click(
-      screen.getByRole('button', { name: 'Elimina firmware ESP826 1.0.0 per ESP8266' }),
-    );
+    await openFirmwareActions(user, 'ESP826', '1.0.0', 'ESP8266');
+    await user.click(screen.getByRole('menuitem', { name: 'Elimina' }));
     await user.click(screen.getByRole('button', { name: 'Elimina definitivamente' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(await within(dialog).findByText(/è in uso da 1 dispositivo/)).toBeInTheDocument();
@@ -655,9 +683,8 @@ describe('FirmwarePage full CRUD and boilerplate download', () => {
     render(<FirmwarePage />);
 
     expect(await screen.findByRole('cell', { name: 'ESP826' })).toBeInTheDocument();
-    const download = screen.getByRole('button', {
-      name: 'Scarica Boilerplate firmware ESP826 1.0.0 per ESP8266',
-    });
+    await openFirmwareActions(user, 'ESP826', '1.0.0', 'ESP8266');
+    const download = screen.getByRole('menuitem', { name: 'Scarica Boilerplate' });
     expect(download).toHaveTextContent('Scarica Boilerplate');
     await user.click(download);
     expect(
@@ -672,7 +699,10 @@ describe('FirmwarePage full CRUD and boilerplate download', () => {
     expect(call).toBeTruthy();
     expect(createObjectURL).toHaveBeenCalled();
     expect(clickSpy).toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Scarica Boilerplate firmware ESP826 1.0.0 per ESP8266' })).toHaveTextContent('Scarica Boilerplate');
+    await openFirmwareActions(user, 'ESP826', '1.0.0', 'ESP8266');
+    expect(screen.getByRole('menuitem', { name: 'Scarica Boilerplate' })).toHaveTextContent(
+      'Scarica Boilerplate',
+    );
   });
 
   it('shows an Italian error toast with Riprova when boilerplate download fails', async () => {
@@ -692,9 +722,8 @@ describe('FirmwarePage full CRUD and boilerplate download', () => {
     render(<FirmwarePage />);
 
     expect(await screen.findByRole('cell', { name: 'ESP826' })).toBeInTheDocument();
-    await user.click(
-      screen.getByRole('button', { name: 'Scarica Boilerplate firmware ESP826 1.0.0 per ESP8266' }),
-    );
+    await openFirmwareActions(user, 'ESP826', '1.0.0', 'ESP8266');
+    await user.click(screen.getByRole('menuitem', { name: 'Scarica Boilerplate' }));
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByText(/Firmware non trovato/)).toBeInTheDocument();
     expect(within(alert).getByRole('button', { name: 'Riprova' })).toBeInTheDocument();

@@ -9,12 +9,13 @@ import {
   patchDeviceStatus,
   robotfileDownloadUrl,
 } from '../api';
+import { ActionMenu } from '../components/ActionMenu';
 import { CommandForm } from '../components/CommandForm';
 import { CommandStatusBadge, DeviceStatusBadge, DeviceTypeBadge } from '../components/Badges';
 import { MessageDetails } from '../components/MessageDetails';
 import { MqttMonitor } from '../components/MqttMonitor';
 import { commandBlockMessage, deviceCommandBlockReason } from '../lib/deviceCommands';
-import { ChevronRightIcon, DownloadIcon } from '../components/Icons';
+import { CheckIcon, ChevronRightIcon, DownloadIcon, LockIcon, RefreshIcon, SimulatorIcon } from '../components/Icons';
 import {
   fieldTypeLabel,
   formatDate,
@@ -282,39 +283,45 @@ export function DevicePage() {
         </div>
         <div className="button-row page-actions">
           <DeviceTypeBadge isVirtual={Boolean(device.is_virtual)} />
-          {device.is_virtual && device.simulator_device_id ? (
-            <Link
-              className="button-link secondary"
-              to={`/simulator?virtual=${device.simulator_device_id}`}
-            >
-              Apri nel simulatore
-            </Link>
-          ) : null}
           <DeviceStatusBadge device={device} />
-          <button
-            type="button"
-            className={device.status === 'disabled' ? 'primary' : 'secondary'}
-            onClick={requestStatusChange}
-            disabled={busy || (incompatible && device.status === 'disabled')}
-            title={
-              incompatible && device.status === 'disabled'
-                ? 'Hardware o firmware non attivo nel catalogo: il dispositivo non può essere abilitato.'
-                : undefined
-            }
-          >
-            {busy ? 'Aggiornamento...' : nextStatusLabel}
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              void loadDevice();
-              void loadCommands();
-              void loadMessages();
-            }}
-          >
-            Aggiorna
-          </button>
+          <ActionMenu
+            ariaLabel={`Azioni dispositivo ${device.name}`}
+            menuAriaLabel={`Azioni per ${device.name}`}
+            items={[
+              ...(device.is_virtual && device.simulator_device_id
+                ? [
+                    {
+                      id: 'open-simulator',
+                      label: 'Apri nel simulatore',
+                      icon: <SimulatorIcon />,
+                      to: `/simulator?virtual=${device.simulator_device_id}`,
+                    },
+                  ]
+                : []),
+              {
+                id: 'status',
+                label: busy ? 'Aggiornamento...' : nextStatusLabel,
+                icon: device.status === 'disabled' ? <CheckIcon /> : <LockIcon />,
+                onSelect: requestStatusChange,
+                disabled: busy || (incompatible && device.status === 'disabled'),
+                title:
+                  incompatible && device.status === 'disabled'
+                    ? 'Hardware o firmware non attivo nel catalogo: il dispositivo non può essere abilitato.'
+                    : undefined,
+              },
+              {
+                id: 'refresh',
+                label: 'Aggiorna',
+                icon: <RefreshIcon />,
+                dividerBefore: true,
+                onSelect: () => {
+                  void loadDevice();
+                  void loadCommands();
+                  void loadMessages();
+                },
+              },
+            ]}
+          />
         </div>
       </div>
 

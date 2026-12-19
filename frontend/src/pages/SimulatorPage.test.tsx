@@ -549,6 +549,16 @@ function makeFetch(options: MockOptions = {}) {
   return { fetchMock, ingestCalls, assistantRequests, playbookRequests };
 }
 
+async function openVirtualActions(
+  user: ReturnType<typeof userEvent.setup>,
+  panel: HTMLElement,
+) {
+  await user.click(
+    within(panel).getByRole('button', { name: 'Azioni dispositivo virtuale' }),
+  );
+  return screen.getByRole('menu');
+}
+
 function renderSimulator(initialEntries: string[] = ['/simulator']) {
   return render(
     <MemoryRouter initialEntries={initialEntries}>
@@ -916,9 +926,9 @@ describe('SimulatorPage virtual device', () => {
     expect(
       within(devicePanel).getByText('Offline · premi RUN per interagire'),
     ).toBeInTheDocument();
-    expect(
-      within(devicePanel).getByRole('button', { name: 'Invia heartbeat' }),
-    ).toBeDisabled();
+    await openVirtualActions(user, devicePanel);
+    expect(screen.getByRole('menuitem', { name: 'Invia heartbeat' })).toBeDisabled();
+    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: /RUN:/ }));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /STOP:/ })).toBeEnabled(),
@@ -939,7 +949,8 @@ describe('SimulatorPage virtual device', () => {
       language: 'c',
     });
 
-    await user.click(within(devicePanel).getByRole('button', { name: 'Invia heartbeat' }));
+    await openVirtualActions(user, devicePanel);
+    await user.click(screen.getByRole('menuitem', { name: 'Invia heartbeat' }));
     await user.click(within(devicePanel).getByRole('button', { name: 'Invia telemetria' }));
     await waitFor(() =>
       expect(
@@ -1995,17 +2006,17 @@ describe('Pulsantiera RUN / STOP del simulatore', () => {
     expect(
       await within(devicePanel).findByText('Offline · premi RUN per interagire'),
     ).toBeInTheDocument();
-    expect(
-      within(devicePanel).getByRole('button', { name: 'Invia heartbeat' }),
-    ).toBeDisabled();
+    await openVirtualActions(user, devicePanel);
+    expect(screen.getByRole('menuitem', { name: 'Invia heartbeat' })).toBeDisabled();
+    await user.keyboard('{Escape}');
     expect(
       within(devicePanel).getByRole('button', { name: 'Invia telemetria' }),
     ).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'RUN: avvia o riprendi simulazione' }));
     await screen.findByText('Online · simulazione in esecuzione');
-    expect(
-      within(devicePanel).getByRole('button', { name: 'Invia heartbeat' }),
-    ).toBeEnabled();
+    await openVirtualActions(user, devicePanel);
+    expect(screen.getByRole('menuitem', { name: 'Invia heartbeat' })).toBeEnabled();
+    await user.keyboard('{Escape}');
     expect(
       within(devicePanel).getByRole('button', { name: 'Invia telemetria' }),
     ).toBeEnabled();
@@ -2018,9 +2029,9 @@ describe('Pulsantiera RUN / STOP del simulatore', () => {
         'La simulazione è in pausa: premi RUN per riprendere e inviare comandi.',
       ),
     ).toBeInTheDocument();
-    expect(
-      within(devicePanel).getByRole('button', { name: 'Invia heartbeat' }),
-    ).toBeDisabled();
+    await openVirtualActions(user, devicePanel);
+    expect(screen.getByRole('menuitem', { name: 'Invia heartbeat' })).toBeDisabled();
+    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'STOP: arresta simulazione' }));
     expect(
       await within(devicePanel).findByText('Offline · premi RUN per interagire'),
@@ -2666,10 +2677,12 @@ describe('SimulatorPage creazione virtual device da anagrafica', () => {
     expect(within(panel).getByText('serra-virt-01')).toBeInTheDocument();
     expect(within(panel).getByText('Virtuale')).toBeInTheDocument();
     expect(within(panel).getByText('ESP826')).toBeInTheDocument();
-    expect(within(panel).getByRole('link', { name: 'Apri in Dispositivi' })).toHaveAttribute(
+    await openVirtualActions(user, panel);
+    expect(screen.getByRole('menuitem', { name: 'Apri in Dispositivi' })).toHaveAttribute(
       'href',
       `/devices/${DEVICE_ID}`,
     );
+    await user.keyboard('{Escape}');
     const call = fetchMock.mock.calls.find(
       ([url, init]) =>
         String(url).endsWith('/api/v1/simulator/devices') && init?.method === 'POST',
@@ -2741,7 +2754,8 @@ describe('SimulatorPage creazione virtual device da anagrafica', () => {
     expect(within(panel).getByText('ESP826')).toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: 'Crea dispositivo virtuale' })).not.toBeInTheDocument();
 
-    await user.click(within(panel).getByRole('button', { name: 'Sgancia dal progetto' }));
+    await openVirtualActions(user, panel);
+    await user.click(screen.getByRole('menuitem', { name: 'Sgancia dal progetto' }));
     expect(
       await within(panel).findByRole('button', { name: 'Crea dispositivo virtuale' }),
     ).toBeInTheDocument();

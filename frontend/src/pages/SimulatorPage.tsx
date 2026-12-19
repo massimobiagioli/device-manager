@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   ApiError,
   apiErrorMessage,
@@ -15,7 +15,9 @@ import {
   proposeSimulatorAssistant,
   simulatorIngest,
 } from '../api';
+import { ActionMenu } from '../components/ActionMenu';
 import { CommandStatusBadge } from '../components/Badges';
+import { CloseIcon, DevicesIcon, RefreshIcon } from '../components/Icons';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import { formatDate, hardwareLabel, messageKindLabel, messageOutcomeLabel, payloadPreview } from '../lib/format';
 import type { CommandDetail, DeviceDetail, MessageItem } from '../types';
@@ -2137,33 +2139,37 @@ export function SimulatorPage() {
                     </div>
                   </dl>
                   <div className="button-row sim-device-actions">
-                    <Link
-                      className="button-link secondary"
-                      to={`/devices/${activeSim.device_id}`}
-                    >
-                      Apri in Dispositivi
-                    </Link>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={handleUnbindVirtualDevice}
-                      disabled={virtualBusy || sessionActive}
-                    >
-                      Sgancia dal progetto
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={sendHeartbeat}
-                      disabled={virtualBusy || sessionState !== 'running'}
-                      title={
-                        sessionState === 'running'
-                          ? 'Invia heartbeat del virtual device'
-                          : 'La simulazione è in pausa: premi RUN per riprendere e inviare comandi.'
-                      }
-                    >
-                      Invia heartbeat
-                    </button>
+                    <ActionMenu
+                      ariaLabel="Azioni dispositivo virtuale"
+                      menuAriaLabel={`Azioni per ${activeSim.name}`}
+                      items={[
+                        {
+                          id: 'open-devices',
+                          label: 'Apri in Dispositivi',
+                          icon: <DevicesIcon />,
+                          to: `/devices/${activeSim.device_id}`,
+                        },
+                        {
+                          id: 'unbind',
+                          label: 'Sgancia dal progetto',
+                          icon: <CloseIcon />,
+                          onSelect: handleUnbindVirtualDevice,
+                          disabled: virtualBusy || sessionActive,
+                        },
+                        {
+                          id: 'heartbeat',
+                          label: 'Invia heartbeat',
+                          icon: <RefreshIcon />,
+                          dividerBefore: true,
+                          onSelect: sendHeartbeat,
+                          disabled: virtualBusy || sessionState !== 'running',
+                          title:
+                            sessionState === 'running'
+                              ? 'Invia heartbeat del virtual device'
+                              : 'La simulazione è in pausa: premi RUN per riprendere e inviare comandi.',
+                        },
+                      ]}
+                    />
                   </div>
                   <div className="sim-telemetry-box">
                     <h3>Dati in uscita</h3>

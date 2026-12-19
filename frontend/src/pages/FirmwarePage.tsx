@@ -11,6 +11,7 @@ import {
 } from '../api';
 import { DataTable, type DataTableColumn } from '../components/DataTable';
 import { DownloadIcon, EditIcon, TrashIcon, PlusIcon, CheckIcon, LockIcon } from '../components/Icons';
+import { ActionMenu } from '../components/ActionMenu';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import { sortTableRows, type TableSortDirection, type TableSortValue } from '../lib/table';
 import type { FirmwareItem, HardwareItem } from '../types';
@@ -140,7 +141,7 @@ export function FirmwarePage() {
 
   useEffect(() => {
     if (focusEditId && !editingId) {
-      document.querySelector<HTMLButtonElement>(`[data-edit-id="${focusEditId}"]`)?.focus();
+      document.querySelector<HTMLButtonElement>(`[data-firmware-actions="${focusEditId}"]`)?.focus();
       setFocusEditId(null);
     }
   }, [focusEditId, editingId]);
@@ -306,7 +307,7 @@ export function FirmwarePage() {
   function closeDelete() {
     const targetId = deleteTarget?.id;
     if (targetId) {
-      document.querySelector<HTMLButtonElement>(`[data-delete-id="${targetId}"]`)?.focus();
+      document.querySelector<HTMLButtonElement>(`[data-firmware-actions="${targetId}"]`)?.focus();
     }
     setDeleteTarget(null);
     setDeleteError(null);
@@ -443,13 +444,13 @@ export function FirmwarePage() {
     {
       key: 'code',
       label: 'Codice',
-      width: '11%',
+      width: '12%',
       render: (item) => <span className="fw-version fw-code">{item.code}</span>,
     },
     {
       key: 'hardware_code',
       label: 'Hardware',
-      width: '13%',
+      width: '14%',
       render: (item) => <span className="fw-version">{item.hardware_code}</span>,
     },
     {
@@ -461,7 +462,7 @@ export function FirmwarePage() {
     {
       key: 'description',
       label: 'Descrizione',
-      width: '21%',
+      width: '30%',
       render: (item) => (
         <span className="catalog-description" title={item.description || undefined}>
           {item.description || '—'}
@@ -471,7 +472,7 @@ export function FirmwarePage() {
     {
       key: 'active',
       label: 'Attivo',
-      width: '14%',
+      width: '18%',
       render: (item) => {
         const editing = editingId === item.id;
         return (
@@ -497,55 +498,50 @@ export function FirmwarePage() {
     {
       key: 'actions',
       label: 'Azioni',
-      width: '31%',
+      width: '16%',
       className: 'col-actions',
       sortable: false,
       render: (item) => {
         const editing = editingId === item.id;
         const downloading = downloadId === item.id;
         return (
-          <div className="catalog-row-actions">
-            <button
-              type="button"
-              className="secondary catalog-action"
-              data-edit-id={item.id}
-              onClick={() => requestEdit(item)}
-              disabled={editing || editSubmitting}
-              title={editing ? 'Salva o annulla la modifica in corso' : undefined}
-              aria-label={`Modifica firmware ${item.code} ${item.version} per ${item.hardware_code}`}
-            >
-              <EditIcon />
-              Modifica
-            </button>
-            <button
-              type="button"
-              className="catalog-download catalog-action"
-              onClick={() => void handleDownload(item)}
-              disabled={editing || downloading}
-              aria-busy={downloading}
-              title={
-                editing
+          <ActionMenu
+            triggerData={{ 'data-firmware-actions': item.id }}
+            ariaLabel={`Azioni firmware ${item.code} ${item.version} per ${item.hardware_code}`}
+            menuAriaLabel={`Azioni per firmware ${item.code} ${item.version}`}
+            items={[
+              {
+                id: 'edit',
+                label: 'Modifica',
+                icon: <EditIcon />,
+                onSelect: () => requestEdit(item),
+                disabled: editing || editSubmitting,
+                title: editing ? 'Salva o annulla la modifica in corso' : undefined,
+                data: { editId: item.id, 'data-edit-id': item.id },
+              },
+              {
+                id: 'download',
+                label: downloading ? 'Preparazione…' : 'Scarica Boilerplate',
+                icon: <DownloadIcon />,
+                onSelect: () => void handleDownload(item),
+                disabled: editing || downloading,
+                title: editing
                   ? 'Salva o annulla la modifica in corso'
-                  : 'ZIP con firmware bare-metal C11, Makefile (help predefinito, target flash), AGENTS.md, skills .agents e documenti .docs'
-              }
-              aria-label={`Scarica Boilerplate firmware ${item.code} ${item.version} per ${item.hardware_code}`}
-            >
-              <DownloadIcon />
-              {downloading ? 'Preparazione…' : 'Scarica Boilerplate'}
-            </button>
-            <button
-              type="button"
-              className="secondary-danger catalog-action"
-              data-delete-id={item.id}
-              onClick={() => openDelete(item)}
-              disabled={editing || editSubmitting}
-              title={editing ? 'Salva o annulla la modifica in corso' : undefined}
-              aria-label={`Elimina firmware ${item.code} ${item.version} per ${item.hardware_code}`}
-            >
-              <TrashIcon />
-              Elimina
-            </button>
-          </div>
+                  : 'ZIP con firmware bare-metal C11, Makefile (help predefinito, target flash), AGENTS.md, skills .agents e documenti .docs',
+              },
+              {
+                id: 'delete',
+                label: 'Elimina',
+                icon: <TrashIcon />,
+                danger: true,
+                dividerBefore: true,
+                onSelect: () => openDelete(item),
+                disabled: editing || editSubmitting,
+                title: editing ? 'Salva o annulla la modifica in corso' : undefined,
+                data: { deleteId: item.id, 'data-delete-id': item.id },
+              },
+            ]}
+          />
         );
       },
     },

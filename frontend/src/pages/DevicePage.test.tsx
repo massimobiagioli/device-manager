@@ -107,6 +107,11 @@ describe('DevicePage command history', () => {
   });
 });
 
+async function openDeviceActions(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole('button', { name: `Azioni dispositivo ${name}` }));
+  return screen.getByRole('menu', { name: `Azioni per ${name}` });
+}
+
 describe('DevicePage status change', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -159,7 +164,8 @@ describe('DevicePage status change', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Serra' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Disabilita' }));
+    await openDeviceActions(user, 'Serra');
+    await user.click(screen.getByRole('menuitem', { name: 'Disabilita' }));
     expect(
       screen.getByRole('alertdialog', { name: 'Disabilitare questo dispositivo?' }),
     ).toBeInTheDocument();
@@ -604,7 +610,9 @@ describe('DevicePage incompatibility read-only state', () => {
     expect(await screen.findByRole('heading', { name: 'Serra incompatible' })).toBeInTheDocument();
     expect(screen.getByText('Non compatibile', { selector: 'dd .badge' })).toBeInTheDocument();
     expect(screen.getAllByText(/Dispositivo non compatibile/).length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: 'Abilita' })).toBeDisabled();
+    const user = userEvent.setup();
+    await openDeviceActions(user, 'Serra incompatible');
+    expect(screen.getByRole('menuitem', { name: 'Abilita' })).toBeDisabled();
   });
 });
 
@@ -784,7 +792,9 @@ describe('DevicePage anagrafica virtuale', () => {
     expect(screen.getAllByText('Virtuale').length).toBeGreaterThan(0);
     expect(screen.getAllByText('virt-detail-01').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Codice MOCK01/).length).toBeGreaterThan(0);
-    expect(screen.getByRole('link', { name: 'Apri nel simulatore' })).toHaveAttribute(
+    const user = userEvent.setup();
+    await openDeviceActions(user, 'Serra virtuale');
+    expect(screen.getByRole('menuitem', { name: 'Apri nel simulatore' })).toHaveAttribute(
       'href',
       `/simulator?virtual=${simulatorId}`,
     );
@@ -835,6 +845,10 @@ describe('DevicePage anagrafica virtuale', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Serra reale' })).toBeInTheDocument();
     expect(screen.getAllByText('Reale').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('link', { name: 'Apri nel simulatore' })).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await openDeviceActions(user, 'Serra reale');
+    expect(
+      screen.queryByRole('menuitem', { name: 'Apri nel simulatore' }),
+    ).not.toBeInTheDocument();
   });
 });

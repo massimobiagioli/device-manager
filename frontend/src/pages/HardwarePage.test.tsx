@@ -305,6 +305,14 @@ describe('HardwarePage load error state', () => {
   });
 });
 
+async function openHardwareActions(
+  user: ReturnType<typeof userEvent.setup>,
+  code: string,
+) {
+  await user.click(screen.getByRole('button', { name: `Azioni hardware ${code}` }));
+  return screen.getByRole('menu', { name: `Azioni per hardware ${code}` });
+}
+
 describe('HardwarePage full CRUD', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -364,23 +372,38 @@ describe('HardwarePage full CRUD', () => {
       'Attivo',
       'Azioni',
     ]);
-    await user.click(screen.getByRole('button', { name: 'Modifica hardware ESP8266' }));
+    const trigger = screen.getByRole('button', { name: 'Azioni hardware ESP8266' });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: /Modifica hardware/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Elimina hardware/ })).not.toBeInTheDocument();
+    const menu = await openHardwareActions(user, 'ESP8266');
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Modifica',
+      'Elimina',
+    ]);
+    await user.keyboard('{Escape}');
+    await openHardwareActions(user, 'ESP8266');
+    await user.click(screen.getByRole('menuitem', { name: 'Modifica' }));
     expect(screen.getByRole('form', { name: 'Modifica hardware ESP8266' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Modifica hardware · ESP8266' })).toBeInTheDocument();
     expect(screen.getByLabelText('Codice')).toHaveAttribute('readonly');
     expect(screen.getByText('Codice immutabile dopo la creazione.')).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Disattiva hardware ESP8266' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Modifica hardware ESP8266' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Elimina hardware ESP8266' })).toBeDisabled();
-
     const description = screen.getByLabelText('Descrizione');
     expect(description).toHaveFocus();
+    await openHardwareActions(user, 'ESP8266');
+    expect(screen.getByRole('menuitem', { name: 'Modifica' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Elimina' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    description.focus();
     await user.clear(description);
     await user.type(description, 'Nuova descrizione');
     expect(screen.getByText('Modifiche non salvate')).toBeInTheDocument();
 
     // Attempting to edit another row opens the unsaved-changes guard.
-    await user.click(screen.getByRole('button', { name: 'Modifica hardware RPI_PICO' }));
+    await openHardwareActions(user, 'RPI_PICO');
+    await user.click(screen.getByRole('menuitem', { name: 'Modifica' }));
     expect(
       screen.getByRole('heading', { name: 'Hai modifiche non salvate su questo elemento.' }),
     ).toBeInTheDocument();
@@ -388,7 +411,8 @@ describe('HardwarePage full CRUD', () => {
     expect(description).toHaveFocus();
     expect(screen.getByRole('heading', { name: 'Modifica hardware · ESP8266' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Modifica hardware RPI_PICO' }));
+    await openHardwareActions(user, 'RPI_PICO');
+    await user.click(screen.getByRole('menuitem', { name: 'Modifica' }));
     await user.click(screen.getByRole('button', { name: 'Scarta modifiche' }));
     expect(screen.getByRole('heading', { name: 'Modifica hardware · RPI_PICO' })).toBeInTheDocument();
     expect(screen.getByLabelText('Descrizione')).toHaveValue('Pico board');
@@ -396,7 +420,8 @@ describe('HardwarePage full CRUD', () => {
     await user.click(screen.getByRole('button', { name: 'Annulla' }));
     expect(screen.getByRole('form', { name: 'Nuovo hardware' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Modifica hardware ESP8266' }));
+    await openHardwareActions(user, 'ESP8266');
+    await user.click(screen.getByRole('menuitem', { name: 'Modifica' }));
     const editDescription = screen.getByLabelText('Descrizione');
     await user.clear(editDescription);
     await user.type(editDescription, 'Nuova descrizione');
@@ -410,7 +435,8 @@ describe('HardwarePage full CRUD', () => {
     });
     expect(screen.getByRole('form', { name: 'Nuovo hardware' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Modifica hardware ESP8266' }));
+    await openHardwareActions(user, 'ESP8266');
+    await user.click(screen.getByRole('menuitem', { name: 'Modifica' }));
     await user.click(screen.getByRole('button', { name: 'Annulla' }));
     expect(screen.getByRole('form', { name: 'Nuovo hardware' })).toBeInTheDocument();
   });
@@ -421,7 +447,8 @@ describe('HardwarePage full CRUD', () => {
     render(<HardwarePage />);
 
     expect(await screen.findByRole('cell', { name: 'ESP8266' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Elimina hardware ESP8266' }));
+    await openHardwareActions(user, 'ESP8266');
+    await user.click(screen.getByRole('menuitem', { name: 'Elimina' }));
     const dialog = screen.getByRole('alertdialog');
     expect(within(dialog).getByRole('heading', { name: 'Eliminare hardware ESP8266?' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Annulla' })).toHaveFocus();
@@ -452,7 +479,8 @@ describe('HardwarePage full CRUD', () => {
     render(<HardwarePage />);
 
     expect(await screen.findByRole('cell', { name: 'ESP8266' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Elimina hardware ESP8266' }));
+    await openHardwareActions(user, 'ESP8266');
+    await user.click(screen.getByRole('menuitem', { name: 'Elimina' }));
     await user.click(screen.getByRole('button', { name: 'Elimina definitivamente' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(await within(dialog).findByText(/è in uso da 1 firmware e 1 dispositivo/)).toBeInTheDocument();

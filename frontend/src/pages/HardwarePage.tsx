@@ -9,6 +9,7 @@ import {
 } from '../api';
 import { DataTable, type DataTableColumn } from '../components/DataTable';
 import { EditIcon, PlusIcon, TrashIcon, CheckIcon, LockIcon } from '../components/Icons';
+import { ActionMenu } from '../components/ActionMenu';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import { sortTableRows, type TableSortDirection, type TableSortValue } from '../lib/table';
 import type { HardwareItem } from '../types';
@@ -91,7 +92,7 @@ export function HardwarePage() {
   useEffect(() => {
     if (focusEditId && !editingId) {
       const button = document.querySelector<HTMLButtonElement>(
-        `[data-edit-id="${focusEditId}"]`,
+        `[data-hardware-actions="${focusEditId}"]`,
       );
       button?.focus();
       setFocusEditId(null);
@@ -130,7 +131,7 @@ export function HardwarePage() {
         setDeleteError(null);
         setDeleteInUse(false);
         window.setTimeout(() => {
-          document.querySelector<HTMLButtonElement>(`[data-delete-id="${targetId}"]`)?.focus();
+          document.querySelector<HTMLButtonElement>(`[data-hardware-actions="${targetId}"]`)?.focus();
         }, 0);
         return;
       }
@@ -259,7 +260,7 @@ export function HardwarePage() {
   function closeDelete() {
     const targetId = deleteTarget?.id;
     if (targetId) {
-      document.querySelector<HTMLButtonElement>(`[data-delete-id="${targetId}"]`)?.focus();
+      document.querySelector<HTMLButtonElement>(`[data-hardware-actions="${targetId}"]`)?.focus();
     }
     setDeleteTarget(null);
     setDeleteError(null);
@@ -364,7 +365,7 @@ export function HardwarePage() {
     {
       key: 'description',
       label: 'Descrizione',
-      width: '38%',
+      width: '40%',
       render: (item) => (
         <span className="catalog-description" title={item.description || undefined}>
           {item.description || '—'}
@@ -374,7 +375,7 @@ export function HardwarePage() {
     {
       key: 'active',
       label: 'Attivo',
-      width: '18%',
+      width: '20%',
       render: (item) => {
         const editing = editingId === item.id;
         return (
@@ -400,38 +401,39 @@ export function HardwarePage() {
     {
       key: 'actions',
       label: 'Azioni',
-      width: '22%',
+      width: '18%',
       className: 'col-actions',
       sortable: false,
       render: (item) => {
         const editing = editingId === item.id;
         return (
-          <div className="catalog-row-actions">
-            <button
-              type="button"
-              className="secondary catalog-action"
-              data-edit-id={item.id}
-              onClick={() => requestEdit(item)}
-              disabled={editing || editSubmitting}
-              title={editing ? 'Salva o annulla la modifica in corso' : undefined}
-              aria-label={`Modifica hardware ${item.code}`}
-            >
-              <EditIcon />
-              Modifica
-            </button>
-            <button
-              type="button"
-              className="secondary-danger catalog-action"
-              data-delete-id={item.id}
-              onClick={() => openDelete(item)}
-              disabled={editing || editSubmitting}
-              title={editing ? 'Salva o annulla la modifica in corso' : undefined}
-              aria-label={`Elimina hardware ${item.code}`}
-            >
-              <TrashIcon />
-              Elimina
-            </button>
-          </div>
+          <ActionMenu
+            triggerData={{ 'data-hardware-actions': item.id }}
+            ariaLabel={`Azioni hardware ${item.code}`}
+            menuAriaLabel={`Azioni per hardware ${item.code}`}
+            items={[
+              {
+                id: 'edit',
+                label: 'Modifica',
+                icon: <EditIcon />,
+                onSelect: () => requestEdit(item),
+                disabled: editing || editSubmitting,
+                title: editing ? 'Salva o annulla la modifica in corso' : undefined,
+                data: { editId: item.id, 'data-edit-id': item.id },
+              },
+              {
+                id: 'delete',
+                label: 'Elimina',
+                icon: <TrashIcon />,
+                danger: true,
+                dividerBefore: true,
+                onSelect: () => openDelete(item),
+                disabled: editing || editSubmitting,
+                title: editing ? 'Salva o annulla la modifica in corso' : undefined,
+                data: { deleteId: item.id, 'data-delete-id': item.id },
+              },
+            ]}
+          />
         );
       },
     },
