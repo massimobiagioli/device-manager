@@ -12,10 +12,10 @@ export type SimulatorFiles = Record<string, string>;
 export const DEFAULT_ACTIVE_FILE: ProjectFileName = 'main.c';
 
 export const FILE_DESCRIPTIONS: Record<ProjectFileName, string> = {
-  'main.c': 'Startup, superloop, logica GPIO e pubblicazione eventi del progetto.',
+  'main.c': 'Avvio, ciclo principale, logica GPIO e pubblicazione eventi del progetto.',
   'robotfile.h': 'RobotFile YAML statico (static const char ROBOTFILE_YAML[]).',
-  'broker_config.h': 'Configurazione del broker simulato: host, topic e formato eventi.',
-  'bsp.h': 'Contratto BSP (sola lettura): GPIO, timer, UART, watchdog e trasporto.',
+  'broker_config.h': 'Configurazione del server MQTT simulato: indirizzo, argomento e formato eventi.',
+  'bsp.h': 'Interfaccia BSP (sola lettura): GPIO, temporizzatore, UART, sorveglianza anti-blocco e trasporto.',
   'README.md': 'Note del progetto, file inclusi e comportamento della simulazione.',
 };
 
@@ -124,29 +124,41 @@ function stripHeaderGuard(source: string): string {
 export function readmeForProject(hardware: string, firmwareVersion: string): string {
   return `# Progetto simulatore ${hardware} ${firmwareVersion}
 
-Firmware C11 bare-metal per il simulatore di circuiti Device Manager.
+Firmware C11 per esecuzione diretta sull'hardware, senza sistema operativo, del simulatore di circuiti Device Manager.
 
 ## File del progetto
 
-- \`main.c\`: startup, superloop, logica GPIO e pubblicazione eventi.
+- \`main.c\`: avvio, ciclo principale, logica GPIO e pubblicazione degli eventi.
 - \`robotfile.h\`: RobotFile YAML statico nella costante \`static const char ROBOTFILE_YAML[]\`.
-- \`broker_config.h\`: configurazione del broker simulato (host, topic, formato messaggio).
-- \`bsp.h\`: contratto BSP di sola lettura (GPIO, timer, UART, watchdog, trasporto).
+- \`broker_config.h\`: configurazione del server MQTT simulato (indirizzo, argomento e formato del messaggio).
+- \`bsp.h\`: interfaccia BSP di sola lettura (GPIO, temporizzatore, UART, sorveglianza anti-blocco e trasporto).
 - \`README.md\`: questo documento.
 
 ## Comportamento della simulazione
 
 - **RUN** avvia il firmware e rende il circuito interattivo.
 - Cliccando il pulsante il LED cambia stato (acceso/spento).
-- All’avvio **RUN** il simulatore mostra la connessione a \`MQTT broker magicbox.local:8883\`
-  (TLS, sessione test-lab) e lo stato connesso nella pulsantiera.
-- A ogni cambio LED viene inviato un messaggio al broker sul topic
+- All’avvio **RUN** il simulatore mostra la connessione al server MQTT \`magicbox.local:8883\`
+  (TLS, sessione di prova) e lo stato connesso nella pulsantiera.
+- A ogni cambio del LED viene inviato un messaggio al server MQTT sull’argomento
   \`magicbox/devices/serra-intelligente/events\`: \`led value changed: new value=1\`
   oppure \`led value changed: new value=0\`. La console seriale indica chiaramente
-  l’invio al broker e il payload pubblicato.
-- **STOP** spegne il LED, azzera la simulazione e torna alla modalita progetto.
+  l’invio al server e il contenuto del messaggio pubblicato.
+- **STOP** spegne il LED, azzera la simulazione e torna alla modalità di progetto.
 - Nessuna credenziale o segreto deve essere salvato nei file del progetto.
 `;
+}
+
+const LEGACY_README_MARKERS = [
+  'sim/led/state',
+  'startup, superloop, logica GPIO e pubblicazione eventi.',
+  'Firmware C11 bare-metal per il simulatore di circuiti Device Manager.',
+  'Configurazione del broker simulato: host, topic e formato eventi.',
+  'Contratto BSP (sola lettura): GPIO, timer, UART, watchdog e trasporto.',
+];
+
+function isLegacyReadme(content: string): boolean {
+  return LEGACY_README_MARKERS.some((marker) => content.includes(marker));
 }
 
 export function deriveProjectFiles(
@@ -191,7 +203,7 @@ export function deriveProjectFiles(
       : BROKER_CONFIG_HEADER;
   const existingReadme = existing?.['README.md'];
   const readme =
-    existingReadme && !existingReadme.includes('sim/led/state')
+    existingReadme && !isLegacyReadme(existingReadme)
       ? existingReadme
       : readmeForProject(hardware, firmwareVersion);
 

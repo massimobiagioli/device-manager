@@ -397,7 +397,7 @@ On Simulator load (`SimulatorPage.loadData`):
   riparazione dangling e resize; test UI per LED innestato senza fili, LED
   libero, LED solo collegato via filo, rilascio sui fori e drag successivo;
   test backend per holes valide, legacy e riferimenti invalidi; test assistente
-  per input/proposta con holes. Suite **118 frontend in 10 file** e **219
+  per input/proposta con holes. Suite **120 frontend in 11 file** e **219
   Python** verdi; lint/typecheck/build/base-path puliti.
 
 ## Resistenza assiale reale con bande colore (2026-12-18)
@@ -480,3 +480,13 @@ On Simulator load (`SimulatorPage.loadData`):
   test inspector per la nuova posizione LED (632,92). Suite **105 frontend in 10
   file** e **214 Python** verdi; ESLint/typecheck/build/base-path/ruff/format
   puliti.
+
+## README del progetto in italiano (2026-12-19)
+
+- `readmeForProject` e `FILE_DESCRIPTIONS` usano prosa italiana: niente
+  “startup/superloop/bare-metal/host/topic/payload/watchdog”; restano solo nomi
+  di file, identificatori di codice, sigle tecniche e etichette UI (`RUN`/`STOP`).
+- Il vecchio README generato automaticamente (marcatori legacy) viene
+  sostituito al caricamento con quello italiano aggiornato; un README modificato
+  dall’utente viene conservato. Test in `frontend/src/simulator/files.test.ts`.
+- Suite **120 frontend in 11 file** e **219 Python** verdi.
