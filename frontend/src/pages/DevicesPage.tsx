@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { apiErrorMessage, listDevices, listHardware } from '../api';
 import { DeviceStatusBadge, DeviceTypeBadge } from '../components/Badges';
 import { DataTable, type DataTableColumn } from '../components/DataTable';
-import { RefreshIcon } from '../components/Icons';
+import { ChevronRightIcon, RefreshIcon } from '../components/Icons';
+import { MqttMonitor } from '../components/MqttMonitor';
 import { formatDate, formatTime, hardwareLabel } from '../lib/format';
 import type {
   DeviceListItem,
@@ -33,6 +34,7 @@ export function DevicesPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [openMonitorId, setOpenMonitorId] = useState<string | null>(null);
   const hasLoadedRef = useRef(false);
   const requestIdRef = useRef(0);
 
@@ -131,6 +133,31 @@ export function DevicesPage() {
     return () => window.clearInterval(timer);
   }, [load]);
 
+  useEffect(() => {
+    setOpenMonitorId(null);
+  }, [
+    status,
+    online,
+    hardware,
+    firmware,
+    debouncedFirmware,
+    compatibility,
+    isVirtual,
+    sort.key,
+    sort.direction,
+    offset,
+  ]);
+
+  useEffect(() => {
+    if (
+      openMonitorId &&
+      data &&
+      !data.items.some((device) => device.id === openMonitorId)
+    ) {
+      setOpenMonitorId(null);
+    }
+  }, [data, openMonitorId]);
+
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
   const activeFilterCount = [status, online, hardware, firmware.trim(), compatibility, isVirtual].filter(Boolean).length;
@@ -192,6 +219,27 @@ export function DevicesPage() {
               {device.hardware_uid}
             </span>
           </div>
+          <button
+            type="button"
+            className="monitor-toggle"
+            aria-expanded={openMonitorId === device.id}
+            aria-controls={`mqtt-monitor-${device.id}`}
+            aria-label={`MQTT monitor: ${device.name}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              setOpenMonitorId((current) =>
+                current === device.id ? null : device.id,
+              );
+            }}
+          >
+            <span className="monitor-toggle-chev" aria-hidden="true">
+              <ChevronRightIcon />
+            </span>
+            <span>MQTT monitor</span>
+            {openMonitorId === device.id && (
+              <span className="monitor-live-dot" aria-hidden="true" />
+            )}
+          </button>
         </>
       ),
     },
@@ -435,6 +483,22 @@ export function DevicesPage() {
           caption="Elenco dispositivi, colonne ordinabili. Usa le intestazioni per ordinare."
           paginationLabel="Paginazione dispositivi"
           loading={loading}
+          isRowExpanded={(device) => openMonitorId === device.id}
+          renderExpandedRow={(device) => (
+            <div
+              id={`mqtt-monitor-${device.id}`}
+              className="mqtt-expanded-panel"
+            >
+              <MqttMonitor
+                deviceId={device.id}
+                deviceCode={device.hardware_uid}
+                deviceName={device.name}
+                hardware={device.hardware}
+                variant="inline"
+                enabled
+              />
+            </div>
+          )}
         />
       ) : null}
     </section>

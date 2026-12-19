@@ -19,6 +19,7 @@ from app.descriptor import RobotFileError, parse_robotfile
 from app.identity import sanitize_principal
 from app.logging import get_logger
 from app.messaging.envelope import Envelope
+from app.mqtt_monitor import record_mqtt_event
 from app.persistence.models import Command, Device, DeviceState, Message, RobotFileVersion
 from app.registry.service import authenticate_device
 from app.state.service import (
@@ -120,6 +121,24 @@ def _record_event_message(
         error=_store_error(error) if error is not None else None,
     )
     session.add(record)
+    raw_command_id = envelope.payload.get("command_id")
+    command_id = (
+        str(raw_command_id)[:64] if isinstance(raw_command_id, str) and raw_command_id else None
+    )
+    record_mqtt_event(
+        session,
+        device_id=device_id,
+        direction="in",
+        topic=envelope.topic,
+        kind=envelope.type,
+        channel=None,
+        payload=envelope.payload,
+        outcome=outcome,
+        error=error,
+        message_id=envelope.message_id,
+        command_id=command_id,
+        recorded_at=now,
+    )
     return record
 
 
@@ -335,12 +354,27 @@ def _precheck_command_event(
     device = session.get(Device, device_id)
     if device is None:
         session.rollback()
+        error = _error_detail("unauthorized", "Unknown device", "device_id")
+        record_mqtt_event(
+            session,
+            device_id=None,
+            direction="in",
+            topic=envelope.topic,
+            kind=envelope.type,
+            channel=None,
+            payload=envelope.payload,
+            outcome="rejected",
+            error=error,
+            message_id=envelope.message_id,
+            recorded_at=now,
+        )
+        session.commit()
         return (
             CommandEventResult(
                 status="rejected",
                 outcome="rejected",
                 device_id=device_id,
-                error=_error_detail("unauthorized", "Unknown device", "device_id"),
+                error=error,
             ),
             None,
             None,

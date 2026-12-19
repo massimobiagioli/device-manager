@@ -23,6 +23,7 @@ import type {
   HardwareListResponse,
   HealthResponse,
   MessageListResponse,
+  MqttMonitorHistoryResponse,
   ProblemDetails,
   SortOrder,
 } from './types';
@@ -237,6 +238,22 @@ export function listMessages(
 ): Promise<MessageListResponse> {
   return request<MessageListResponse>(
     `/api/v1/devices/${encodeURIComponent(id)}/messages${queryString(params)}`,
+  );
+}
+
+export function listMqttMonitor(
+  id: string,
+  params: { limit?: number; before_id?: string | number } = {},
+): Promise<MqttMonitorHistoryResponse> {
+  return request<MqttMonitorHistoryResponse>(
+    `/api/v1/devices/${encodeURIComponent(id)}/mqtt-monitor${queryString(params)}`,
+  );
+}
+
+export function mqttMonitorStreamUrl(id: string, afterId?: string | null): string {
+  const suffix = afterId ? `?after_id=${encodeURIComponent(afterId)}` : '';
+  return apiUrl(
+    `/api/v1/devices/${encodeURIComponent(id)}/mqtt-monitor/stream${suffix}`,
   );
 }
 

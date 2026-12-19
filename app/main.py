@@ -12,6 +12,7 @@ from app.api.catalog import router as catalog_router
 from app.api.commands import router as commands_router
 from app.api.devices import router as devices_router
 from app.api.errors import install_error_handlers
+from app.api.mqtt_monitor import router as mqtt_monitor_router
 from app.api.ops import router as ops_router
 from app.api.playbook import router as playbook_router
 from app.api.simulator import router as simulator_router
@@ -101,6 +102,7 @@ def create_app(
     install_security_middleware(application, settings)
     application.include_router(catalog_router)
     application.include_router(devices_router)
+    application.include_router(mqtt_monitor_router)
     application.include_router(commands_router)
     application.include_router(ops_router)
     application.include_router(simulator_router)

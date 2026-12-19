@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { ChevronLeftIcon, ChevronRightIcon, SortIcon } from './Icons';
 import { paginationSequence, type TableSortDirection } from '../lib/table';
 
@@ -27,6 +27,8 @@ interface DataTableProps<T> {
   paginationLabel: string;
   loading?: boolean;
   tableClassName?: string;
+  isRowExpanded?: (row: T) => boolean;
+  renderExpandedRow?: (row: T) => ReactNode;
 }
 
 export function DataTable<T>({
@@ -45,6 +47,8 @@ export function DataTable<T>({
   paginationLabel,
   loading = false,
   tableClassName = '',
+  isRowExpanded,
+  renderExpandedRow,
 }: DataTableProps<T>) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const currentPage = Math.min(Math.max(1, page), pageCount);
@@ -100,15 +104,25 @@ export function DataTable<T>({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={rowKey(row)}>
-                {columns.map((column) => (
-                  <td key={column.key} className={column.className}>
-                    {column.render(row)}
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {rows.map((row) => {
+              const expanded = isRowExpanded?.(row) ?? false;
+              return (
+                <Fragment key={rowKey(row)}>
+                  <tr className={`device-row${expanded ? ' is-open' : ''}`}>
+                    {columns.map((column) => (
+                      <td key={column.key} className={column.className}>
+                        {column.render(row)}
+                      </td>
+                    ))}
+                  </tr>
+                  {expanded && renderExpandedRow && (
+                    <tr className="monitor-row">
+                      <td colSpan={columns.length}>{renderExpandedRow(row)}</td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>

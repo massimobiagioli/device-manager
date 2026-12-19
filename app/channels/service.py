@@ -18,6 +18,7 @@ from app.config import Settings
 from app.descriptor import RobotFileError, parse_robotfile
 from app.logging import get_logger
 from app.messaging.envelope import Envelope
+from app.mqtt_monitor import record_mqtt_event
 from app.persistence.models import Device, DeviceState, Message, RobotFileVersion
 from app.registry.service import authenticate_device
 from app.state.service import touch_contact
@@ -71,7 +72,9 @@ def _record_message(
     now: datetime,
     outcome: str,
     error: dict[str, Any] | None = None,
+    payload: dict[str, Any] | None = None,
 ) -> Message:
+    event_payload = payload if payload is not None else envelope.payload
     record = Message(
         device_id=device_id,
         message_id=envelope.message_id,
@@ -79,12 +82,25 @@ def _record_message(
         kind=envelope.type,
         channel=envelope.channel,
         topic=envelope.topic,
-        payload=envelope.payload,
+        payload=event_payload,
         received_at=now,
         outcome=outcome,
         error=_store_error(error) if error is not None else None,
     )
     session.add(record)
+    record_mqtt_event(
+        session,
+        device_id=device_id,
+        direction="in",
+        topic=envelope.topic,
+        kind=envelope.type,
+        channel=envelope.channel,
+        payload=event_payload,
+        outcome=outcome,
+        error=error,
+        message_id=envelope.message_id,
+        recorded_at=now,
+    )
     return record
 
 
@@ -126,6 +142,21 @@ def ingest_channel_data(
     device = session.get(Device, device_id)
     if device is None:
         session.rollback()
+        error = _error_detail("unauthorized", "Unknown device", "device_id")
+        record_mqtt_event(
+            session,
+            device_id=None,
+            direction="in",
+            topic=envelope.topic,
+            kind=envelope.type,
+            channel=envelope.channel,
+            payload=envelope.payload,
+            outcome="rejected",
+            error=error,
+            message_id=envelope.message_id,
+            recorded_at=current,
+        )
+        session.commit()
         logger.warning(
             "channel data rejected: unknown device",
             extra={
@@ -141,7 +172,7 @@ def ingest_channel_data(
             outcome="rejected",
             device_id=device_id,
             channel=channel_name,
-            error=_error_detail("unauthorized", "Unknown device", "device_id"),
+            error=error,
         )
 
     auth_error = authenticate_device(session, envelope, settings, trusted=trusted)
@@ -318,6 +349,7 @@ def ingest_channel_data(
         envelope=envelope,
         now=current,
         outcome="ok",
+        payload=validated,
     )
     record.payload = validated
     try:

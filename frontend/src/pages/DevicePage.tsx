@@ -12,6 +12,7 @@ import {
 import { CommandForm } from '../components/CommandForm';
 import { CommandStatusBadge, DeviceStatusBadge, DeviceTypeBadge } from '../components/Badges';
 import { MessageDetails } from '../components/MessageDetails';
+import { MqttMonitor } from '../components/MqttMonitor';
 import { commandBlockMessage, deviceCommandBlockReason } from '../lib/deviceCommands';
 import { ChevronRightIcon, DownloadIcon } from '../components/Icons';
 import {
@@ -63,6 +64,8 @@ export function DevicePage() {
   const [robotfileText, setRobotfileText] = useState<string | null>(null);
   const [robotfileError, setRobotfileError] = useState<string | null>(null);
   const [robotfileLoading, setRobotfileLoading] = useState(false);
+  const [monitorOpen, setMonitorOpen] = useState(false);
+  const monitorTriggerRef = useRef<HTMLButtonElement>(null);
 
   const loadDevice = useCallback(async () => {
     try {
@@ -112,6 +115,7 @@ export function DevicePage() {
     setActionError(null);
     setActionMessage(null);
     setStatusConfirm(false);
+    setMonitorOpen(false);
     void loadDevice();
     void loadCommands();
   }, [id, loadDevice, loadCommands]);
@@ -477,6 +481,55 @@ export function DevicePage() {
         )
       )}
 
+
+      <section
+        className={`panel mqtt-panel detail-accordion${monitorOpen ? ' is-open' : ''}`}
+        aria-labelledby="mqtt-monitor-title"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && monitorOpen) {
+            setMonitorOpen(false);
+            monitorTriggerRef.current?.focus();
+          }
+        }}
+      >
+        <button
+          type="button"
+          className="mqtt-summary"
+          ref={monitorTriggerRef}
+          aria-expanded={monitorOpen}
+          aria-controls="device-mqtt-monitor-body"
+          onClick={() => setMonitorOpen((open) => !open)}
+        >
+          <span className="mqtt-summary-main">
+            <span id="mqtt-monitor-title" className="mqtt-summary-title">
+              MQTT monitor
+            </span>
+            <span className="mqtt-summary-meta">
+              Tutti i messaggi IN/OUT del dispositivo in tempo reale
+            </span>
+          </span>
+          <span className="accordion-affordance">
+            <span>{monitorOpen ? 'Nascondi flusso' : 'Mostra flusso'}</span>
+            <span className="accordion-chevron" aria-hidden="true">
+              <ChevronRightIcon />
+            </span>
+          </span>
+        </button>
+        <div
+          id="device-mqtt-monitor-body"
+          className="mqtt-body"
+          hidden={!monitorOpen}
+        >
+          <MqttMonitor
+            deviceId={device.id}
+            deviceCode={device.hardware_uid}
+            deviceName={device.name}
+            hardware={device.hardware}
+            variant="panel"
+            enabled={monitorOpen}
+          />
+        </div>
+      </section>
 
       <section className="panel robotfile-panel" aria-labelledby="robotfile-heading">
         <div className="section-header robotfile-header">

@@ -197,3 +197,23 @@ export interface ProblemDetails {
   code?: string;
   errors?: Array<{ code?: string; message?: string; path?: string; loc?: string[]; msg?: string }>;
 }
+
+
+export interface MqttMonitorEvent {
+  id: string;
+  direction: 'in' | 'out';
+  topic: string;
+  kind: string | null;
+  channel: string | null;
+  payload: unknown;
+  outcome: string;
+  error: string | null;
+  message_id: string | null;
+  command_id: string | null;
+  recorded_at: string;
+}
+
+export interface MqttMonitorHistoryResponse {
+  items: MqttMonitorEvent[];
+  has_more: boolean;
+}

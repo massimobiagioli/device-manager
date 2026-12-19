@@ -18,6 +18,7 @@ from app.config import Settings
 from app.logging import get_logger, sanitize_text
 from app.messaging.mqtt import MqttPublisher
 from app.messaging.rabbitmq import Delivery
+from app.mqtt_monitor import record_mqtt_event
 from app.persistence.models import Command, Device
 
 logger = get_logger(__name__)
@@ -110,14 +111,44 @@ def dispatch_command(
         )
 
     payload = command_payload(command)
+    topic = command_topic(command.device_id)
+    command_id = command.id
+    device_id = command.device_id
     try:
-        publisher.publish(command_topic(command.device_id), payload, qos=1)
+        publisher.publish(topic, payload, qos=1)
         command.status = "sent"
         command.sent_at = current
         command.attempts = max(0, command.attempts) + 1
+        record_mqtt_event(
+            session,
+            device_id=device_id,
+            direction="out",
+            topic=topic,
+            kind="command",
+            payload=payload,
+            outcome="sent",
+            command_id=str(command_id),
+            recorded_at=current,
+        )
         session.commit()
-    except Exception:
+    except Exception as exc:
         session.rollback()
+        try:
+            record_mqtt_event(
+                session,
+                device_id=device_id,
+                direction="out",
+                topic=topic,
+                kind="command",
+                payload=payload,
+                outcome="failed",
+                error=sanitize_text(f"{type(exc).__name__}: {exc}")[:300],
+                command_id=str(command_id),
+                recorded_at=current,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
         raise
     logger.info(
         "command sent",

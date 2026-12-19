@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections import OrderedDict
 from datetime import datetime
 from typing import Any
@@ -24,6 +25,8 @@ from app.messaging.envelope import (
 from app.messaging.errors import EnvelopeError
 from app.messaging.mqtt import MqttPublisher
 from app.messaging.rabbitmq import Delivery, QueueOps
+from app.mqtt_monitor import record_mqtt_event
+from app.persistence.models import Device
 from app.registry.service import enroll, heartbeat, register_device
 from app.registry.tokens import verify_device_token
 
@@ -177,6 +180,9 @@ class IngestWorker:
                         "error_code": "rate_limited",
                     },
                 )
+                self._record_inbound_rejection(
+                    envelope, now, "rate_limited: enrollment rate limit exceeded"
+                )
                 return
         elif envelope.device_id is not None and self._token_authentic(envelope):
             # Only authenticated uplinks consume the device bucket; invalid or
@@ -192,6 +198,9 @@ class IngestWorker:
                         "message_type": envelope.type,
                         "error_code": "rate_limited",
                     },
+                )
+                self._record_inbound_rejection(
+                    envelope, now, "rate_limited: device rate limit exceeded"
                 )
                 return
         if envelope.type == "enroll":
@@ -217,6 +226,9 @@ class IngestWorker:
                     "error_code": "unsupported_message_type",
                 },
             )
+            self._record_inbound_rejection(
+                envelope, now, f"unsupported_message_type: {envelope.type}"
+            )
 
     def _token_authentic(self, envelope: Envelope) -> bool:
         """Check device token before charging its rate-limit bucket."""
@@ -226,6 +238,60 @@ class IngestWorker:
             return False
         with self.session_factory() as session:
             return verify_device_token(session, envelope.device_id, envelope.device_token)
+
+    def _record_outbound(
+        self,
+        *,
+        device_id: Any,
+        topic: str,
+        kind: str,
+        payload: dict[str, Any],
+        message_id: Any,
+        outcome: str,
+        error: Exception | None = None,
+    ) -> None:
+        with self.session_factory() as session:
+            resolved_device_id = None
+            if isinstance(device_id, uuid.UUID) or isinstance(device_id, str):
+                try:
+                    candidate = uuid.UUID(str(device_id))
+                except ValueError:
+                    candidate = None
+                if candidate is not None and session.get(Device, candidate) is not None:
+                    resolved_device_id = candidate
+            record_mqtt_event(
+                session,
+                device_id=resolved_device_id,
+                direction="out",
+                topic=topic,
+                kind=kind,
+                payload=payload,
+                outcome=outcome,
+                error=f"{type(error).__name__}: {error}" if error is not None else None,
+                message_id=message_id if isinstance(message_id, uuid.UUID) else None,
+                recorded_at=self.clock(),
+            )
+            session.commit()
+
+    def _record_inbound_rejection(self, envelope: Envelope, now: datetime, message: str) -> None:
+        with self.session_factory() as session:
+            device_id = envelope.device_id
+            if device_id is not None and session.get(Device, device_id) is None:
+                device_id = None
+            record_mqtt_event(
+                session,
+                device_id=device_id,
+                direction="in",
+                topic=envelope.topic,
+                kind=envelope.type,
+                channel=envelope.channel,
+                payload=envelope.payload,
+                outcome="rejected",
+                error=message,
+                message_id=envelope.message_id,
+                recorded_at=now,
+            )
+            session.commit()
 
     def _handle_enroll(self, envelope: Envelope, now: datetime) -> None:
         with self.session_factory() as session:
@@ -253,7 +319,27 @@ class IngestWorker:
             payload = enroll_ack_rejected(result.error)
         else:
             return
-        self.publisher.publish(result.reply_topic, payload, qos=1)
+        try:
+            self.publisher.publish(result.reply_topic, payload, qos=1)
+        except Exception as exc:
+            self._record_outbound(
+                device_id=result.device_id,
+                topic=result.reply_topic,
+                kind="enroll_ack",
+                payload=payload,
+                message_id=envelope.message_id,
+                outcome="failed",
+                error=exc,
+            )
+            raise
+        self._record_outbound(
+            device_id=result.device_id,
+            topic=result.reply_topic,
+            kind="enroll_ack",
+            payload=payload,
+            message_id=envelope.message_id,
+            outcome="sent",
+        )
         logger.info(
             "enrollment handled",
             extra={
@@ -278,7 +364,27 @@ class IngestWorker:
             payload = register_ack(status="accepted", descriptor_id=result.descriptor_id)
         else:
             payload = register_ack(status="rejected", error=result.error)
-        self.publisher.publish(topic, payload, qos=1)
+        try:
+            self.publisher.publish(topic, payload, qos=1)
+        except Exception as exc:
+            self._record_outbound(
+                device_id=result.device_id or envelope.device_id,
+                topic=topic,
+                kind="register_ack",
+                payload=payload,
+                message_id=envelope.message_id,
+                outcome="failed",
+                error=exc,
+            )
+            raise
+        self._record_outbound(
+            device_id=result.device_id or envelope.device_id,
+            topic=topic,
+            kind="register_ack",
+            payload=payload,
+            message_id=envelope.message_id,
+            outcome="sent",
+        )
         logger.info(
             "registration handled",
             extra={

@@ -9,6 +9,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     ForeignKey,
     Index,
     Integer,
@@ -18,6 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     false,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -166,6 +168,60 @@ class Message(Base):
     received_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
     outcome: Mapped[str] = mapped_column(String(16), nullable=False)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class MqttEvent(Base):
+    """Append-only log of MQTT traffic from and to devices (monitor widget)."""
+
+    __tablename__ = "mqtt_events"
+    __table_args__ = (
+        CheckConstraint("direction IN ('in', 'out')", name="ck_mqtt_events_direction"),
+        CheckConstraint(
+            "outcome IN ('ok', 'rejected', 'sent', 'failed')",
+            name="ck_mqtt_events_outcome",
+        ),
+        Index("ix_mqtt_events_device_id_id", "device_id", "id"),
+        Index("ix_mqtt_events_recorded_at", "recorded_at"),
+        Index(
+            "uq_mqtt_events_inbound_message",
+            "device_id",
+            "message_id",
+            "direction",
+            unique=True,
+            sqlite_where=text("message_id IS NOT NULL AND direction = 'in'"),
+            postgresql_where=text("message_id IS NOT NULL AND direction = 'in'"),
+        ),
+        Index(
+            "uq_mqtt_events_out_command",
+            "command_id",
+            "direction",
+            "kind",
+            unique=True,
+            sqlite_where=text("command_id IS NOT NULL AND direction = 'out'"),
+            postgresql_where=text("command_id IS NOT NULL AND direction = 'out'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    )
+    device_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("devices.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    direction: Mapped[str] = mapped_column(String(3), nullable=False)
+    topic: Mapped[str] = mapped_column(String(255), nullable=False)
+    kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    channel: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    payload: Mapped[object | None] = mapped_column(JSON, nullable=True)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False, default="ok")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    message_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    command_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
 
 
 class MessageRollupHourly(Base):

@@ -21,6 +21,7 @@ from app.descriptor.models import RobotFile
 from app.identity import sanitize_principal
 from app.logging import get_logger
 from app.messaging.envelope import Envelope
+from app.mqtt_monitor import record_mqtt_event
 from app.persistence.models import (
     Device,
     DeviceCredential,
@@ -201,6 +202,19 @@ def _record_rejected(
         error=_store_error(error),
     )
     session.add(record)
+    record_mqtt_event(
+        session,
+        device_id=device_id,
+        direction="in",
+        topic=envelope.topic,
+        kind=envelope.type,
+        channel=envelope.channel,
+        payload=_sanitized_payload(envelope),
+        outcome="rejected",
+        error=error,
+        message_id=envelope.message_id,
+        recorded_at=now,
+    )
     return record
 
 
@@ -225,6 +239,18 @@ def _record_ok(
         error=None,
     )
     session.add(record)
+    record_mqtt_event(
+        session,
+        device_id=device_id,
+        direction="in",
+        topic=envelope.topic,
+        kind=envelope.type,
+        channel=envelope.channel,
+        payload=envelope.payload,
+        outcome="ok",
+        message_id=envelope.message_id,
+        recorded_at=now,
+    )
     return record
 
 
@@ -538,6 +564,20 @@ def register_device(
     if device is None:
         error = _error_detail("unauthorized", "Unknown device", "device_id")
         session.rollback()
+        record_mqtt_event(
+            session,
+            device_id=None,
+            direction="in",
+            topic=envelope.topic,
+            kind=envelope.type,
+            channel=envelope.channel,
+            payload=envelope.payload,
+            outcome="rejected",
+            error=error,
+            message_id=envelope.message_id,
+            recorded_at=current,
+        )
+        session.commit()
         logger.warning(
             "registration rejected: unknown device",
             extra={
@@ -828,6 +868,20 @@ def heartbeat(
     if device is None:
         error = _error_detail("unauthorized", "Unknown device", "device_id")
         session.rollback()
+        record_mqtt_event(
+            session,
+            device_id=None,
+            direction="in",
+            topic=envelope.topic,
+            kind=envelope.type,
+            channel=envelope.channel,
+            payload=envelope.payload,
+            outcome="rejected",
+            error=error,
+            message_id=envelope.message_id,
+            recorded_at=current,
+        )
+        session.commit()
         logger.warning(
             "heartbeat rejected: unknown device",
             extra={

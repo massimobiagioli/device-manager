@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from alembic import command
 from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session
@@ -25,6 +27,7 @@ EXPECTED_TABLES = {
     "hardware",
     "message_rollup_hourly",
     "messages",
+    "mqtt_events",
     "robotfiles",
     "simulator_devices",
     "simulator_playbooks",
@@ -312,5 +315,111 @@ def test_migration_0012_backfills_is_virtual_and_downgrades(tmp_path) -> None:
             )
             assert rows["legacy-sim-01"] in (True, 1)
             assert rows["mock-test-001"] in (False, 0)
+    finally:
+        engine.dispose()
+
+
+def test_migration_0013_backfills_mqtt_events_and_downgrades(tmp_path) -> None:
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{tmp_path / 'mqtt.db'}",
+        run_migrations_on_startup=False,
+    )
+    config = build_alembic_config(settings)
+    command.upgrade(config, "0012_device_is_virtual")
+    engine = create_db_engine(settings)
+    device_hex = "88888888888848888888888888888801"
+    message_hex = "99999999999949999999999999999901"
+    command_hex = "aaaaaaaaaaaa4aaa8aaaaaaaaaaaaa01"
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO devices (id, hardware_uid, name, hardware, firmware_version, "
+                    "status, active_descriptor_id, enrolled_at, last_seen_at, "
+                    "compatibility_disabled, is_virtual, created_at, updated_at) VALUES "
+                    "(:id, 'mqtt-legacy-001', 'Legacy MQTT', 'MOCK', '1.0.0', 'active', "
+                    "NULL, '2026-12-18 10:00:00', NULL, 0, 0, "
+                    "'2026-12-18 10:00:00', '2026-12-18 10:00:00')"
+                ),
+                {"id": device_hex},
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO messages (id, device_id, message_id, dedupe_key, kind, "
+                    "channel, topic, payload, received_at, outcome, error) VALUES "
+                    "(1, :device_id, :message_id, :dedupe, 'channel_data', 'telemetry', "
+                    "'dm/v1/' || :device_str || '/up/channel/telemetry', "
+                    ":payload, '2026-12-18 10:01:00', 'ok', NULL)"
+                ),
+                {
+                    "device_id": device_hex,
+                    "message_id": message_hex,
+                    "dedupe": f"{device_hex}:{message_hex}",
+                    "device_str": "88888888-8888-4888-8888-888888888801",
+                    "payload": json.dumps({"temperature": 21.5, "password": "legacy-secret"}),
+                },
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO commands (id, device_id, descriptor_id, name, params, status, "
+                    "issued_by, issued_at, sent_at, acked_at, completed_at, expires_at, "
+                    "result, error, attempts, dispatch_attempts, late_result, "
+                    "late_result_at, retry_of_id) VALUES "
+                    "(:id, :device_id, NULL, 'set_relay', :params, 'sent', 'operator', "
+                    "'2026-12-18 10:02:00', '2026-12-18 10:02:01', NULL, NULL, "
+                    "'2026-12-18 10:02:10', NULL, NULL, 1, 1, NULL, NULL, NULL)"
+                ),
+                {
+                    "id": command_hex,
+                    "device_id": device_hex,
+                    "params": json.dumps({"on": True, "token": "command-secret"}),
+                },
+            )
+
+        command.upgrade(config, "head")
+        with engine.connect() as connection:
+            rows = (
+                connection.execute(
+                    text(
+                        "SELECT direction, kind, outcome, payload, message_id, command_id, topic, "
+                        "error FROM mqtt_events ORDER BY id ASC"
+                    )
+                )
+                .mappings()
+                .all()
+            )
+            assert len(rows) == 2
+            inbound, outbound = rows
+            assert inbound["direction"] == "in"
+            assert inbound["kind"] == "channel_data"
+            assert inbound["outcome"] == "ok"
+            inbound_payload = json.loads(inbound["payload"])
+            assert inbound_payload["temperature"] == 21.5
+            assert inbound_payload["password"] == "********"
+            assert "legacy-secret" not in inbound["payload"]
+            assert inbound["message_id"] is not None
+            assert outbound["direction"] == "out"
+            assert outbound["kind"] == "command"
+            assert outbound["outcome"] == "sent"
+            assert outbound["command_id"] == "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01"
+            assert outbound["topic"].endswith("/down/command")
+            outbound_payload = json.loads(outbound["payload"])
+            assert outbound_payload["name"] == "set_relay"
+            assert outbound_payload["params"]["on"] is True
+            assert outbound_payload["params"]["token"] == "********"
+            assert "command-secret" not in outbound["payload"]
+            indexes = {index["name"] for index in inspect(engine).get_indexes("mqtt_events")}
+            assert {
+                "ix_mqtt_events_device_id_id",
+                "ix_mqtt_events_recorded_at",
+                "uq_mqtt_events_inbound_message",
+                "uq_mqtt_events_out_command",
+            } <= indexes
+
+        command.downgrade(config, "0012_device_is_virtual")
+        assert "mqtt_events" not in inspect(engine).get_table_names()
+        command.upgrade(config, "head")
+        assert "mqtt_events" in inspect(engine).get_table_names()
     finally:
         engine.dispose()
