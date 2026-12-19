@@ -207,6 +207,93 @@ def _circuit_errors(circuit: dict[str, Any], hardware: str) -> list[str]:
                     or not (-10000 <= float(bx) <= 10000 and -10000 <= float(by) <= 10000)
                 ):
                     errors.append(f"Filo {label}: coordinate piega non valide.")
+
+    seen_component_board: dict[str, str] = {}
+    seen_component_pins: set[str] = set()
+    for breadboard_id, raw in by_id.items():
+        if raw.get("kind") != "breadboard":
+            continue
+        holes = raw.get("holes")
+        if holes is None:
+            continue
+        label = f"Breadboard `{breadboard_id}`"
+        if not isinstance(holes, list):
+            errors.append(f"{label}: `holes` deve essere una lista.")
+            continue
+        board_props = raw.get("properties") if isinstance(raw.get("properties"), dict) else {}
+        valid_hole_ids = set(breadboard_ports_for(board_props))  # type: ignore[arg-type]
+        seen_hole_ids: set[str] = set()
+        for index, hole in enumerate(holes):
+            hole_label = f"{label} foro #{index + 1}"
+            if not isinstance(hole, dict):
+                errors.append(f"{hole_label}: foro non valido.")
+                continue
+            hole_id = hole.get("id")
+            if not isinstance(hole_id, str) or not hole_id:
+                errors.append(f"{hole_label}: `id` mancante.")
+                continue
+            canonical_hole = hole_id.upper()
+            if canonical_hole not in valid_hole_ids:
+                errors.append(
+                    f"{hole_label}: foro `{hole_id}` inesistente sulla breadboard "
+                    f"`{breadboard_id}`."
+                )
+                continue
+            if canonical_hole in seen_hole_ids:
+                errors.append(f"{hole_label}: foro duplicato `{hole_id}`.")
+                continue
+            seen_hole_ids.add(canonical_hole)
+            occupant = hole.get("occupant")
+            if occupant is None:
+                continue
+            if not isinstance(occupant, dict):
+                errors.append(f"{hole_label}: occupant non valido.")
+                continue
+            component_id = occupant.get("componentId")
+            port_id = occupant.get("portId")
+            target = by_id.get(component_id) if isinstance(component_id, str) else None
+            if target is None:
+                errors.append(
+                    f"{hole_label}: occupant con componente inesistente `{component_id}`."
+                )
+                continue
+            target_kind = target.get("kind")
+            if target_kind in ("board", "breadboard"):
+                errors.append(
+                    f"{hole_label}: il componente `{component_id}` non può occupare un foro "
+                    "(board e breadboard non sono innestabili)."
+                )
+                continue
+            allowed_pins = COMPONENT_PORTS.get(str(target_kind), ())
+            if not isinstance(port_id, str) or port_id not in allowed_pins:
+                errors.append(
+                    f"{hole_label}: pin `{port_id}` inesistente sul componente "
+                    f"`{component_id}` ({target_kind})."
+                )
+                continue
+            mounted_on = seen_component_board.get(str(component_id))
+            if mounted_on is not None and mounted_on != breadboard_id:
+                errors.append(
+                    f"{hole_label}: il componente `{component_id}` è già innestato su "
+                    f"un'altra breadboard (`{mounted_on}`)."
+                )
+                continue
+            pin_key = f"{component_id}:{port_id}"
+            if pin_key in seen_component_pins:
+                errors.append(
+                    f"{hole_label}: il pin `{component_id}:{port_id}` occupa già un altro foro."
+                )
+                continue
+            seen_component_board[str(component_id)] = str(breadboard_id)
+            seen_component_pins.add(pin_key)
+        missing = sorted(valid_hole_ids - seen_hole_ids)
+        if missing:
+            preview = ", ".join(missing[:8]) + (
+                f" … (+{len(missing) - 8})" if len(missing) > 8 else ""
+            )
+            errors.append(
+                f"{label}: collezione `holes` incompleta; mancano {len(missing)} fori ({preview})."
+            )
     return errors
 
 

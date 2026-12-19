@@ -365,31 +365,40 @@ On Simulator load (`SimulatorPage.loadData`):
 
 ## Trascinamento solidale della breadboard (2026-12-18)
 
-> **Regola superata dalla specifica E-R (2026-12-18):** il criterio wire-only
-> descritto sotto è un difetto di modellazione. La regola vincolante è in
-> [`breadboard-er-model.md`](breadboard-er-model.md): la breadboard possiede una
-> collezione di fori, ogni foro può riferire una pin esterna di componente, e il
-> gruppo di spostamento è dato solo dai componenti innestati nei fori (più la
-> breadboard); i fili sono collegamenti elettrici e si tendono, non aggiungono
-> componenti al gruppo.
+> **Modello vincolante E-R (2026-12-18):** la regola wire-only precedente è
+> superata da [`breadboard-er-model.md`](breadboard-er-model.md). La breadboard
+> possiede la collezione completa `holes`; ogni foro ha al più un occupant
+> `{componentId, portId}` verso un componente esterno. Il gruppo di spostamento
+> è esattamente breadboard + componenti innestati nei suoi fori; i fili restano
+> collegamenti elettrici e non aggiungono componenti al gruppo.
 
-- Quando si trascina una breadboard, `breadboardMoveGroupIds` calcola il gruppo
-  collegato tramite i fili: breadboard, componenti collegati direttamente ai suoi
-  pin e componenti collegati transitivamente attraverso altri componenti non-board.
-  Le board microcontroller (ESP8266, RPI_PICO, MOCK) restano ferme, perché sono
-  collegate tramite jumper e non fanno parte del gruppo trascinato.
-- Tutti i componenti del gruppo si spostano insieme con lo stesso delta snapped
-  sulla griglia da 10 px; i fili interni al gruppo aggiornano gli endpoint e le
-  pieghe (`bends`) vengono traslate dello stesso delta, mantenendo la forma.
-  I fili verso componenti/board esterni restano agganciati e si allungano.
-- Il comportamento si applica solo al trascinamento della breadboard; il
-  trascinamento di un singolo componente continua a spostare solo quel componente.
-- Test: unit test `breadboardMoveGroupIds` (gruppo diretto/transitivo, board
-  esclusa) e test UI di trascinamento breadboard che verifica posizioni di
-  breadboard, resistenza, LED e pulsante, board invariata, piega interna traslata
-  e piega esterna invariata. Suite **100 frontend in 10 file** verde;
-  lint/typecheck/build/base-path puliti.
-
+- **Collezione fori**: `materializeBreadboardHoles` genera un foro per ogni
+  chiave fisica (R x C + 4 binari) con `id`, `area`, `row`/`column` o
+  `rail`/`index` e `occupant`. `breadboardHoles`, `holeById`,
+  `mountedComponentIds` e `componentMount` espongono il modello; i progetti
+  legacy senza `holes` vengono normalizzati con tutti i fori vuoti, mentre
+  occupant dangling/duplicati vengono rimossi.
+- **Operazioni atomiche**: `seatComponent` valida pin/fori liberi e riferimenti
+  e aggiorna i fori solo se tutto è valido; `unseatComponent` rimuove i
+  riferimenti di un componente. Al drag di un componente non-breadboard i suoi
+  occupant vengono staccati; al rilascio `autoSeatComponent` calcola i fori
+  vicini ai pin (tolleranza 10 px), allinea il componente e lo riaggancia se
+  i fori sono liberi. Il drag di una breadboard muove solo i componenti
+  referenziati dai suoi fori; board, altre breadboard e componenti collegati
+  solo via filo restano fermi (i fili si tendono).
+- **Persistenza e validazione**: le `holes` viaggiano dentro i componenti
+  breadboard in localStorage e nelle API del simulatore; il backend valida
+  collezione completa, ID foro noti/univoci, occupant esistenti e montabili, pin
+  validi, nessun pin duplicato e nessun componente su due breadboard. Gli
+  schemi dell'assistente accettano `holes` opzionali e i progetti senza `holes`
+  restano validi.
+- **Test**: unit test per materializzazione fori, seat/unseat atomico, mount
+  derivato, gruppo solo-innestati (wire-only escluso), migrazione legacy,
+  riparazione dangling e resize; test UI per LED innestato senza fili, LED
+  libero, LED solo collegato via filo, rilascio sui fori e drag successivo;
+  test backend per holes valide, legacy e riferimenti invalidi; test assistente
+  per input/proposta con holes. Suite **118 frontend in 10 file** e **219
+  Python** verdi; lint/typecheck/build/base-path puliti.
 
 ## Resistenza assiale reale con bande colore (2026-12-18)
 

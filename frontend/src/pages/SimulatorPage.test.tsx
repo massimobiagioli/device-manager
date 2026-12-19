@@ -2185,8 +2185,310 @@ describe('Feedback Pulsantiera, LED, broker e file progetto', () => {
 });
 
 
-describe('Trascinamento breadboard con componenti collegati', () => {
-  it('muove con la breadboard tutti i componenti collegati e le pieghe dei fili interni, lasciando ferma la board', async () => {
+describe('Trascinamento breadboard con componenti innestati', () => {
+  function breadboardProps() {
+    return {
+      breadboardColor: 'white',
+      rows: 10,
+      columns: 30,
+      orientation: 'horizontal',
+      showLabels: true,
+    };
+  }
+
+  function storedHoleOccupant(
+    stored: {
+      components?: Array<{
+        id: string;
+        holes?: Array<{
+          id: string;
+          occupant?: { componentId: string; portId: string } | null;
+        }>;
+      }>;
+    },
+    holeId: string,
+  ) {
+    return stored.components
+      ?.find((item) => item.id === 'breadboard-1')
+      ?.holes?.find((hole) => hole.id === holeId)?.occupant;
+  }
+
+  it('muove solo breadboard e componenti innestati senza fili, lasciando fermi board e componenti solo collegati via filo', async () => {
+    const project = {
+      name: 'Circuito con componenti innestati',
+      hardware: 'ESP8266',
+      firmwareVersion: '1.0.0',
+      language: 'c',
+      code: C_CODE,
+      components: [
+        {
+          id: 'board-1',
+          kind: 'board',
+          x: 30,
+          y: 70,
+          rotation: 0,
+          label: 'ESP8266',
+          hardware: 'ESP8266',
+          properties: {},
+        },
+        {
+          id: 'breadboard-1',
+          kind: 'breadboard',
+          x: 300,
+          y: 70,
+          rotation: 0,
+          label: 'Breadboard',
+          properties: breadboardProps(),
+          holes: [
+            {
+              id: 'A1',
+              area: 'terminal',
+              row: 1,
+              column: 1,
+              occupant: { componentId: 'led-mounted', portId: 'a' },
+            },
+            {
+              id: 'A3',
+              area: 'terminal',
+              row: 1,
+              column: 3,
+              occupant: { componentId: 'led-mounted', portId: 'k' },
+            },
+          ],
+        },
+        {
+          id: 'led-mounted',
+          kind: 'led',
+          x: 314,
+          y: 42,
+          rotation: 0,
+          label: 'LED innestato',
+          properties: { color: 'red' },
+        },
+        {
+          id: 'led-free',
+          kind: 'led',
+          x: 900,
+          y: 500,
+          rotation: 0,
+          label: 'LED libero',
+          properties: { color: 'blue' },
+        },
+        {
+          id: 'led-wired',
+          kind: 'led',
+          x: 700,
+          y: 500,
+          rotation: 0,
+          label: 'LED solo filato',
+          properties: { color: 'green' },
+        },
+      ],
+      wires: [
+        {
+          id: 'wire-bb-wired',
+          from: { componentId: 'breadboard-1', portId: 'B10' },
+          to: { componentId: 'led-wired', portId: 'a' },
+          color: '#0b5cad',
+        },
+        {
+          id: 'wire-board-wired',
+          from: { componentId: 'board-1', portId: 'D4' },
+          to: { componentId: 'led-wired', portId: 'k' },
+          color: '#16a34a',
+        },
+      ],
+      virtualDeviceId: null,
+    };
+    window.localStorage.setItem(
+      'device-manager.simulator.project.v1',
+      JSON.stringify(project),
+    );
+    makeFetch();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const svg = container.querySelector('.sim-svg') as SVGSVGElement;
+    mockSvgRect(svg);
+    const wireBefore = container
+      .querySelector('[data-wire-id="wire-bb-wired"] path')
+      ?.getAttribute('d');
+    const breadboard = container.querySelector(
+      '[data-component-id="breadboard-1"]',
+    ) as SVGGElement;
+    const start = portCentre(container, 'breadboard-1', 'A1');
+    fireEvent.pointerDown(breadboard, { button: 0, clientX: start.x, clientY: start.y });
+    fireEvent.pointerMove(svg, { clientX: start.x + 100, clientY: start.y + 60 });
+    fireEvent.pointerUp(svg);
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as {
+        components?: Array<{
+          id: string;
+          x: number;
+          y: number;
+          holes?: Array<{
+            id: string;
+            occupant?: { componentId: string; portId: string } | null;
+          }>;
+        }>;
+      };
+      const position = (id: string) => {
+        const component = stored.components?.find((item) => item.id === id);
+        return [component?.x, component?.y];
+      };
+      expect(position('breadboard-1')).toEqual([400, 130]);
+      expect(position('led-mounted')).toEqual([414, 102]);
+      expect(position('led-free')).toEqual([900, 500]);
+      expect(position('led-wired')).toEqual([700, 500]);
+      expect(position('board-1')).toEqual([30, 70]);
+      expect(storedHoleOccupant(stored, 'A1')).toEqual({
+        componentId: 'led-mounted',
+        portId: 'a',
+      });
+      expect(storedHoleOccupant(stored, 'A3')).toEqual({
+        componentId: 'led-mounted',
+        portId: 'k',
+      });
+      expect(
+        stored.components
+          ?.find((item) => item.id === 'breadboard-1')
+          ?.holes?.some((hole) => hole.occupant?.componentId === 'led-wired'),
+      ).toBe(false);
+    });
+    expect(
+      container
+        .querySelector('[data-component-id="led-wired"]')
+        ?.getAttribute('transform'),
+    ).toContain('translate(700 500)');
+    expect(
+      container.querySelector('[data-wire-id="wire-bb-wired"] path')?.getAttribute('d'),
+    ).not.toBe(wireBefore);
+  });
+
+  it('registra il legame al rilascio sui fori, allinea i pin e poi sposta il componente con la breadboard', async () => {
+    const project = {
+      name: 'Circuito per rilascio',
+      hardware: 'ESP8266',
+      firmwareVersion: '1.0.0',
+      language: 'c',
+      code: C_CODE,
+      components: [
+        {
+          id: 'board-1',
+          kind: 'board',
+          x: 30,
+          y: 70,
+          rotation: 0,
+          label: 'ESP8266',
+          hardware: 'ESP8266',
+          properties: {},
+        },
+        {
+          id: 'breadboard-1',
+          kind: 'breadboard',
+          x: 300,
+          y: 70,
+          rotation: 0,
+          label: 'Breadboard',
+          properties: breadboardProps(),
+        },
+        {
+          id: 'led-free',
+          kind: 'led',
+          x: 900,
+          y: 500,
+          rotation: 0,
+          label: 'LED libero',
+          properties: { color: 'blue' },
+        },
+      ],
+      wires: [],
+      virtualDeviceId: null,
+    };
+    window.localStorage.setItem(
+      'device-manager.simulator.project.v1',
+      JSON.stringify(project),
+    );
+    makeFetch();
+    const { container } = renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const svg = container.querySelector('.sim-svg') as SVGSVGElement;
+    mockSvgRect(svg);
+    const freeLed = container.querySelector(
+      '[data-component-id="led-free"]',
+    ) as SVGGElement;
+    fireEvent.pointerDown(freeLed, { button: 0, clientX: 935, clientY: 545 });
+    fireEvent.pointerMove(svg, { clientX: 349, clientY: 87 });
+    fireEvent.pointerUp(svg);
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as {
+        components?: Array<{
+          id: string;
+          x: number;
+          y: number;
+          holes?: Array<{
+            id: string;
+            occupant?: { componentId: string; portId: string } | null;
+          }>;
+        }>;
+      };
+      expect(stored.components?.find((item) => item.id === 'led-free')).toMatchObject({
+        x: 314,
+        y: 42,
+      });
+      expect(storedHoleOccupant(stored, 'A1')).toEqual({
+        componentId: 'led-free',
+        portId: 'a',
+      });
+      expect(storedHoleOccupant(stored, 'A3')).toEqual({
+        componentId: 'led-free',
+        portId: 'k',
+      });
+    });
+    const breadboard = container.querySelector(
+      '[data-component-id="breadboard-1"]',
+    ) as SVGGElement;
+    const start = portCentre(container, 'breadboard-1', 'A1');
+    fireEvent.pointerDown(breadboard, { button: 0, clientX: start.x, clientY: start.y });
+    fireEvent.pointerMove(svg, { clientX: start.x + 50, clientY: start.y + 40 });
+    fireEvent.pointerUp(svg);
+    await waitFor(() => {
+      const stored = JSON.parse(
+        window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+      ) as {
+        components?: Array<{
+          id: string;
+          x: number;
+          y: number;
+          holes?: Array<{
+            id: string;
+            occupant?: { componentId: string; portId: string } | null;
+          }>;
+        }>;
+      };
+      const position = (id: string) => {
+        const component = stored.components?.find((item) => item.id === id);
+        return [component?.x, component?.y];
+      };
+      expect(position('breadboard-1')).toEqual([350, 110]);
+      expect(position('led-free')).toEqual([364, 82]);
+      expect(storedHoleOccupant(stored, 'A1')).toEqual({
+        componentId: 'led-free',
+        portId: 'a',
+      });
+      expect(storedHoleOccupant(stored, 'A3')).toEqual({
+        componentId: 'led-free',
+        portId: 'k',
+      });
+    });
+  });
+});
+
+describe('Trascinamento breadboard con componenti solo collegati via filo', () => {
+  it('lascia fermi i componenti non innestati e le pieghe, allungando i fili', async () => {
     const circuitProject = {
       name: 'Circuito breadboard',
       hardware: 'ESP8266',
@@ -2237,24 +2539,24 @@ describe('Trascinamento breadboard con componenti collegati', () => {
         return [component?.x, component?.y];
       };
       expect(position('breadboard-1')).toEqual([400, 130]);
-      expect(position('resistor-1')).toEqual([950, 240]);
-      expect(position('led-1')).toEqual([1140, 220]);
-      expect(position('button-1')).toEqual([620, 490]);
+      expect(position('resistor-1')).toEqual([850, 180]);
+      expect(position('led-1')).toEqual([1040, 160]);
+      expect(position('button-1')).toEqual([520, 430]);
       expect(position('board-1')).toEqual([30, 70]);
-      const internalBend = stored.wires
+      const bend = stored.wires
         ?.find((wire) => wire.id === 'wire-res-bb')
-        ?.bends?.find((bend) => bend.id === 'b-internal');
-      expect(internalBend).toMatchObject({ x: 800, y: 260 });
+        ?.bends?.find((item) => item.id === 'b-internal');
+      expect(bend).toMatchObject({ x: 700, y: 200 });
       const externalBend = stored.wires
         ?.find((wire) => wire.id === 'wire-board-res')
-        ?.bends?.find((bend) => bend.id === 'b-external');
+        ?.bends?.find((bendItem) => bendItem.id === 'b-external');
       expect(externalBend).toMatchObject({ x: 120, y: 40 });
     });
     expect(
       container
         .querySelector('[data-component-id="resistor-1"]')
         ?.getAttribute('transform'),
-    ).toContain('translate(950 240)');
+    ).toContain('translate(850 180)');
     expect(
       container
         .querySelector('[data-component-id="breadboard-1"]')

@@ -28,6 +28,25 @@ class AssistantWidgetProperties(BaseModel):
     showLabels: bool | None = None
 
 
+class AssistantHoleOccupant(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    componentId: str = Field(min_length=1, max_length=64)
+    portId: str = Field(min_length=1, max_length=32)
+
+
+class AssistantBreadboardHole(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=16)
+    area: Literal["terminal", "rail"] | None = None
+    row: int | None = Field(default=None, ge=1, le=10)
+    column: int | None = Field(default=None, ge=1, le=63)
+    rail: Literal["T+", "T-", "B+", "B-"] | None = None
+    index: int | None = Field(default=None, ge=1, le=25)
+    occupant: AssistantHoleOccupant | None = None
+
+
 class AssistantComponent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -40,6 +59,7 @@ class AssistantComponent(BaseModel):
     hardware: str | None = Field(default=None, max_length=64)
     pressed: bool = False
     properties: AssistantWidgetProperties = Field(default_factory=AssistantWidgetProperties)
+    holes: list[AssistantBreadboardHole] | None = None
 
 
 class AssistantWireEndpoint(BaseModel):

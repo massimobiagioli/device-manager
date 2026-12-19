@@ -20,7 +20,7 @@ from starlette.datastructures import UploadFile
 
 from app.assistant.attachments import AttachmentError, extract_upload
 from app.assistant.config import AssistantConfigError, load_assistant_config
-from app.assistant.schemas import AssistantProposal, AssistantTemplateInfo
+from app.assistant.schemas import AssistantComponent, AssistantProposal, AssistantTemplateInfo
 from app.assistant.validation import normalize_proposal, validate_proposal
 from app.main import create_app
 from app.simulator.templates import firmware_code
@@ -449,6 +449,103 @@ def test_attachment_extraction_and_limits() -> None:
     with pytest.raises(AttachmentError) as exc_info:
         extract_upload(mismatched_mime, settings)
     assert exc_info.value.code == "attachment_type_not_allowed"
+
+
+def test_assistant_accepts_breadboard_holes_in_input_and_proposals() -> None:
+    from app.simulator.boards import breadboard_ports_for
+
+    base = _proposal_dict()
+    base["components"].append(
+        {
+            "id": "breadboard-1",
+            "kind": "breadboard",
+            "x": 300,
+            "y": 300,
+            "rotation": 0,
+            "properties": {
+                "breadboardColor": "white",
+                "rows": 2,
+                "columns": 5,
+                "orientation": "horizontal",
+                "showLabels": True,
+            },
+            "holes": [
+                {
+                    "id": "A1",
+                    "area": "terminal",
+                    "row": 1,
+                    "column": 1,
+                    "occupant": {"componentId": "led-1", "portId": "a"},
+                }
+            ],
+        }
+    )
+    proposal = AssistantProposal.model_validate(base)
+    assert proposal.components[-1].holes is not None
+    assert proposal.components[-1].holes[0].occupant is not None
+
+    input_model = AssistantComponent.model_validate(
+        {
+            "id": "breadboard-1",
+            "kind": "breadboard",
+            "x": 10,
+            "y": 20,
+            "rotation": 0,
+            "holes": [
+                {
+                    "id": "T-1",
+                    "area": "rail",
+                    "rail": "T-",
+                    "index": 1,
+                    "occupant": {"componentId": "led-1", "portId": "k"},
+                }
+            ],
+        }
+    )
+    assert input_model.holes is not None
+    assert input_model.holes[0].occupant is not None
+    assert "T-1" in breadboard_ports_for({"rows": 10, "columns": 30, "orientation": "horizontal"})
+
+    # Assistant proposals that provide holes still pass the shared backend validator;
+    # older proposals without holes remain accepted too.
+    templates = [
+        AssistantTemplateInfo(
+            hardware="esp32",
+            firmware_version="1.0.0",
+            language="c",
+        )
+    ]
+    holes = [
+        {"id": hole_id, "occupant": None}
+        for hole_id in breadboard_ports_for({"rows": 2, "columns": 5, "orientation": "horizontal"})
+    ]
+    for hole in holes:
+        if hole["id"] == "A1":
+            hole["occupant"] = {"componentId": "led-1", "portId": "a"}
+    base["components"][-1]["holes"] = holes
+    result = validate_proposal(AssistantProposal.model_validate(base), templates)
+    assert result.valid, result.errors
+    without_holes = _proposal_dict(
+        components=[
+            *_proposal_dict()["components"],
+            {
+                "id": "breadboard-1",
+                "kind": "breadboard",
+                "x": 300,
+                "y": 300,
+                "rotation": 0,
+                "properties": {
+                    "breadboardColor": "white",
+                    "rows": 10,
+                    "columns": 30,
+                    "orientation": "horizontal",
+                    "showLabels": True,
+                },
+            },
+        ]
+    )
+    legacy_result = validate_proposal(AssistantProposal.model_validate(without_holes), templates)
+    assert legacy_result.valid, legacy_result.errors
 
 
 def test_assistant_status_and_missing_key(

@@ -19,6 +19,7 @@ import {
   WORLD_WIDTH,
   addWireBendAtMidpoint,
   boardColorOption,
+  autoSeatComponent,
   breadboardMoveGroupIds,
   breadboardBaseGeometry,
   breadboardColorOption,
@@ -46,6 +47,7 @@ import {
   wireCanAddBend,
   wireSegmentMidpoints,
   simulateCircuit,
+  unseatComponent,
   widgetColorOption,
   wireColorLabel,
   wirePath,
@@ -123,6 +125,9 @@ export function CircuitCanvas({
     memberIds?: string[];
     initialPositions?: Record<string, { x: number; y: number }>;
     initialBends?: Record<string, WireBend[]>;
+    lastComponents?: CircuitComponent[];
+    lastDeltaX?: number;
+    lastDeltaY?: number;
   } | null>(null);
 
   const palette = useMemo(() => paletteItems(hardwareCodes), [hardwareCodes]);
@@ -187,18 +192,29 @@ export function CircuitCanvas({
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  function emitChange(next: CircuitState) {
+    onChange(next);
+  }
+
   function deleteSelection() {
     if (locked) {
       return;
     }
     if (selectedWireId) {
-      onChange({ ...circuit, wires: circuit.wires.filter((wire) => wire.id !== selectedWireId) });
+      emitChange({
+        ...circuit,
+        wires: circuit.wires.filter((wire) => wire.id !== selectedWireId),
+      });
       setSelectedWireId(null);
       return;
     }
     if (selectedId) {
-      onChange({
-        components: circuit.components.filter((component) => component.id !== selectedId),
+      const remaining = unseatComponent(
+        circuit.components.filter((component) => component.id !== selectedId),
+        selectedId,
+      );
+      emitChange({
+        components: remaining,
         wires: circuit.wires.filter(
           (wire) =>
             wire.from.componentId !== selectedId && wire.to.componentId !== selectedId,
@@ -213,7 +229,7 @@ export function CircuitCanvas({
     if (locked || !selectedId) {
       return;
     }
-    onChange({
+    emitChange({
       ...circuit,
       components: circuit.components.map((component) =>
         component.id === selectedId ? rotateComponent(component) : component,
@@ -225,7 +241,7 @@ export function CircuitCanvas({
     if (locked) {
       return;
     }
-    onChange({
+    emitChange({
       ...circuit,
       wires: circuit.wires.map((wire) => (wire.id === nextWire.id ? nextWire : wire)),
     });
@@ -422,7 +438,7 @@ export function CircuitCanvas({
     const fallbackX = 180 + (existingBoards % 4) * 150;
     const fallbackY = 480 + Math.floor(existingBoards / 4) * 70;
     const component = createComponentFromPalette(item, fallbackX, fallbackY);
-    onChange({ ...circuit, components: [...circuit.components, component] });
+    emitChange({ ...circuit, components: [...circuit.components, component] });
     setSelectedId(component.id);
     setSelectedWireId(null);
   }
@@ -452,7 +468,7 @@ export function CircuitCanvas({
     }
     const point = clientToWorld(event.clientX, event.clientY);
     const component = createComponentFromPalette(item, point.x, point.y);
-    onChange({ ...circuit, components: [...circuit.components, component] });
+    emitChange({ ...circuit, components: [...circuit.components, component] });
     setSelectedId(component.id);
     setSelectedWireId(null);
   }
@@ -532,7 +548,7 @@ export function CircuitCanvas({
     setSelectedWireId(null);
     const memberIds =
       component.kind === 'breadboard'
-        ? breadboardMoveGroupIds(circuit.components, circuit.wires, component.id)
+        ? breadboardMoveGroupIds(circuit.components, component.id)
         : [component.id];
     const memberSet = new Set(memberIds);
     const initialPositions: Record<string, { x: number; y: number }> = {};
@@ -723,14 +739,33 @@ export function CircuitCanvas({
       const deltaX = Math.round((world.x - drag.offsetX - initial.x) / 10) * 10;
       const deltaY = Math.round((world.y - drag.offsetY - initial.y) / 10) * 10;
       const memberSet = new Set(drag.memberIds || [drag.id]);
-      onChange({
+      const draggingBreadboard =
+        circuit.components.find((component) => component.id === drag.id)?.kind ===
+        'breadboard';
+      if (drag.lastDeltaX === deltaX && drag.lastDeltaY === deltaY) {
+        return;
+      }
+      drag.lastDeltaX = deltaX;
+      drag.lastDeltaY = deltaY;
+      if (deltaX === 0 && deltaY === 0) {
+        return;
+      }
+      const movedComponents = circuit.components.map((component) => {
+        const origin = drag.initialPositions?.[component.id];
+        return origin
+          ? { ...component, x: origin.x + deltaX, y: origin.y + deltaY }
+          : component;
+      });
+      let nextComponents = movedComponents;
+      if (!draggingBreadboard) {
+        // Moving a non-breadboard component detaches its pin references until
+        // drop, where autoSeatComponent may seat it on valid free holes.
+        nextComponents = unseatComponent(movedComponents, drag.id);
+      }
+      drag.lastComponents = nextComponents;
+      emitChange({
         ...circuit,
-        components: circuit.components.map((component) => {
-          const origin = drag.initialPositions?.[component.id];
-          return origin
-            ? { ...component, x: origin.x + deltaX, y: origin.y + deltaY }
-            : component;
-        }),
+        components: nextComponents,
         wires: circuit.wires.map((wire) => {
           if (
             !(
@@ -771,7 +806,7 @@ export function CircuitCanvas({
       to,
       color: nextWireColor(circuit.wires.length),
     };
-    onChange({ ...circuit, wires: [...circuit.wires, wire] });
+    emitChange({ ...circuit, wires: [...circuit.wires, wire] });
     setPendingPort(null);
     setHoverPort(null);
     setSnapTarget(null);
@@ -824,6 +859,15 @@ export function CircuitCanvas({
     }
     if (drag?.type === 'wire-add') {
       setSelectedWireId(drag.id || null);
+    }
+    if (drag?.type === 'component' && drag.id && drag.lastComponents) {
+      const dragged = drag.lastComponents.find((component) => component.id === drag.id);
+      if (dragged && dragged.kind !== 'breadboard') {
+        const seated = autoSeatComponent(drag.lastComponents, drag.id);
+        if (seated) {
+          emitChange({ ...circuit, components: seated });
+        }
+      }
     }
     dragRef.current = null;
   }
@@ -882,7 +926,7 @@ export function CircuitCanvas({
     event.stopPropagation();
     setSelectedId(component.id);
     setSelectedWireId(null);
-    onChange({
+    emitChange({
       ...circuit,
       components: circuit.components.map((item) =>
         item.id === component.id ? { ...item, pressed: !item.pressed } : item,
@@ -946,7 +990,7 @@ export function CircuitCanvas({
             if (component.kind === 'pushbutton' && sessionState === 'running' && canInteract) {
               setSelectedId(component.id);
               setSelectedWireId(null);
-              onChange({
+              emitChange({
                 ...circuit,
                 components: circuit.components.map((item) =>
                   item.id === component.id ? { ...item, pressed: !item.pressed } : item,
@@ -1902,7 +1946,7 @@ export function CircuitCanvas({
             return;
           }
           const removed = new Set(wireIds);
-          onChange({
+          emitChange({
             ...circuit,
             components: circuit.components.map((component) =>
               component.id === next.id ? next : component,
@@ -1917,7 +1961,7 @@ export function CircuitCanvas({
           if (locked) {
             return;
           }
-          onChange({
+          emitChange({
             ...circuit,
             components: circuit.components.map((component) =>
               component.id === next.id ? next : component,

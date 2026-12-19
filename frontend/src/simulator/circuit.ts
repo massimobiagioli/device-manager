@@ -2,7 +2,9 @@ import { hardwareLabel } from '../lib/format';
 import type {
   BoardColor,
   BreadboardColor,
+  BreadboardHole,
   CircuitComponent,
+  ComponentPinRef,
   CircuitState,
   CircuitWire,
   ComponentKind,
@@ -485,6 +487,475 @@ export function breadboardGeometry(properties: WidgetProperties): ComponentDefin
   return { width: base.height, height: base.width, ports };
 }
 
+export const MOUNTABLE_COMPONENT_KINDS: ReadonlySet<ComponentKind> = new Set([
+  'led',
+  'resistor',
+  'pushbutton',
+  'power',
+]);
+
+export function isMountableComponentKind(kind: ComponentKind): boolean {
+  return MOUNTABLE_COMPONENT_KINDS.has(kind);
+}
+
+function basicOccupant(value: unknown): ComponentPinRef | null {
+  if (!value || typeof value !== 'object') {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.componentId !== 'string' ||
+    !record.componentId ||
+    typeof record.portId !== 'string' ||
+    !record.portId
+  ) {
+    return null;
+  }
+  return { componentId: record.componentId, portId: record.portId };
+}
+
+/**
+ * Materialize the complete physical hole collection owned by a breadboard.
+ * Stable hole ids equal the existing breadboard port keys (A1..J30, T+1..),
+ * so wire endpoints keep working. Occupants are preserved by hole id.
+ */
+export function materializeBreadboardHoles(
+  properties: WidgetProperties,
+  existingHoles?: BreadboardHole[],
+): BreadboardHole[] {
+  const rows = clampBreadboardRows(properties.rows ?? 10);
+  const columns = clampBreadboardColumns(properties.columns ?? 30);
+  const existing = new Map<string, ComponentPinRef | null>();
+  for (const hole of Array.isArray(existingHoles) ? existingHoles : []) {
+    if (!hole || typeof hole !== 'object' || typeof hole.id !== 'string') {
+      continue;
+    }
+    existing.set(hole.id.toUpperCase(), basicOccupant(hole.occupant));
+  }
+  const holes: BreadboardHole[] = [];
+  for (let rowIndex = 0; rowIndex < rows; rowIndex += 1) {
+    const letter = BREADBOARD_ROW_LETTERS[rowIndex];
+    for (let column = 1; column <= columns; column += 1) {
+      const id = `${letter}${column}`;
+      holes.push({
+        id,
+        area: 'terminal',
+        row: rowIndex + 1,
+        column,
+        occupant: existing.get(id) ?? null,
+      });
+    }
+  }
+  for (const rail of ['T+', 'T-', 'B+', 'B-']) {
+    for (let index = 1; index <= BREADBOARD_RAIL_HOLES; index += 1) {
+      const id = `${rail}${index}`;
+      holes.push({
+        id,
+        area: 'rail',
+        rail,
+        index,
+        occupant: existing.get(id) ?? null,
+      });
+    }
+  }
+  return holes;
+}
+
+/** Complete, inspectable hole collection for one breadboard component. */
+export function breadboardHoles(component: CircuitComponent): BreadboardHole[] {
+  if (component.kind !== 'breadboard') {
+    return [];
+  }
+  return materializeBreadboardHoles(componentProperties(component), component.holes);
+}
+
+export function holeById(
+  breadboard: CircuitComponent,
+  holeId: string,
+): BreadboardHole | null {
+  if (breadboard.kind !== 'breadboard') {
+    return null;
+  }
+  const canonical = holeId.toUpperCase();
+  return breadboardHoles(breadboard).find((hole) => hole.id === canonical) || null;
+}
+
+/** Distinct existing mountable components referenced by occupied holes. */
+export function mountedComponentIds(breadboard: CircuitComponent): string[] {
+  if (breadboard.kind !== 'breadboard') {
+    return [];
+  }
+  const ids: string[] = [];
+  for (const hole of breadboardHoles(breadboard)) {
+    const occupant = hole.occupant;
+    if (!occupant || ids.includes(occupant.componentId)) {
+      continue;
+    }
+    ids.push(occupant.componentId);
+  }
+  return ids;
+}
+
+export interface ComponentMount {
+  breadboardId: string;
+  componentId: string;
+  placements: Array<{ portId: string; holeId: string }>;
+}
+
+/** Derive a component's mount by querying hole occupants; never persisted on the component. */
+export function componentMount(
+  components: CircuitComponent[],
+  componentId: string,
+): ComponentMount | null {
+  for (const component of components) {
+    if (component.kind !== 'breadboard') {
+      continue;
+    }
+    const placements: Array<{ portId: string; holeId: string }> = [];
+    for (const hole of breadboardHoles(component)) {
+      if (hole.occupant?.componentId === componentId) {
+        placements.push({ portId: hole.occupant.portId, holeId: hole.id });
+      }
+    }
+    if (placements.length > 0) {
+      return { breadboardId: component.id, componentId, placements };
+    }
+  }
+  return null;
+}
+
+export interface HolePlacement {
+  portId: string;
+  holeId: string;
+}
+
+export interface SeatComponentResult {
+  components: CircuitComponent[];
+  error: string | null;
+}
+
+/**
+ * Atomically seat a component's pins in free holes of one breadboard. On any
+ * validation error the original components array is returned unchanged.
+ */
+export function seatComponent(
+  components: CircuitComponent[],
+  componentId: string,
+  breadboardId: string,
+  placements: HolePlacement[],
+): SeatComponentResult {
+  const component = components.find((item) => item.id === componentId);
+  if (!component) {
+    return { components, error: `Componente \`${componentId}\` non trovato.` };
+  }
+  if (!isMountableComponentKind(component.kind)) {
+    return {
+      components,
+      error: `Il componente \`${componentId}\` (${component.kind}) non può essere innestato in un foro.`,
+    };
+  }
+  const breadboard = components.find((item) => item.id === breadboardId);
+  if (!breadboard || breadboard.kind !== 'breadboard') {
+    return {
+      components,
+      error: `Breadboard \`${breadboardId}\` non trovata.`,
+    };
+  }
+  if (!Array.isArray(placements) || placements.length === 0) {
+    return {
+      components,
+      error: 'Serve almeno un posizionamento pin-foro per innestare il componente.',
+    };
+  }
+  const boardHoles = breadboardHoles(breadboard);
+  const holesById = new Map(boardHoles.map((hole) => [hole.id, hole]));
+  const validPins = new Set(
+    Object.keys(
+      componentDefinition(component.kind, component.properties, component.hardware).ports,
+    ),
+  );
+  const occupiedByOthers = new Map<string, string>();
+  for (const otherBoard of components) {
+    if (otherBoard.kind !== 'breadboard') {
+      continue;
+    }
+    for (const hole of breadboardHoles(otherBoard)) {
+      if (
+        hole.occupant &&
+        hole.occupant.componentId !== componentId
+      ) {
+        occupiedByOthers.set(
+          `${otherBoard.id}:${hole.id}`,
+          hole.occupant.componentId,
+        );
+      }
+    }
+  }
+  const seenPorts = new Set<string>();
+  const seenHoles = new Set<string>();
+  const normalizedPlacements: HolePlacement[] = [];
+  for (const placement of placements) {
+    const portId = typeof placement.portId === 'string' ? placement.portId : '';
+    const holeId =
+      typeof placement.holeId === 'string' ? placement.holeId.toUpperCase() : '';
+    if (!validPins.has(portId)) {
+      return {
+        components,
+        error: `Pin \`${portId || '?'}\` inesistente sul componente \`${componentId}\`.`,
+      };
+    }
+    if (!holesById.has(holeId)) {
+      return {
+        components,
+        error: `Foro \`${holeId || '?'}\` inesistente sulla breadboard \`${breadboardId}\`.`,
+      };
+    }
+    if (seenPorts.has(portId)) {
+      return {
+        components,
+        error: `Pin \`${portId}\` assegnato più di una volta.`,
+      };
+    }
+    if (seenHoles.has(holeId)) {
+      return {
+        components,
+        error: `Foro \`${holeId}\` assegnato più di una volta.`,
+      };
+    }
+    const occupiedBy = occupiedByOthers.get(`${breadboardId}:${holeId}`);
+    if (occupiedBy) {
+      return {
+        components,
+        error: `Foro \`${holeId}\` già occupato dal componente \`${occupiedBy}\`.`,
+      };
+    }
+    seenPorts.add(portId);
+    seenHoles.add(holeId);
+    normalizedPlacements.push({ portId, holeId });
+  }
+  const nextComponents = components.map((item) => {
+    if (item.kind !== 'breadboard') {
+      return item;
+    }
+    const holes = breadboardHoles(item).map((hole) => {
+      let occupant =
+        hole.occupant && hole.occupant.componentId === componentId
+          ? null
+          : hole.occupant
+            ? { ...hole.occupant }
+            : null;
+      if (item.id === breadboardId) {
+        const placement = normalizedPlacements.find((entry) => entry.holeId === hole.id);
+        if (placement) {
+          occupant = { componentId, portId: placement.portId };
+        }
+      }
+      return { ...hole, occupant };
+    });
+    return { ...item, holes };
+  });
+  return { components: nextComponents, error: null };
+}
+
+/** Remove all hole references to a component (drag-off, delete, move). */
+export function unseatComponent(
+  components: CircuitComponent[],
+  componentId: string,
+): CircuitComponent[] {
+  let changed = false;
+  const nextComponents = components.map((component) => {
+    if (component.kind !== 'breadboard') {
+      return component;
+    }
+    const holes = breadboardHoles(component);
+    let boardChanged = false;
+    const nextHoles = holes.map((hole) => {
+      if (hole.occupant?.componentId === componentId) {
+        boardChanged = true;
+        return { ...hole, occupant: null };
+      }
+      return hole;
+    });
+    if (!boardChanged) {
+      return component;
+    }
+    changed = true;
+    return { ...component, holes: nextHoles };
+  });
+  return changed ? nextComponents : components;
+}
+
+interface ComponentBounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  centerX: number;
+  centerY: number;
+}
+
+function componentBounds(component: CircuitComponent): ComponentBounds {
+  const definition = componentDefinition(
+    component.kind,
+    component.properties,
+    component.hardware,
+  );
+  const rotation = ((component.rotation || 0) % 360 + 360) % 360;
+  const quarterTurn = rotation === 90 || rotation === 270;
+  const width = quarterTurn ? definition.height : definition.width;
+  const height = quarterTurn ? definition.width : definition.height;
+  const centerX = component.x + definition.width / 2;
+  const centerY = component.y + definition.height / 2;
+  return {
+    left: centerX - width / 2,
+    top: centerY - height / 2,
+    right: centerX + width / 2,
+    bottom: centerY + height / 2,
+    centerX,
+    centerY,
+  };
+}
+
+function containsPoint(bounds: ComponentBounds, x: number, y: number, margin = 0): boolean {
+  return (
+    x >= bounds.left - margin &&
+    x <= bounds.right + margin &&
+    y >= bounds.top - margin &&
+    y <= bounds.bottom + margin
+  );
+}
+
+export const BREADBOARD_MOUNT_TOLERANCE = 10;
+
+/**
+ * Drop-time seating: compute candidate pin->hole placements geometrically,
+ * snap the component so its first seated pin aligns to its hole, then call
+ * seatComponent atomically. Geometry is only used here, never during moves.
+ */
+export function autoSeatComponent(
+  components: CircuitComponent[],
+  componentId: string,
+): CircuitComponent[] | null {
+  const component = components.find((item) => item.id === componentId);
+  if (!component || !isMountableComponentKind(component.kind)) {
+    return null;
+  }
+  const targetPorts = componentPorts(component);
+  let chosenBoard: CircuitComponent | null = null;
+  let chosenPlacements: HolePlacement[] = [];
+  let chosenDelta = { x: 0, y: 0 };
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const board of components) {
+    if (board.kind !== 'breadboard') {
+      continue;
+    }
+    const boardBounds = componentBounds(board);
+    const boardPorts = componentPorts(board);
+    const portById = new Map(boardPorts.map((port) => [port.portId, port]));
+    const boardHoles = breadboardHoles(board);
+    const freeHoles = boardHoles.filter(
+      (hole) =>
+        !hole.occupant || hole.occupant.componentId === componentId,
+    );
+    if (freeHoles.length === 0) {
+      continue;
+    }
+    const matchingPorts = targetPorts.filter((port) =>
+      containsPoint(boardBounds, port.x, port.y, BREADBOARD_MOUNT_TOLERANCE),
+    );
+    if (matchingPorts.length === 0) {
+      continue;
+    }
+    const usedHoles = new Set<string>();
+    const placements: HolePlacement[] = [];
+    let nearest = Number.POSITIVE_INFINITY;
+    for (const port of matchingPorts) {
+      let bestHoleId: string | null = null;
+      let bestHoleDistance = Number.POSITIVE_INFINITY;
+      for (const hole of freeHoles) {
+        if (usedHoles.has(hole.id)) {
+          continue;
+        }
+        const holePort = portById.get(hole.id);
+        if (!holePort) {
+          continue;
+        }
+        const distance = Math.hypot(holePort.x - port.x, holePort.y - port.y);
+        if (
+          distance <= BREADBOARD_MOUNT_TOLERANCE &&
+          distance < bestHoleDistance
+        ) {
+          bestHoleDistance = distance;
+          bestHoleId = hole.id;
+        }
+      }
+      if (!bestHoleId) {
+        continue;
+      }
+      usedHoles.add(bestHoleId);
+      placements.push({ portId: port.portId, holeId: bestHoleId });
+      nearest = Math.min(nearest, bestHoleDistance);
+    }
+    if (placements.length === 0 || nearest >= bestDistance) {
+      continue;
+    }
+    const firstPlacement = placements[0];
+    const firstPort = targetPorts.find((port) => port.portId === firstPlacement.portId);
+    const firstHole = portById.get(firstPlacement.holeId);
+    if (!firstPort || !firstHole) {
+      continue;
+    }
+    chosenBoard = board;
+    chosenPlacements = placements;
+    chosenDelta = {
+      x: Math.round(firstHole.x - firstPort.x),
+      y: Math.round(firstHole.y - firstPort.y),
+    };
+    bestDistance = nearest;
+  }
+  if (!chosenBoard || chosenPlacements.length === 0) {
+    return null;
+  }
+  const movedComponents = components.map((item) =>
+    item.id === componentId
+      ? { ...item, x: item.x + chosenDelta.x, y: item.y + chosenDelta.y }
+      : item,
+  );
+  const result = seatComponent(
+    movedComponents,
+    componentId,
+    chosenBoard.id,
+    chosenPlacements,
+  );
+  return result.error ? null : result.components;
+}
+
+/**
+ * Binding move rule: the group is exactly the breadboard plus components whose
+ * pins occupy its holes. Wires are electrical links and never expand the group.
+ */
+export function breadboardMoveGroupIds(
+  components: CircuitComponent[],
+  breadboardId: string,
+): string[] {
+  const root = components.find((component) => component.id === breadboardId);
+  if (!root || root.kind !== 'breadboard') {
+    return [];
+  }
+  const group = [breadboardId];
+  for (const componentId of mountedComponentIds(root)) {
+    if (componentId === breadboardId || group.includes(componentId)) {
+      continue;
+    }
+    const target = components.find((component) => component.id === componentId);
+    if (!target || target.kind === 'board' || target.kind === 'breadboard') {
+      continue;
+    }
+    group.push(componentId);
+  }
+  return group;
+}
+
 export interface BoardPin {
   key: string;
   label: string;
@@ -780,6 +1251,9 @@ export function createComponentFromPalette(
     hardware: item.hardware,
     pressed: item.kind === 'pushbutton' ? false : undefined,
     properties,
+    ...(item.kind === 'breadboard'
+      ? { holes: materializeBreadboardHoles(properties) }
+      : {}),
   };
 }
 
@@ -1110,6 +1584,13 @@ export function defaultStarterCircuit(): CircuitState {
           orientation: 'horizontal',
           showLabels: true,
         },
+        holes: materializeBreadboardHoles({
+          breadboardColor: 'white',
+          rows: 10,
+          columns: 30,
+          orientation: 'horizontal',
+          showLabels: true,
+        }),
       },
       {
         id: 'resistor-1',
@@ -1343,59 +1824,6 @@ export function migrateLegacyStarterCircuit(circuit: CircuitState): CircuitState
     }),
     wires: [...preserved, ...wires],
   };
-}
-
-/**
- * Components wired to a breadboard (directly or through other non-board
- * components) form its move group, so dragging the breadboard brings the
- * assembled circuit with it. Microcontroller boards stay in place because
- * they are tethered to the breadboard by jumper wires.
- */
-export function breadboardMoveGroupIds(
-  components: CircuitComponent[],
-  wires: CircuitWire[],
-  breadboardId: string,
-): string[] {
-  const root = components.find((component) => component.id === breadboardId);
-  if (!root || root.kind !== 'breadboard') {
-    return components.some((component) => component.id === breadboardId)
-      ? [breadboardId]
-      : [];
-  }
-  const byId = new Map(components.map((component) => [component.id, component]));
-  const adjacency = new Map<string, Set<string>>();
-  for (const wire of wires) {
-    const from = wire.from.componentId;
-    const to = wire.to.componentId;
-    if (!byId.has(from) || !byId.has(to) || from === to) {
-      continue;
-    }
-    if (!adjacency.has(from)) {
-      adjacency.set(from, new Set());
-    }
-    if (!adjacency.has(to)) {
-      adjacency.set(to, new Set());
-    }
-    adjacency.get(from)?.add(to);
-    adjacency.get(to)?.add(from);
-  }
-  const group = new Set<string>([breadboardId]);
-  const queue = [breadboardId];
-  while (queue.length > 0) {
-    const current = queue.shift() as string;
-    for (const neighborId of adjacency.get(current) || []) {
-      if (group.has(neighborId)) {
-        continue;
-      }
-      const neighbor = byId.get(neighborId);
-      if (!neighbor || neighbor.kind === 'board') {
-        continue;
-      }
-      group.add(neighborId);
-      queue.push(neighborId);
-    }
-  }
-  return [...group];
 }
 
 export function createDefaultProject(template?: SimulatorTemplate): SimulatorProject {
@@ -1668,10 +2096,61 @@ export function findWireEndpoint(
 }
 
 export function normalizeCircuitState(circuit: CircuitState): CircuitState {
-  const components = circuit.components.map((component) => ({
-    ...component,
-    properties: componentProperties(component),
-  }));
+  const components: CircuitComponent[] = circuit.components.map((component) => {
+    const properties = componentProperties(component);
+    if (component.kind === 'breadboard') {
+      return {
+        ...component,
+        properties,
+        holes: materializeBreadboardHoles(properties, component.holes),
+      };
+    }
+    const { holes: _discardedHoles, ...cleanComponent } = component;
+    return { ...cleanComponent, properties };
+  });
+  const byId = new Map(components.map((component) => [component.id, component]));
+  const componentBoard = new Map<string, string>();
+  const seenPins = new Set<string>();
+  for (const component of components) {
+    if (component.kind !== 'breadboard' || !component.holes) {
+      continue;
+    }
+    for (const hole of component.holes) {
+      const occupant = hole.occupant;
+      if (!occupant) {
+        continue;
+      }
+      const target = byId.get(occupant.componentId);
+      let valid = Boolean(target && isMountableComponentKind(target.kind));
+      if (valid && target) {
+        const validPins = Object.keys(
+          componentDefinition(target.kind, target.properties, target.hardware).ports,
+        );
+        if (!validPins.includes(occupant.portId)) {
+          valid = false;
+        }
+      }
+      if (valid) {
+        const mountedOn = componentBoard.get(occupant.componentId);
+        if (mountedOn !== undefined && mountedOn !== component.id) {
+          valid = false;
+        }
+        const pinKey = `${occupant.componentId}:${occupant.portId}`;
+        if (seenPins.has(pinKey)) {
+          valid = false;
+        }
+        if (valid) {
+          componentBoard.set(occupant.componentId, component.id);
+          seenPins.add(pinKey);
+        }
+      }
+      if (!valid) {
+        hole.occupant = null;
+      } else if (hole.occupant) {
+        hole.occupant = { ...hole.occupant };
+      }
+    }
+  }
   return {
     components,
     wires: circuit.wires.map((wire) => ({
@@ -1710,6 +2189,9 @@ export function updateWidgetProperties(
     label: nextLabel,
     hardware: hardware !== undefined ? hardware : component.hardware,
     properties,
+    ...(component.kind === 'breadboard'
+      ? { holes: materializeBreadboardHoles(properties, component.holes) }
+      : {}),
   };
 }
 

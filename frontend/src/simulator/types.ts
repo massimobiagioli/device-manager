@@ -32,6 +32,26 @@ export interface WidgetProperties {
   showLabels?: boolean;
 }
 
+export interface ComponentPinRef {
+  componentId: string;
+  portId: string;
+}
+
+/**
+ * One physical breadboard hole. The breadboard owns the complete collection;
+ * an occupied hole holds an external reference to a component pin, never a
+ * copied component object or a mountedOn boolean on the component.
+ */
+export interface BreadboardHole {
+  id: string;
+  area: 'terminal' | 'rail';
+  row?: number;
+  column?: number;
+  rail?: string;
+  index?: number;
+  occupant: ComponentPinRef | null;
+}
+
 export interface CircuitComponent {
   id: string;
   kind: ComponentKind;
@@ -42,6 +62,8 @@ export interface CircuitComponent {
   hardware?: string;
   pressed?: boolean;
   properties?: WidgetProperties;
+  /** Materialized hole collection; present on breadboard components. */
+  holes?: BreadboardHole[];
 }
 
 export interface WireEndpoint {

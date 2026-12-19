@@ -289,7 +289,11 @@ export function SimulatorPage() {
         components: next.components,
         wires: next.wires,
       });
-      next = { ...next, components: migratedCircuit.components, wires: migratedCircuit.wires };
+      next = {
+        ...next,
+        components: migratedCircuit.components,
+        wires: migratedCircuit.wires,
+      };
       setActiveFile(DEFAULT_ACTIVE_FILE);
       setProject(next);
       setLoaded(true);

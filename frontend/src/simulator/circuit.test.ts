@@ -11,14 +11,18 @@ import {
   breadboardPinCount,
   breadboardPinGroups,
   breadboardGeometry,
+  breadboardHoles,
   componentDefinition,
+  componentMount,
   componentPorts,
   componentProperties,
   createComponentFromPalette,
   defaultStarterCircuit,
   defaultWidgetProperties,
+  holeById,
   insertWireBend,
   migrateLegacyStarterCircuit,
+  mountedComponentIds,
   moveWireBend,
   normalizeCircuitState,
   paletteItems,
@@ -26,8 +30,10 @@ import {
   replaceWireEndpoint,
   resistorColorBands,
   resolvePortId,
+  seatComponent,
   simulateCircuit,
   snapWirePoint,
+  unseatComponent,
   updateWidgetProperties,
   validateProjectShape,
   wireColorLabel,
@@ -35,7 +41,7 @@ import {
   wirePath,
   wireSegmentMidpoints,
 } from './circuit';
-import type { CircuitState, CircuitWire } from './types';
+import type { CircuitComponent, CircuitState, CircuitWire } from './types';
 
 describe('circuit simulator solver', () => {
   it('starts with the starter LED off and toggles it through the pushbutton', () => {
@@ -626,50 +632,237 @@ describe('compact starter circuit layout', () => {
   });
 });
 
-describe('breadboard move group', () => {
-  it('collects components wired to the breadboard, directly or transitively, but not boards', () => {
-    const circuit = defaultStarterCircuit();
-    circuit.wires = [
+describe('breadboard hole E-R model and move group', () => {
+  function breadboardComponent(overrides: Partial<CircuitComponent> = {}): CircuitComponent {
+    return {
+      id: 'breadboard-1',
+      kind: 'breadboard',
+      x: 300,
+      y: 70,
+      rotation: 0,
+      label: 'Breadboard',
+      properties: {
+        breadboardColor: 'white',
+        rows: 10,
+        columns: 30,
+        orientation: 'horizontal',
+        showLabels: true,
+      },
+      ...overrides,
+    };
+  }
+
+  function mountedComponents(): CircuitComponent[] {
+    const breadboard = breadboardComponent();
+    const seated = seatComponent(
+      [
+        breadboard,
+        { id: 'led-mounted', kind: 'led', x: 314, y: 42, rotation: 0, label: 'LED' },
+        { id: 'resistor-wire-only', kind: 'resistor', x: 900, y: 500, rotation: 0 },
+        {
+          id: 'board-1',
+          kind: 'board',
+          x: 32,
+          y: 112,
+          rotation: 0,
+          hardware: 'ESP8266',
+        },
+      ],
+      'led-mounted',
+      'breadboard-1',
+      [
+        { portId: 'a', holeId: 'A1' },
+        { portId: 'k', holeId: 'A3' },
+      ],
+    );
+    expect(seated.error).toBeNull();
+    return seated.components;
+  }
+
+  it('materializes every physical breadboard hole and exposes stable hole queries', () => {
+    const breadboard = breadboardComponent();
+    const holes = breadboardHoles(breadboard);
+    expect(holes).toHaveLength(400);
+    expect(holes.map((hole) => hole.id)).toEqual(
+      expect.arrayContaining(['A1', 'J30', 'T+1', 'T-25', 'B-1']),
+    );
+    expect(new Set(holes.map((hole) => hole.id)).size).toBe(400);
+    expect(holes[0]).toMatchObject({
+      id: 'A1',
+      area: 'terminal',
+      row: 1,
+      column: 1,
+      occupant: null,
+    });
+    expect(holeById(breadboard, 't-15')).toMatchObject({
+      id: 'T-15',
+      area: 'rail',
+      rail: 'T-',
+      index: 15,
+      occupant: null,
+    });
+    expect(mountedComponentIds(breadboard)).toEqual([]);
+  });
+
+  it('seats pins atomically into hole occupants, derives component mount, and excludes wire-only components from the move group', () => {
+    const components = mountedComponents();
+    const breadboard = components.find((item) => item.id === 'breadboard-1')!;
+    expect(holeById(breadboard, 'A1')?.occupant).toEqual({
+      componentId: 'led-mounted',
+      portId: 'a',
+    });
+    expect(holeById(breadboard, 'A3')?.occupant).toEqual({
+      componentId: 'led-mounted',
+      portId: 'k',
+    });
+    expect(mountedComponentIds(breadboard)).toEqual(['led-mounted']);
+    expect(componentMount(components, 'led-mounted')).toEqual({
+      breadboardId: 'breadboard-1',
+      componentId: 'led-mounted',
+      placements: [
+        { portId: 'a', holeId: 'A1' },
+        { portId: 'k', holeId: 'A3' },
+      ],
+    });
+
+    const wireOnly = [
+      ...components,
+      { id: 'led-wired', kind: 'led' as const, x: 1000, y: 400, rotation: 0 },
+    ];
+    const wires: CircuitWire[] = [
       {
-        id: 'w-resistor-board',
-        from: { componentId: 'board-1', portId: '3V3' },
-        to: { componentId: 'resistor-1', portId: 'p1' },
+        id: 'wire-board-res',
+        from: { componentId: 'board-1', portId: 'D4' },
+        to: { componentId: 'resistor-wire-only', portId: 'p1' },
         color: '#dc2626',
       },
       {
-        id: 'w-resistor-bb',
-        from: { componentId: 'resistor-1', portId: 'p2' },
-        to: { componentId: 'breadboard-1', portId: 'A1' },
+        id: 'wire-res-bb',
+        from: { componentId: 'resistor-wire-only', portId: 'p2' },
+        to: { componentId: 'breadboard-1', portId: 'B1' },
         color: '#f59e0b',
       },
       {
-        id: 'w-bb-led',
+        id: 'wire-bb-led',
         from: { componentId: 'breadboard-1', portId: 'B1' },
-        to: { componentId: 'led-1', portId: 'a' },
+        to: { componentId: 'led-wired', portId: 'a' },
         color: '#0b5cad',
       },
-      {
-        id: 'w-led-button',
-        from: { componentId: 'led-1', portId: 'k' },
-        to: { componentId: 'button-1', portId: 'p1' },
-        color: '#16a34a',
-      },
     ];
-    const group = breadboardMoveGroupIds(
-      circuit.components,
-      circuit.wires,
-      'breadboard-1',
-    );
-    expect(group).toEqual(
-      expect.arrayContaining(['breadboard-1', 'resistor-1', 'led-1', 'button-1']),
-    );
+    expect(wireOnly).toHaveLength(5);
+    expect(wires).toHaveLength(3);
+    const group = breadboardMoveGroupIds(wireOnly, 'breadboard-1');
+    expect(group).toEqual(['breadboard-1', 'led-mounted']);
     expect(group).not.toContain('board-1');
-    expect(breadboardMoveGroupIds(circuit.components, circuit.wires, 'resistor-1')).toEqual([
-      'resistor-1',
+    expect(group).not.toContain('resistor-wire-only');
+    expect(group).not.toContain('led-wired');
+    expect(breadboardMoveGroupIds(wireOnly, 'resistor-wire-only')).toEqual([]);
+
+    const occupiedFailure = seatComponent(
+      components,
+      'resistor-wire-only',
+      'breadboard-1',
+      [{ portId: 'p1', holeId: 'A1' }],
+    );
+    expect(occupiedFailure.error).toContain('già occupato');
+    expect(occupiedFailure.components).toBe(components);
+
+    const badPinFailure = seatComponent(
+      components,
+      'resistor-wire-only',
+      'breadboard-1',
+      [{ portId: 'ptrash', holeId: 'B1' }],
+    );
+    expect(badPinFailure.error).toContain('inesistente');
+    expect(badPinFailure.components).toBe(components);
+
+    const duplicatePinFailure = seatComponent(
+      components,
+      'resistor-wire-only',
+      'breadboard-1',
+      [
+        { portId: 'p1', holeId: 'B1' },
+        { portId: 'p1', holeId: 'B2' },
+      ],
+    );
+    expect(duplicatePinFailure.error).toContain('più di una volta');
+
+    const unseated = unseatComponent(components, 'led-mounted');
+    expect(mountedComponentIds(unseated.find((item) => item.id === 'breadboard-1')!)).toEqual([]);
+    expect(componentMount(unseated, 'led-mounted')).toBeNull();
+  });
+
+  it('migrates legacy projects with empty materialized holes and repairs dangling occupants without re-deriving mounts from geometry', () => {
+    const legacy = normalizeCircuitState({
+      components: [
+        breadboardComponent(),
+        { id: 'led-geometric', kind: 'led', x: 314, y: 42, rotation: 0 },
+      ],
+      wires: [],
+    });
+    const legacyBoard = legacy.components.find((item) => item.id === 'breadboard-1')!;
+    expect(breadboardHoles(legacyBoard)).toHaveLength(400);
+    expect(breadboardHoles(legacyBoard).every((hole) => hole.occupant === null)).toBe(true);
+    expect(breadboardMoveGroupIds(legacy.components, 'breadboard-1')).toEqual([
+      'breadboard-1',
+    ]);
+
+    const dangling = normalizeCircuitState({
+      components: [
+        breadboardComponent({
+          holes: [
+            {
+              id: 'A1',
+              area: 'terminal',
+              row: 1,
+              column: 1,
+              occupant: { componentId: 'missing-led', portId: 'a' },
+            },
+            {
+              id: 'A3',
+              area: 'terminal',
+              row: 1,
+              column: 3,
+              occupant: { componentId: 'led-1', portId: 'k' },
+            },
+          ],
+        }),
+        { id: 'led-1', kind: 'led', x: 900, y: 500, rotation: 0 },
+      ],
+      wires: [],
+    });
+    const repairedBoard = dangling.components.find((item) => item.id === 'breadboard-1')!;
+    expect(holeById(repairedBoard, 'A1')?.occupant).toBeNull();
+    expect(holeById(repairedBoard, 'A3')?.occupant).toEqual({
+      componentId: 'led-1',
+      portId: 'k',
+    });
+    expect(breadboardMoveGroupIds(dangling.components, 'breadboard-1')).toEqual([
+      'breadboard-1',
+      'led-1',
     ]);
   });
-});
 
+  it('rebuilds holes on breadboard resize preserving still-valid occupant references', () => {
+    const seeded = mountedComponents().find((item) => item.id === 'breadboard-1')!;
+    const alsoJ30 = seatComponent(
+      [seeded, { id: 'led-edge', kind: 'led', x: 1300, y: 300, rotation: 0 }],
+      'led-edge',
+      'breadboard-1',
+      [{ portId: 'a', holeId: 'J30' }],
+    );
+    expect(alsoJ30.error).toBeNull();
+    const resizedBoard = alsoJ30.components.find((item) => item.id === 'breadboard-1')!;
+    const resized = updateWidgetProperties(resizedBoard, { columns: 17 });
+    const holes = breadboardHoles(resized);
+    expect(holes).toHaveLength(270);
+    expect(holeById(resized, 'A1')?.occupant).toEqual({
+      componentId: 'led-mounted',
+      portId: 'a',
+    });
+    expect(holeById(resized, 'J30')).toBeNull();
+  });
+});
 
 describe('resistor colour code', () => {
   it('computes the four colour bands for common resistor values', () => {

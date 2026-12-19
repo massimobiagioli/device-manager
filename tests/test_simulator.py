@@ -923,6 +923,118 @@ def test_breadboard_full_pins_and_wire_bend_validation(client, session_factory) 
     assert bad_breadboard_pin["success"] is False
     assert any("A31" in d["message"] for d in bad_breadboard_pin["diagnostics"])
 
+    def holes_with(occupants: dict[str, dict[str, str] | None] | None = None) -> list[dict]:
+        occupants = occupants or {}
+        return [
+            {"id": hole_id, "occupant": occupants.get(hole_id)}
+            for hole_id in breadboard_ports(10, 30)
+        ]
+
+    mounted = compile_with(
+        {
+            "components": [
+                base_components[0],
+                {
+                    **base_components[1],
+                    "holes": holes_with(
+                        {
+                            "A1": {"componentId": "led-1", "portId": "a"},
+                            "A3": {"componentId": "led-1", "portId": "k"},
+                        }
+                    ),
+                },
+                base_components[2],
+            ],
+            "wires": [],
+        }
+    )
+    assert mounted["success"] is True, mounted["diagnostics"]
+
+    bad_mount_hole = compile_with(
+        {
+            "components": [
+                base_components[0],
+                {
+                    **base_components[1],
+                    "holes": holes_with({"A1": {"componentId": "led-1", "portId": "a"}})
+                    + [{"id": "A31", "occupant": None}],
+                },
+                base_components[2],
+            ],
+            "wires": [],
+        }
+    )
+    assert bad_mount_hole["success"] is False
+    assert any("A31" in d["message"] for d in bad_mount_hole["diagnostics"])
+
+    bad_mount_target = compile_with(
+        {
+            "components": [
+                base_components[0],
+                {
+                    **base_components[1],
+                    "holes": holes_with({"B2": {"componentId": "board-1", "portId": "D4"}}),
+                },
+                base_components[2],
+            ],
+            "wires": [],
+        }
+    )
+    assert bad_mount_target["success"] is False
+    assert any("non può occupare un foro" in d["message"] for d in bad_mount_target["diagnostics"])
+
+    dangling_mount = compile_with(
+        {
+            "components": [
+                base_components[0],
+                {
+                    **base_components[1],
+                    "holes": holes_with({"A1": {"componentId": "missing-led", "portId": "a"}}),
+                },
+                base_components[2],
+            ],
+            "wires": [],
+        }
+    )
+    assert dangling_mount["success"] is False
+    assert any("componente inesistente" in d["message"] for d in dangling_mount["diagnostics"])
+
+    duplicate_pin_mount = compile_with(
+        {
+            "components": [
+                base_components[0],
+                {
+                    **base_components[1],
+                    "holes": holes_with(
+                        {
+                            "A1": {"componentId": "led-1", "portId": "a"},
+                            "A3": {"componentId": "led-1", "portId": "a"},
+                        }
+                    ),
+                },
+                base_components[2],
+            ],
+            "wires": [],
+        }
+    )
+    assert duplicate_pin_mount["success"] is False
+    assert any(
+        "occupa già un altro foro" in d["message"] for d in duplicate_pin_mount["diagnostics"]
+    )
+
+    incomplete_holes = compile_with(
+        {
+            "components": [
+                base_components[0],
+                {**base_components[1], "holes": [{"id": "A1", "occupant": None}]},
+                base_components[2],
+            ],
+            "wires": [],
+        }
+    )
+    assert incomplete_holes["success"] is False
+    assert any("incompleta" in d["message"] for d in incomplete_holes["diagnostics"])
+
     bad_rows = compile_with(
         {
             "components": [
