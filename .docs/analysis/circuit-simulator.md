@@ -365,6 +365,14 @@ On Simulator load (`SimulatorPage.loadData`):
 
 ## Trascinamento solidale della breadboard (2026-12-18)
 
+> **Regola superata dalla specifica E-R (2026-12-18):** il criterio wire-only
+> descritto sotto è un difetto di modellazione. La regola vincolante è in
+> [`breadboard-er-model.md`](breadboard-er-model.md): la breadboard possiede una
+> collezione di fori, ogni foro può riferire una pin esterna di componente, e il
+> gruppo di spostamento è dato solo dai componenti innestati nei fori (più la
+> breadboard); i fili sono collegamenti elettrici e si tendono, non aggiungono
+> componenti al gruppo.
+
 - Quando si trascina una breadboard, `breadboardMoveGroupIds` calcola il gruppo
   collegato tramite i fili: breadboard, componenti collegati direttamente ai suoi
   pin e componenti collegati transitivamente attraverso altri componenti non-board.
