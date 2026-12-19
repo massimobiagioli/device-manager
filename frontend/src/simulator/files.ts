@@ -1,3 +1,5 @@
+import { robotfileYamlFromHeader } from './robotfileYaml';
+
 export const PROJECT_FILE_NAMES = [
   'main.c',
   'robotfile.h',
@@ -13,7 +15,7 @@ export const DEFAULT_ACTIVE_FILE: ProjectFileName = 'main.c';
 
 export const FILE_DESCRIPTIONS: Record<ProjectFileName, string> = {
   'main.c': 'Avvio, ciclo principale, logica GPIO e pubblicazione eventi del progetto.',
-  'robotfile.h': 'RobotFile YAML statico (static const char ROBOTFILE_YAML[]).',
+  'robotfile.h': 'Modifica il YAML direttamente: niente stringa C da editare a mano. Il file robotfile.h statico viene rigenerato solo quando lo YAML è valido.',
   'broker_config.h': 'Configurazione del server MQTT simulato: indirizzo, argomento e formato eventi.',
   'bsp.h': 'Interfaccia BSP (sola lettura): GPIO, temporizzatore, UART, sorveglianza anti-blocco e trasporto.',
   'README.md': 'Note del progetto, file inclusi e comportamento della simulazione.',
@@ -228,9 +230,18 @@ export function normalizeProjectFiles(
     typeof files['main.c'] === 'string'
   ) {
     const derived = deriveProjectFiles(code, hardware, firmwareVersion, files);
+    let robotfile = files['robotfile.h'] ?? derived['robotfile.h'];
+    if (files['robotfile.h'] !== undefined) {
+      const existingState = robotfileYamlFromHeader(files['robotfile.h']);
+      const derivedState = robotfileYamlFromHeader(derived['robotfile.h']);
+      if (existingState.error && !derivedState.error) {
+        robotfile = derived['robotfile.h'];
+      }
+    }
     return {
       ...derived,
       ...files,
+      'robotfile.h': robotfile,
       'broker_config.h': derived['broker_config.h'],
       'README.md': derived['README.md'],
       'bsp.h': BSP_HEADER,

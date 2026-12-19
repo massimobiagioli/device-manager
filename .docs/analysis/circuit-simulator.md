@@ -526,3 +526,53 @@ On Simulator load (`SimulatorPage.loadData`):
 - **Test**: 128 frontend in 11 file e 223 Python verdi; lint, typecheck, build e
   build con `VITE_BASE_PATH=/device-manager/` puliti. Verifica live del bundle,
   migrazione applicata, API e pagina Dispositivi.
+
+## Editor RobotFile YAML con Esporta/Importa (2026-12-19)
+
+Il tab `robotfile.h` non mostra più il textarea C generico: apre un editor YAML
+strutturato mantenendo invariato il contratto del firmware (letterale statico
+`static const char ROBOTFILE_YAML[]` in `robotfile.h`).
+
+- **Estrazione e round-trip C↔YAML**: `frontend/src/simulator/robotfileYaml.ts`
+  estrae il letterale statico C (gestione escape `\"`, `\\`, `\n`, `\r`, `\t`,
+  concatenazione di stringhe adiacenti), lo formatta in YAML leggibile con
+  ordine schema e rigenera il file C con escape corretto. L'apertura del
+  progetto mostra YAML formattato 2 spazi, una chiave/lista per riga; il file C
+  non cambia finché l'utente non modifica.
+- **Validazione schema RobotFile v1**: parser/validatore TypeScript allineato
+  al backend (`robotfile`, `name`, `hardware`, `firmware_version`,
+  `heartbeat_interval_s`, `channels`, `commands`; canali uplink, campi e
+  parametri tipizzati, enum, limiti, SemVer, slug, duplicati, campi
+  sconosciuti, JSON rifiutato, limite 64 KiB, niente tabulazioni, indentazione
+  a multipli di 2 spazi). Errori italiani con riga e colonna; la barra errore
+  indica che `robotfile.h` resta all’ultima versione valida.
+- **Editing**: `RobotFileYamlEditor.tsx` con gutter numeri di riga, syntax
+  highlight scuro, scroll sincronizzato, `Tab` inserisce 2 spazi, `Ctrl/Cmd+S`
+  salva, `Esc` esce dall’editor, footer `YAML v1 · indentazione 2 spazi · ... ·
+  max 64 KiB` e conteggio righe/byte; anteprima richiudibile
+  `Codice C generato in robotfile.h (static const char ROBOTFILE_YAML[])`.
+- **Modifiche valide/invalide**: ogni testo valido riscrive
+  `files['robotfile.h']` con il letterale C rigenerato e aggiorna
+  `project.code` (compilazione, RUN, Flash, Playbook, assistente e promozione
+  usano il sorgente aggiornato). Testo invalido lascia `robotfile.h` e
+  `project.code` all’ultima versione valida, conserva il buffer nella scheda e
+  blocca Compile, RUN e creazione del virtual device portando il focus
+  sull’errore; cambiando scheda il buffer resta.
+- **Toolbar**: stato `YAML valido`/`YAML non valido` (`role=status`),
+  `Formatta` (normalizza tab/spazi/CRLF/indentazione/newline finale),
+  `Esporta` (scarica `robotfile.yaml`, `text/yaml;charset=utf-8`, anche se il
+  buffer è invalido, con toast e nessuna chiamata di rete), `Importa` (file
+  `.yaml/.yml`/MIME YAML, max 64 KiB, UTF-8: solo se valido sostituisce buffer
+  e rigenera C con toast; invalido/oversize lascia intatto il contenuto e
+  mostra errore con riga/colonna; stesso file reimportabile).
+- **Compatibilità dati**: `normalizeProjectFiles` migra un eventuale
+  `robotfile.h` legacy non valido quando il codice C contiene già una
+  dichiarazione `ROBOTFILE_YAML` valida; i RobotFile validi personalizzati
+  restano invariati.
+- **Test**: 142 test frontend in 12 file e 223 Python verdi; lint, typecheck,
+  build e build con `VITE_BASE_PATH=/device-manager/` puliti. Nuovi test:
+  `robotfileYaml.test.ts` (estrazione/serializzazione/escape, schema,
+  formattazione, errori, 64 KiB) e integrazione `SimulatorPage.test.tsx`
+  (apertura YAML, modifica valida → C/compilazione, modifica invalida →
+  blocco/focus/rollback, Formatta/Esporta/Importa valido-invalido-oversize,
+  cambio scheda e Tab/Ctrl+S).

@@ -23,6 +23,7 @@ import { CircuitCanvas } from '../simulator/CircuitCanvas';
 import { FlashWizard } from '../simulator/FlashWizard';
 import { PlaybookPanel } from '../simulator/PlaybookPanel';
 import { SimRunPanel, type SimulationSessionState } from '../simulator/SimRunPanel';
+import { RobotFileYamlEditor } from '../simulator/RobotFileYamlEditor';
 import { SimulatorCodeEditor } from '../simulator/SimulatorCodeEditor';
 import { VirtualDeviceCreateForm } from '../simulator/VirtualDeviceCreateForm';
 import {
@@ -53,6 +54,12 @@ import {
   normalizeProjectFiles,
   type ProjectFileName,
 } from '../simulator/files';
+import {
+  buildRobotfileHeader,
+  robotfileYamlFromHeader,
+  validateRobotfileYaml,
+  type RobotfileYamlError,
+} from '../simulator/robotfileYaml';
 import type {
   SimulatorAssistantResponse,
   SimulatorAssistantStatus,
@@ -139,6 +146,13 @@ function saveStoredProject(project: SimulatorProject): void {
   }
 }
 
+function yamlEditorStateFromFiles(files: Record<string, string> | undefined): {
+  yaml: string;
+  error: RobotfileYamlError | null;
+} {
+  return robotfileYamlFromHeader(files?.['robotfile.h'] ?? '');
+}
+
 export function SimulatorPage() {
   const [searchParams] = useSearchParams();
   const requestedVirtualId = searchParams.get('virtual');
@@ -150,6 +164,8 @@ export function SimulatorPage() {
   const [error, setError] = useState<string | null>(null);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
   const [activeFile, setActiveFile] = useState<ProjectFileName>(DEFAULT_ACTIVE_FILE);
+  const [yamlText, setYamlText] = useState('');
+  const [yamlError, setYamlError] = useState<RobotfileYamlError | null>(null);
   const [compiling, setCompiling] = useState(false);
   const [compileResult, setCompileResult] = useState<SimulatorCompileResult | null>(null);
   const [compileError, setCompileError] = useState<string | null>(null);
@@ -204,16 +220,31 @@ export function SimulatorPage() {
   const activeSim = project.virtualDeviceId
     ? simDevices.find((device) => device.id === project.virtualDeviceId) || null
     : null;
+  const projectFiles = useMemo(
+    () =>
+      normalizeProjectFiles(
+        project.files,
+        project.code,
+        project.hardware,
+        project.firmwareVersion,
+      ),
+    [project.code, project.files, project.firmwareVersion, project.hardware],
+  );
 
   const sessionActive = sessionState !== 'idle';
   const hasBlockingProblems = Boolean(
     compileResult && !compileResult.success && compileResult.diagnostics.length > 0,
   );
+  const yamlBlockedMessage = yamlError
+    ? `Correggi l’errore YAML del RobotFile (riga ${yamlError.line}, colonna ${yamlError.column}) prima di avviare la simulazione.`
+    : null;
   const blockedReason = !project.code.trim()
     ? 'Scrivi il firmware nel progetto prima di avviare la simulazione'
-    : hasBlockingProblems
-      ? 'Correggi i problemi bloccanti'
-      : null;
+    : yamlBlockedMessage
+      ? yamlBlockedMessage
+      : hasBlockingProblems
+        ? 'Correggi i problemi bloccanti'
+        : null;
 
   const loadData = useCallback(async () => {
     const storedResult = readStoredProject();
@@ -336,6 +367,9 @@ export function SimulatorPage() {
           ),
         };
       }
+      const initialYamlState = yamlEditorStateFromFiles(next.files);
+      setYamlText(initialYamlState.yaml);
+      setYamlError(initialYamlState.error);
       const migratedCircuit = migrateLegacyStarterCircuit({
         components: next.components,
         wires: next.wires,
@@ -442,6 +476,9 @@ export function SimulatorPage() {
       template.hardware,
       template.firmware_version,
     );
+    const templateYamlState = yamlEditorStateFromFiles(files);
+    setYamlText(templateYamlState.yaml);
+    setYamlError(templateYamlState.error);
     setProject((previous) => ({
       ...previous,
       hardware: template.hardware,
@@ -481,6 +518,37 @@ export function SimulatorPage() {
         previous.firmwareVersion,
       );
       const files = { ...currentFiles, [name]: content };
+      return { ...previous, files, code: composeFirmwareSource(files) };
+    });
+  }
+
+  function handleYamlChange(nextText: string) {
+    if (sessionState !== 'idle' || project.language !== 'c') {
+      return;
+    }
+    setYamlText(nextText);
+    setCompileResult(null);
+    setCompileError(null);
+    setRunAlert(null);
+    const validation = validateRobotfileYaml(nextText);
+    if (!validation.valid) {
+      setYamlError({
+        line: validation.line,
+        column: validation.column,
+        message: validation.message,
+      });
+      return;
+    }
+    setYamlError(null);
+    const header = buildRobotfileHeader(nextText);
+    setProject((previous) => {
+      const currentFiles = normalizeProjectFiles(
+        previous.files,
+        previous.code,
+        previous.hardware,
+        previous.firmwareVersion,
+      );
+      const files = { ...currentFiles, 'robotfile.h': header };
       return { ...previous, files, code: composeFirmwareSource(files) };
     });
   }
@@ -563,6 +631,9 @@ export function SimulatorPage() {
       proposal.firmware_version,
       project.files,
     );
+    const proposalYamlState = yamlEditorStateFromFiles(files);
+    setYamlText(proposalYamlState.yaml);
+    setYamlError(proposalYamlState.error);
     setActiveFile(DEFAULT_ACTIVE_FILE);
     setProject((previous) => ({
       ...previous,
@@ -627,6 +698,10 @@ export function SimulatorPage() {
     if (sessionState !== 'idle') {
       return;
     }
+    if (yamlError) {
+      focusYamlError();
+      return;
+    }
     void compileProject().catch((err: unknown) => {
       setCompileError(apiErrorMessage(err, 'Compilazione firmware non riuscita.'));
     });
@@ -636,6 +711,13 @@ export function SimulatorPage() {
     window.requestAnimationFrame(() => {
       const target = firstProblemRef.current || problemsRef.current;
       target?.focus();
+    });
+  }
+
+  function focusYamlError() {
+    setActiveFile('robotfile.h');
+    window.requestAnimationFrame(() => {
+      document.getElementById('sim-yaml-error')?.focus();
     });
   }
 
@@ -688,6 +770,15 @@ export function SimulatorPage() {
       setSessionState('running');
       setRunAlert(null);
       announceSession('Simulazione ripresa');
+      return;
+    }
+    if (yamlError) {
+      const message =
+        yamlBlockedMessage ||
+        'Correggi l’errore YAML del RobotFile prima di avviare la simulazione.';
+      setRunAlert(message);
+      announceSession(message);
+      focusYamlError();
       return;
     }
     if (blockedReason) {
@@ -834,6 +925,12 @@ export function SimulatorPage() {
 
   const promoteProject = useCallback(
     async (input: { name: string; hardware_uid: string }): Promise<SimulatorDevice> => {
+      if (yamlError) {
+        throw new Error(
+          yamlBlockedMessage ||
+            'Correggi l’errore YAML del RobotFile prima di creare il dispositivo virtuale.',
+        );
+      }
       const created = await promoteSimulatorDevice({
         name: input.name.trim(),
         hardware_uid: input.hardware_uid.trim(),
@@ -857,10 +954,19 @@ export function SimulatorPage() {
       setDeviceErrors({});
       return created;
     },
-    [project],
+    [project, yamlBlockedMessage, yamlError],
   );
 
   async function handleCreateVirtualDevice() {
+    if (yamlError) {
+      const message =
+        yamlBlockedMessage ||
+        'Correggi l’errore YAML del RobotFile prima di creare il dispositivo virtuale.';
+      setVirtualError(message);
+      setVirtualMessage(null);
+      focusYamlError();
+      return;
+    }
     const errors = validateVirtualDeviceFields(deviceName, deviceCode);
     setDeviceErrors(errors);
     if (Object.keys(errors).length > 0) {
@@ -909,6 +1015,11 @@ export function SimulatorPage() {
   }
 
   function handleOpenFlash() {
+    if (yamlError) {
+      setProblemsOpen(true);
+      focusYamlError();
+      return;
+    }
     if (!project.virtualDeviceId) {
       if (!deviceName.trim()) {
         setDeviceName(project.name || 'Progetto simulatore');
@@ -1418,8 +1529,12 @@ export function SimulatorPage() {
                       type="button"
                       className="link-button"
                       onClick={() => {
-                        setProblemsOpen(true);
-                        focusFirstProblem();
+                        if (yamlError) {
+                          focusYamlError();
+                        } else {
+                          setProblemsOpen(true);
+                          focusFirstProblem();
+                        }
                       }}
                     >
                       Apri Problemi
@@ -1573,10 +1688,11 @@ export function SimulatorPage() {
                 </button>
               </div>
               <p className="muted sim-robotfile-note" role="note">
-                <strong>RobotFile statico.</strong> È definito in <code>robotfile.h</code>{' '}
-                come costante <code>static const char ROBOTFILE_YAML[]</code> (YAML v1): il
-                server la estrae dal sorgente e verifica hardware, firmware, board, pin e
-                coerenza con il firmware. Il broker simulato è configurato in{' '}
+                <strong>RobotFile statico.</strong> Il file <code>robotfile.h</code> contiene la
+                costante <code>static const char ROBOTFILE_YAML[]</code> (YAML v1); il tab{' '}
+                <code>robotfile.h</code> apre l’editor YAML e rigenera il letterale solo quando il
+                YAML è valido. Il server lo estrae dal sorgente e verifica hardware, firmware,
+                board, pin e coerenza con il firmware. Il broker simulato è configurato in{' '}
                 <code>broker_config.h</code>.
               </p>
               <div className="sim-file-tabs" role="tablist" aria-label="File del progetto firmware">
@@ -1591,6 +1707,11 @@ export function SimulatorPage() {
                     className={`sim-file-tab${activeFile === name ? ' is-active' : ''}`}
                     onClick={() => setActiveFile(name)}
                   >
+                    {name === 'robotfile.h' && (
+                      <span className="sim-file-badge yaml" aria-hidden="true">
+                        YML
+                      </span>
+                    )}
                     {name}
                   </button>
                 ))}
@@ -1599,7 +1720,12 @@ export function SimulatorPage() {
                 <span>
                   <strong>{activeFile}</strong>{' '}
                   <span className="muted">
-                    · {READ_ONLY_FILES.has(activeFile) ? 'Sola lettura' : 'Modificabile'}
+                    ·{' '}
+                    {activeFile === 'robotfile.h'
+                      ? 'Modificabile · RobotFile YAML (vista strutturata)'
+                      : READ_ONLY_FILES.has(activeFile)
+                        ? 'Sola lettura'
+                        : 'Modificabile'}
                   </span>
                 </span>
                 <span className="muted">{FILE_DESCRIPTIONS[activeFile]}</span>
@@ -1609,20 +1735,23 @@ export function SimulatorPage() {
                 role="tabpanel"
                 aria-labelledby={`sim-file-tab-${activeFile.replace('.', '-')}`}
               >
-                <SimulatorCodeEditor
-                  code={
-                    normalizeProjectFiles(
-                      project.files,
-                      project.code,
-                      project.hardware,
-                      project.firmwareVersion,
-                    )[activeFile] ?? ''
-                  }
-                  language={activeFile === 'README.md' ? 'markdown' : 'c'}
-                  onChange={(content) => handleFileChange(activeFile, content)}
-                  diagnostics={compileResult?.diagnostics || []}
-                  readOnly={sessionActive || READ_ONLY_FILES.has(activeFile)}
-                />
+                {activeFile === 'robotfile.h' ? (
+                  <RobotFileYamlEditor
+                    value={yamlText}
+                    error={yamlError}
+                    generatedC={projectFiles['robotfile.h'] ?? ''}
+                    readOnly={sessionActive}
+                    onChange={handleYamlChange}
+                  />
+                ) : (
+                  <SimulatorCodeEditor
+                    code={projectFiles[activeFile] ?? ''}
+                    language={activeFile === 'README.md' ? 'markdown' : 'c'}
+                    onChange={(content) => handleFileChange(activeFile, content)}
+                    diagnostics={compileResult?.diagnostics || []}
+                    readOnly={sessionActive || READ_ONLY_FILES.has(activeFile)}
+                  />
+                )}
               </div>
               {compileError && (
                 <p className="error-banner" role="alert">

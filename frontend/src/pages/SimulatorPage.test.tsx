@@ -11,10 +11,40 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-const C_CODE =
-  '#include <stdint.h>\n#include <stdbool.h>\n#include "bsp.h"\nstatic const char ROBOTFILE_YAML[] = "robotfile: \\"1\\"\\nname: sim-esp8266\\nhardware: ESP8266\\nfirmware_version: \\"1.0.0\\"\\n";\nstatic const char TELEMETRY_CHANNEL[] = "telemetry";\nstatic const char COMMAND_SET_RELAY[] = "set_relay";\nint main(void) { for (;;) { } return 0; }\n';
-const PICO_C_CODE =
-  '#include <stdint.h>\n#include "bsp.h"\nstatic const char ROBOTFILE_YAML[] = "robotfile: \\"1\\"\\nname: sim-rpi-pico\\n";\nint main(void) { for (;;) { } return 0; }\n';
+function robotfileHeaderForTest(
+  hardware: string,
+  firmwareVersion: string,
+  name: string,
+): string {
+  const yaml = [
+    'robotfile: "1"',
+    `name: ${name}`,
+    `hardware: ${hardware}`,
+    `firmware_version: "${firmwareVersion}"`,
+    'heartbeat_interval_s: 30',
+    'channels:',
+    '  - name: telemetry',
+    '    direction: uplink',
+    '    qos: 1',
+    '    fields:',
+    '      - key: temperature',
+    '        type: number',
+    '        required: true',
+    'commands:',
+    '  - name: set_relay',
+    '    timeout_s: 10',
+    '    params: []',
+    '',
+  ].join('\n');
+  const literal = yaml
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, '\\n');
+  return `#include <stdint.h>\n#include <stdbool.h>\n#include "bsp.h"\nstatic const char ROBOTFILE_YAML[] = "${literal}";\nstatic const char TELEMETRY_CHANNEL[] = "telemetry";\nstatic const char COMMAND_SET_RELAY[] = "set_relay";\nint main(void) { for (;;) { } return 0; }\n`;
+}
+
+const C_CODE = robotfileHeaderForTest('ESP8266', '1.0.0', 'sim-esp8266');
+const PICO_C_CODE = robotfileHeaderForTest('RPI_PICO', '1.0.0', 'sim-rpi-pico');
 
 const TEMPLATES = {
   items: [
@@ -141,12 +171,10 @@ function assistantProposal(project: Record<string, unknown>) {
       hardware,
       firmware_version: firmwareVersion,
       language,
-      code:
-        'static const char ROBOTFILE_YAML[] = "robotfile: \\"1\\"\\nname: sim-assistito\\nhardware: ' +
-        hardware +
-        '\\nfirmware_version: \\"' +
-        firmwareVersion +
-        '\\"\\n";\n#include "bsp.h"\nint main(void) { for (;;) { bsp_gpio_write(RELAY_PIN, true); } }\n',
+      code: robotfileHeaderForTest(hardware, firmwareVersion, 'sim-assistito').replace(
+        'for (;;) { }',
+        'for (;;) { bsp_gpio_write(RELAY_PIN, true); }',
+      ),
       circuit: {
         components: [
           {
@@ -743,8 +771,10 @@ describe('SimulatorPage workspace', () => {
   });
 
   it('preserves a valid stored C project and does not overwrite it with a template', async () => {
-    const customCode =
-      '#include <stdint.h>\n#include "bsp.h"\nstatic const char ROBOTFILE_YAML[] = "robotfile: \\"1\\"";\nint main(void) { return 0; }\n';
+    const customCode = robotfileHeaderForTest('RPI_PICO', '1.0.0', 'sim-rpi-pico').replace(
+      'for (;;) { } return 0;',
+      'return 0;',
+    );
     window.localStorage.setItem(
       'device-manager.simulator.project.v1',
       JSON.stringify({
@@ -2032,9 +2062,10 @@ describe('Feedback Pulsantiera, LED, broker e file progetto', () => {
       'true',
     );
     await user.click(screen.getByRole('tab', { name: 'robotfile.h' }));
-    expect((screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement).value).toContain(
-      'static const char ROBOTFILE_YAML[]',
-    );
+    const yamlEditor = screen.getByLabelText('RobotFile YAML') as HTMLTextAreaElement;
+    expect(yamlEditor.value).toContain('name: sim-esp8266');
+    expect(yamlEditor.value).not.toContain('static const char ROBOTFILE_YAML[]');
+    expect(screen.getByText(/RobotFile YAML \(vista strutturata\)/)).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'broker_config.h' }));
     const brokerEditor = screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement;
     expect(brokerEditor.value).toContain(
@@ -2779,5 +2810,248 @@ describe('SimulatorPage creazione virtual device da anagrafica', () => {
     expect(
       within(dialog).getByRole('heading', { name: 'Flash sul virtual device' }),
     ).toBeInTheDocument();
+  });
+});
+
+
+describe('RobotFile YAML editor nel simulatore', () => {
+  async function openRobotfileTab() {
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    await user.click(screen.getByRole('tab', { name: 'robotfile.h' }));
+    const editor = screen.getByLabelText('RobotFile YAML') as HTMLTextAreaElement;
+    return { user, editor };
+  }
+
+  function storedProjectFiles(): Record<string, string> {
+    const stored = JSON.parse(
+      window.localStorage.getItem('device-manager.simulator.project.v1') || '{}',
+    ) as { files?: Record<string, string>; code?: string };
+    return { ...(stored.files || {}), __code: stored.code || '' };
+  }
+
+  it('mostra YAML formattato con gutter, stato e anteprima C invece della stringa statica', async () => {
+    makeFetch();
+    const { editor } = await openRobotfileTab();
+    expect(editor.value).toMatch(/^robotfile: "1"\nname: sim-esp8266\n/);
+    expect(editor.value).toContain('channels:\n  - name: telemetry\n    direction: uplink');
+    expect(editor.value).not.toContain('static const char ROBOTFILE_YAML[]');
+    expect(screen.getByText('YAML valido')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Formatta' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Esporta RobotFile YAML' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Importa RobotFile YAML' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Scegli file RobotFile YAML da importare')).toBeInTheDocument();
+    expect(screen.getByText(/YAML v1 · indentazione 2 spazi/)).toBeInTheDocument();
+    expect(screen.getByText(/\d+ righe · \d+ byte/)).toBeInTheDocument();
+    const summary = screen.getByText(
+      'Codice C generato in robotfile.h (static const char ROBOTFILE_YAML[])',
+    );
+    await userEvent.setup().click(summary);
+    const preview = screen.getByLabelText('Codice C generato in robotfile.h');
+    expect(preview.textContent).toContain('static const char ROBOTFILE_YAML[] = "');
+    expect(preview.textContent).toContain('robotfile: \\"1\\"\\nname: sim-esp8266');
+  });
+
+  it('a modifica YAML valida rigenera robotfile.h e il sorgente compilato', async () => {
+    const { fetchMock } = makeFetch();
+    const { user, editor } = await openRobotfileTab();
+    fireEvent.change(editor, {
+      target: {
+        value: editor.value.replace('heartbeat_interval_s: 30', 'heartbeat_interval_s: 45'),
+      },
+    });
+    expect(await screen.findByText('YAML valido')).toBeInTheDocument();
+    await waitFor(() => {
+      const files = storedProjectFiles();
+      expect(files['robotfile.h']).toContain(
+        'heartbeat_interval_s: 45\\nchannels:',
+      );
+      expect(files['__code']).toContain('heartbeat_interval_s: 45');
+    });
+    const preview = screen.getByLabelText('Codice C generato in robotfile.h');
+    expect(preview.textContent).toContain('heartbeat_interval_s: 45');
+    const compileButtons = screen.getAllByRole('button', { name: 'Compila' });
+    await user.click(compileButtons[compileButtons.length - 1]);
+    await screen.findByText(/Compilazione riuscita/);
+    const compileCall = fetchMock.mock.calls
+      .filter(([url]) => String(url).endsWith('/api/v1/simulator/compile'))
+      .pop();
+    expect(JSON.parse(String(compileCall?.[1]?.body)).code).toContain(
+      'heartbeat_interval_s: 45',
+    );
+  });
+
+  it('YAML invalido blocca Compile, RUN e creazione virtual device mantenendo l’ultima versione valida', async () => {
+    const { fetchMock } = makeFetch();
+    const { user, editor } = await openRobotfileTab();
+    fireEvent.change(editor, {
+      target: {
+        value: editor.value.replace('heartbeat_interval_s: 30', 'heartbeat_interval_s: 40'),
+      },
+    });
+    await waitFor(() => {
+      expect(storedProjectFiles()['robotfile.h']).toContain('heartbeat_interval_s: 40');
+    });
+    const lastValidHeader = storedProjectFiles()['robotfile.h'];
+    const lastValidCode = storedProjectFiles()['__code'];
+    const broken = editor.value.replace(
+      'heartbeat_interval_s: 40',
+      '  heartbeat_interval_s: 40',
+    );
+    fireEvent.change(editor, { target: { value: broken } });
+    expect(await screen.findByText(/YAML non valido · riga/)).toBeInTheDocument();
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('robotfile.h resta all’ultima versione valida.');
+    expect(storedProjectFiles()['robotfile.h']).toBe(lastValidHeader);
+    expect(storedProjectFiles()['__code']).toBe(lastValidCode);
+    expect(screen.getByRole('button', { name: /RUN: avvia/ })).toBeDisabled();
+
+    const compileCallsBefore = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith('/api/v1/simulator/compile'),
+    ).length;
+    const compileButtons = screen.getAllByRole('button', { name: 'Compila' });
+    await user.click(compileButtons[compileButtons.length - 1]);
+    await waitFor(() => {
+      expect(document.activeElement?.id).toBe('sim-yaml-error');
+    });
+    expect(
+      fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/simulator/compile')),
+    ).toHaveLength(compileCallsBefore);
+
+    const devicePanel = screen
+      .getByRole('heading', { name: 'Virtual device' })
+      .closest('section') as HTMLElement;
+    await user.click(
+      within(devicePanel).getByRole('button', { name: 'Crea dispositivo virtuale' }),
+    );
+    expect(
+      await within(devicePanel).findByText(/Correggi l’errore YAML del RobotFile/),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith('/api/v1/simulator/devices') && init?.method === 'POST',
+      ),
+    ).toBe(false);
+
+    fireEvent.change(editor, {
+      target: {
+        value: broken.replace('  heartbeat_interval_s: 40', 'heartbeat_interval_s: 41'),
+      },
+    });
+    await waitFor(() => {
+      expect(screen.queryByText(/YAML non valido · riga/)).not.toBeInTheDocument();
+    });
+    expect(storedProjectFiles()['robotfile.h']).toContain('heartbeat_interval_s: 41');
+    expect(screen.getByRole('button', { name: /RUN: avvia/ })).not.toBeDisabled();
+  });
+
+  it('Formatta normalizza il testo, Importa valida e sostituisce solo se valido, Esporta scarica robotfile.yaml', async () => {
+    makeFetch();
+    const { user, editor } = await openRobotfileTab();
+    const original = editor.value;
+
+    fireEvent.change(editor, {
+      target: {
+        value: original.replace('robotfile: "1"', 'robotfile:\t"1"   ') + '   ',
+      },
+    });
+    expect(await screen.findByText(/Usa spazi/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Formatta' }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Usa spazi/)).not.toBeInTheDocument();
+    });
+    expect(editor.value).toBe(original);
+    expect(screen.getByText('YAML formattato')).toBeInTheDocument();
+
+    const input = screen.getByLabelText('Scegli file RobotFile YAML da importare');
+    const importedText = original.replace('name: sim-esp8266', 'name: da-vscode');
+    const validFile = new File([importedText], 'da-vscode.yaml', { type: 'text/yaml' });
+    await user.upload(input, validFile);
+    expect(
+      await screen.findByText(
+        'RobotFile importato: da-vscode.yaml · YAML valido · robotfile.h aggiornato.',
+      ),
+    ).toBeInTheDocument();
+    expect(editor.value).toContain('name: da-vscode');
+    expect(screen.getByText('YAML valido')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(storedProjectFiles()['robotfile.h']).toContain('name: da-vscode');
+    });
+    const importedHeader = storedProjectFiles()['robotfile.h'];
+
+    const invalidFile = new File(
+      [original.replace('hardware: ESP8266\n', '')],
+      'rotto.yaml',
+      { type: 'text/yaml' },
+    );
+    await user.upload(input, invalidFile);
+    expect(
+      await screen.findByText(/Import non riuscito \(rotto\.yaml\) · riga/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Il RobotFile corrente non è stato modificato/)).toBeInTheDocument();
+    expect(screen.getByText('Import non riuscito: File non valido')).toBeInTheDocument();
+    expect(editor.value).toContain('name: da-vscode');
+    expect(storedProjectFiles()['robotfile.h']).toBe(importedHeader);
+
+    const tooBig = new File(['#'.repeat(64 * 1024 + 1)], 'grande.yaml', {
+      type: 'text/yaml',
+    });
+    await user.upload(input, tooBig);
+    expect(
+      await screen.findByText('Import non riuscito: il file supera il limite di 64 KiB.'),
+    ).toBeInTheDocument();
+    expect(editor.value).toContain('name: da-vscode');
+    expect(storedProjectFiles()['robotfile.h']).toBe(importedHeader);
+
+    const createObjectURL = vi.fn((_blob: Blob) => 'blob:robotfile');
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: createObjectURL,
+      configurable: true,
+    });
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: revokeObjectURL,
+      configurable: true,
+    });
+    const downloadedAnchors: HTMLAnchorElement[] = [];
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        downloadedAnchors.push(this);
+      });
+    await user.click(screen.getByRole('button', { name: 'Esporta RobotFile YAML' }));
+    expect(clickSpy).toHaveBeenCalled();
+    expect(downloadedAnchors[0].download).toBe('robotfile.yaml');
+    expect(createObjectURL).toHaveBeenCalled();
+    const blob = createObjectURL.mock.calls[0][0];
+    expect(blob.type).toBe('text/yaml;charset=utf-8');
+    expect(await blob.text()).toBe(editor.value.endsWith('\n') ? editor.value : `${editor.value}\n`);
+    expect(
+      await screen.findByText('RobotFile esportato: robotfile.yaml'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Apri il file in VS Code/)).toBeInTheDocument();
+    clickSpy.mockRestore();
+  });
+
+  it('cambiando tab conserva il buffer YAML anche se invalido e Tab/Ctrl+S funzionano', async () => {
+    makeFetch();
+    const { user, editor } = await openRobotfileTab();
+    const original = editor.value;
+    await user.click(editor);
+    const lineEnd = editor.value.indexOf('heartbeat_interval_s: 30') + 'heartbeat_interval_s: 30'.length;
+    editor.setSelectionRange(lineEnd, lineEnd);
+    await user.keyboard('{Tab}');
+    expect(editor.value).toContain('heartbeat_interval_s: 30  \n');
+    await user.keyboard('{Control>}s{/Control}');
+    expect(await screen.findByText('RobotFile salvato')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'main.c' }));
+    expect(screen.getByLabelText('Contenuto file firmware')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'robotfile.h' }));
+    expect((screen.getByLabelText('RobotFile YAML') as HTMLTextAreaElement).value).toContain(
+      'heartbeat_interval_s: 30  ',
+    );
+    expect(original).toContain('heartbeat_interval_s');
   });
 });
