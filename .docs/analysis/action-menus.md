@@ -65,3 +65,15 @@ usabili. Richiesta: gestire le azioni con una dropdown ovunque.
   typecheck, build e `VITE_BASE_PATH=/device-manager/` puliti. Verifica visiva
   locale del menu Firmware in pagina (1265×715) con trigger compatto e popover
   bianco allineato a destra, senza clipping.
+
+## Verifica live (commit `e5b676f`)
+
+Bundle live `index-B0PLUeGr.js` (549.217 byte), CSS `index-BgDUVbqn.css`
+(75.577 byte), `/health` 200. Stringhe presenti nel bundle live: `Azioni
+hardware`, `Azioni firmware`, `Azioni dispositivo`, `aria-haspopup`,
+`action-menu-popover`, `action-menu-item`, `Scarica Boilerplate`, tooltip
+`Flash virtuale: installa il firmware sul dispositivo virtuale`. CSS live
+contiene `.action-menu-popover`, `.action-menu-trigger`,
+`.action-menu-item.is-danger` e `position:fixed` per il portal. Anteprima
+visiva locale del menu Firmware verificata a 1265×715: colonna Azioni con un
+solo pulsante `Azioni`, popover bianco allineato a destra senza clipping.
