@@ -63,6 +63,24 @@ def active_compatibility_map(session: Session) -> dict[str, set[str]]:
     return compat
 
 
+def firmware_code_map(session: Session) -> dict[tuple[str, str], str]:
+    """Map (hardware code, firmware version) to the immutable catalog firmware code."""
+    rows = session.execute(
+        select(Hardware.code, Firmware.version, Firmware.code).join(
+            Firmware, Firmware.hardware_id == Hardware.id
+        )
+    ).all()
+    return {(hardware_code, version): code for hardware_code, version, code in rows}
+
+
+def firmware_code_for(session: Session, hardware_code: str, firmware_version: str) -> str | None:
+    return session.execute(
+        select(Firmware.code)
+        .join(Hardware, Firmware.hardware_id == Hardware.id)
+        .where(Hardware.code == hardware_code, Firmware.version == firmware_version)
+    ).scalar_one_or_none()
+
+
 def is_compatible(
     hardware_code: str | None,
     firmware_version: str | None,

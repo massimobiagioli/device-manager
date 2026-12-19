@@ -104,6 +104,7 @@ export interface SimulatorTemplate {
   id: string;
   hardware: string;
   firmware_version: string;
+  firmware_code: string | null;
   language: SimulatorLanguage;
   code: string;
   description: string;
@@ -143,6 +144,8 @@ export interface SimulatorDevice {
   hardware_uid: string;
   hardware: string;
   firmware_version: string;
+  firmware_code: string | null;
+  is_virtual: boolean;
   language: SimulatorLanguage;
   code: string;
   circuit: CircuitState;

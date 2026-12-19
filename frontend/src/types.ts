@@ -98,6 +98,8 @@ export interface DeviceListItem {
   name: string;
   hardware: string;
   firmware_version: string;
+  is_virtual: boolean;
+  firmware_code: string | null;
   status: 'active' | 'disabled';
   compatible?: boolean;
   online: boolean;
@@ -113,6 +115,7 @@ export interface DeviceListItem {
 export interface DeviceDetail extends DeviceListItem {
   active_descriptor: DescriptorDetail | null;
   last_command: CommandSummary | null;
+  simulator_device_id: string | null;
 }
 
 export type DeviceSortField =

@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.catalog.service import active_compatibility_map, is_compatible
+from app.catalog.service import active_compatibility_map, firmware_code_for, is_compatible
 from app.channels.service import ingest_channel_data
 from app.clock import ensure_utc, utcnow
 from app.commands.service import apply_command_ack, apply_command_result
@@ -46,6 +48,7 @@ logger = get_logger(__name__)
 
 MAX_CIRCUIT_JSON_BYTES = 200_000
 MAX_NAME_LENGTH = 128
+DEVICE_CODE_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 
 class SimulatorError(Exception):
@@ -92,6 +95,20 @@ def _clean_name(name: str) -> str:
             "Nome dispositivo non valido",
             f"Il nome deve avere tra 1 e {MAX_NAME_LENGTH} caratteri.",
             "invalid_name",
+        )
+    return value
+
+
+def _clean_hardware_uid(hardware_uid: str | None) -> str:
+    value = hardware_uid.strip() if isinstance(hardware_uid, str) else ""
+    if not value:
+        return f"sim-{uuid.uuid4().hex[:12]}"
+    if DEVICE_CODE_RE.fullmatch(value) is None:
+        raise SimulatorError(
+            422,
+            "Codice dispositivo non valido",
+            "Il codice dispositivo deve avere 8–64 caratteri tra lettere, numeri, - e _.",
+            "invalid_device_code",
         )
     return value
 
@@ -257,6 +274,8 @@ def _send_heartbeat(
     device_id: uuid.UUID,
     firmware_version: str,
     now: datetime,
+    *,
+    commit: bool = True,
 ):
     envelope = _envelope(
         message_type="heartbeat",
@@ -265,7 +284,7 @@ def _send_heartbeat(
         topic=f"dm/v1/{device_id}/up/heartbeat",
         now=now,
     )
-    return heartbeat(session, envelope, settings, now=now, trusted=True)
+    return heartbeat(session, envelope, settings, now=now, trusted=True, commit=commit)
 
 
 def promote_device(
@@ -278,11 +297,21 @@ def promote_device(
     language: str | None,
     code: str,
     circuit: dict[str, Any] | None,
+    hardware_uid: str | None = None,
     now: datetime | None = None,
     actor: str | None = None,
 ) -> SimulatorDevice:
     current = _now(now)
     clean_name = _clean_name(name)
+    device_code = _clean_hardware_uid(hardware_uid)
+    existing = session.scalar(select(Device).where(Device.hardware_uid == device_code))
+    if existing is not None:
+        raise SimulatorError(
+            409,
+            "Codice dispositivo già in uso",
+            "Esiste già un dispositivo con questo codice.",
+            "device_code_conflict",
+        )
     template = _template_or_error(session, hardware, firmware_version)
     resolved_language = language or template.language
     if validate_language(resolved_language) is None:
@@ -311,57 +340,110 @@ def promote_device(
             "Il progetto C bare-metal deve definire la costante statica ROBOTFILE_YAML.",
             "compile_failed",
         )
-    hardware_uid = f"sim-{uuid.uuid4().hex[:12]}"
     enroll_envelope = _envelope(
         message_type="enroll",
         device_id=None,
         payload={
-            "hardware_uid": hardware_uid,
+            "hardware_uid": device_code,
             "name": clean_name,
             "robotfile": compatibility.robotfile.source,
         },
         topic="dm/v1/enroll",
         now=current,
     )
-    result = enroll(session, enroll_envelope, settings, now=current)
-    if result.status != "accepted" or result.device_id is None:
+    row: SimulatorDevice | None = None
+    try:
+        result = enroll(
+            session,
+            enroll_envelope,
+            settings,
+            now=current,
+            commit=False,
+            is_virtual=True,
+        )
+        if result.status != "accepted" or result.device_id is None:
+            existing = session.scalar(select(Device).where(Device.hardware_uid == device_code))
+            session.rollback()
+            if existing is not None or (
+                result.error and result.error.get("code") == "already_enrolled"
+            ):
+                raise SimulatorError(
+                    409,
+                    "Codice dispositivo già in uso",
+                    "Esiste già un dispositivo con questo codice.",
+                    "device_code_conflict",
+                )
+            raise SimulatorError(
+                422,
+                "Promozione virtual device non riuscita",
+                "Il dispositivo virtuale non è stato registrato.",
+                "promotion_failed",
+            )
+        heartbeat_result = _send_heartbeat(
+            session, settings, result.device_id, firmware_version, current, commit=False
+        )
+        if heartbeat_result.status != "accepted":
+            logger.warning(
+                "simulator initial heartbeat rejected",
+                extra={"event": "simulator_heartbeat_rejected", "device_id": str(result.device_id)},
+            )
+        row = SimulatorDevice(
+            id=uuid.uuid4(),
+            device_id=result.device_id,
+            hardware=hardware,
+            firmware_version=firmware_version,
+            language=resolved_language,
+            code=code,
+            circuit=clean_circuit,
+            compiled_checksum=compiled.checksum,
+            compiled_size_bytes=compiled.size_bytes,
+            created_at=current,
+            updated_at=current,
+        )
+        session.add(row)
+        session.commit()
+    except SimulatorError:
+        session.rollback()
+        raise
+    except IntegrityError as exc:
+        session.rollback()
+        duplicate = session.scalar(select(Device).where(Device.hardware_uid == device_code))
+        if duplicate is not None:
+            raise SimulatorError(
+                409,
+                "Codice dispositivo già in uso",
+                "Esiste già un dispositivo con questo codice.",
+                "device_code_conflict",
+            ) from exc
         raise SimulatorError(
             422,
             "Promozione virtual device non riuscita",
             "Il dispositivo virtuale non è stato registrato.",
             "promotion_failed",
+        ) from exc
+    except Exception as exc:
+        session.rollback()
+        logger.exception(
+            "simulator device promotion failed",
+            extra={"event": "simulator_device_promotion_failed", "hardware_uid": device_code},
         )
-    heartbeat_result = _send_heartbeat(
-        session, settings, result.device_id, firmware_version, current
-    )
-    if heartbeat_result.status != "accepted":
-        logger.warning(
-            "simulator initial heartbeat rejected",
-            extra={"event": "simulator_heartbeat_rejected", "device_id": str(result.device_id)},
-        )
-    row = SimulatorDevice(
-        id=uuid.uuid4(),
-        device_id=result.device_id,
-        hardware=hardware,
-        firmware_version=firmware_version,
-        language=resolved_language,
-        code=code,
-        circuit=clean_circuit,
-        compiled_checksum=compiled.checksum,
-        compiled_size_bytes=compiled.size_bytes,
-        created_at=current,
-        updated_at=current,
-    )
-    session.add(row)
-    session.commit()
+        raise SimulatorError(
+            422,
+            "Promozione virtual device non riuscita",
+            "Il dispositivo virtuale non è stato registrato.",
+            "promotion_failed",
+        ) from exc
+    assert row is not None
     logger.info(
         "simulator device promoted",
         extra={
             "event": "simulator_device_promoted",
             "simulator_device_id": str(row.id),
-            "device_id": str(result.device_id),
+            "device_id": str(row.device_id),
             "hardware": hardware,
             "firmware_version": firmware_version,
+            "hardware_uid": device_code,
+            "is_virtual": True,
             "actor": sanitize_principal(actor),
         },
     )
@@ -643,6 +725,8 @@ def device_view(
         "hardware_uid": device.hardware_uid,
         "hardware": row.hardware,
         "firmware_version": row.firmware_version,
+        "firmware_code": firmware_code_for(session, row.hardware, row.firmware_version),
+        "is_virtual": True,
         "language": row.language,
         "code": row.code,
         "circuit": row.circuit,

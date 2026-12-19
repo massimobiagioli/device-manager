@@ -234,9 +234,23 @@ def enroll(
     settings: Settings,
     *,
     now: datetime | None = None,
+    commit: bool = True,
+    is_virtual: bool = False,
 ) -> EnrollmentResult:
-    """Handle an enroll message atomically; returns a result for the reply publisher."""
+    """Handle an enroll message atomically; returns a result for the reply publisher.
+
+    Internal callers may pass ``commit=False`` (and ``is_virtual=True``) to
+    include enrollment rows in an outer transaction, such as simulator
+    promotion, which commits the device and its simulator extension together.
+    """
     current = ensure_utc(now or utcnow())
+
+    def finish() -> None:
+        if commit:
+            session.commit()
+        else:
+            session.flush()
+
     assert current is not None
     hardware_uid: str = envelope.payload["hardware_uid"]
     dedupe_key = f"enroll:{envelope.message_id}"
@@ -292,7 +306,7 @@ def enroll(
             now=current,
             error=error,
         )
-        session.commit()
+        finish()
         logger.info(
             "enrollment rejected: already enrolled",
             extra={
@@ -323,7 +337,7 @@ def enroll(
             now=current,
             error=error,
         )
-        session.commit()
+        finish()
         logger.info(
             "enrollment rejected: invalid RobotFile",
             extra={
@@ -352,7 +366,7 @@ def enroll(
             now=current,
             error=compatibility_error,
         )
-        session.commit()
+        finish()
         logger.info(
             "enrollment rejected: hardware/firmware not compatible",
             extra={
@@ -388,6 +402,7 @@ def enroll(
             active_descriptor_id=descriptor_id,
             enrolled_at=current,
             compatibility_disabled=False,
+            is_virtual=is_virtual,
             last_seen_at=None,
             created_at=current,
             updated_at=current,
@@ -431,7 +446,7 @@ def enroll(
             envelope=envelope,
             now=current,
         )
-        session.commit()
+        finish()
     except IntegrityError:
         session.rollback()
         # A concurrent enroll/duplicate won the race.
@@ -781,9 +796,17 @@ def heartbeat(
     *,
     now: datetime | None = None,
     trusted: bool = False,
+    commit: bool = True,
 ) -> HeartbeatResult:
     """Handle a heartbeat: update last contact and online state."""
     current = ensure_utc(now or utcnow())
+
+    def finish() -> None:
+        if commit:
+            session.commit()
+        else:
+            session.flush()
+
     assert current is not None
     device_id = envelope.device_id
     assert device_id is not None
@@ -830,7 +853,7 @@ def heartbeat(
             now=current,
             error=auth_error,
         )
-        session.commit()
+        finish()
         return HeartbeatResult(
             status="rejected",
             outcome="rejected",
@@ -848,7 +871,7 @@ def heartbeat(
             now=current,
             error=error,
         )
-        session.commit()
+        finish()
         return HeartbeatResult(
             status="rejected",
             outcome="rejected",
@@ -865,7 +888,7 @@ def heartbeat(
         envelope=envelope,
         now=current,
     )
-    session.commit()
+    finish()
     return HeartbeatResult(status="accepted", outcome="ok", device_id=device_id)
 
 

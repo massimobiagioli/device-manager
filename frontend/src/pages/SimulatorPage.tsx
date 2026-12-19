@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
+  ApiError,
   apiErrorMessage,
   compileSimulatorFirmware,
   flashSimulatorDevice,
@@ -16,13 +17,19 @@ import {
 } from '../api';
 import { CommandStatusBadge } from '../components/Badges';
 import { ToggleSwitch } from '../components/ToggleSwitch';
-import { formatDate, messageKindLabel, messageOutcomeLabel, payloadPreview } from '../lib/format';
+import { formatDate, hardwareLabel, messageKindLabel, messageOutcomeLabel, payloadPreview } from '../lib/format';
 import type { CommandDetail, DeviceDetail, MessageItem } from '../types';
 import { CircuitCanvas } from '../simulator/CircuitCanvas';
 import { FlashWizard } from '../simulator/FlashWizard';
 import { PlaybookPanel } from '../simulator/PlaybookPanel';
 import { SimRunPanel, type SimulationSessionState } from '../simulator/SimRunPanel';
 import { SimulatorCodeEditor } from '../simulator/SimulatorCodeEditor';
+import { VirtualDeviceCreateForm } from '../simulator/VirtualDeviceCreateForm';
+import {
+  generateDeviceCodeSuggestion,
+  validateVirtualDeviceFields,
+  type VirtualDeviceFieldErrors,
+} from '../simulator/virtualDevice';
 import {
   createDefaultProject,
   defaultStarterCircuit,
@@ -133,6 +140,8 @@ function saveStoredProject(project: SimulatorProject): void {
 }
 
 export function SimulatorPage() {
+  const [searchParams] = useSearchParams();
+  const requestedVirtualId = searchParams.get('virtual');
   const [templates, setTemplates] = useState<SimulatorTemplate[]>([]);
   const [simDevices, setSimDevices] = useState<SimulatorDevice[]>([]);
   const [project, setProject] = useState<SimulatorProject>(() => createDefaultProject());
@@ -149,6 +158,9 @@ export function SimulatorPage() {
   const [virtualBusy, setVirtualBusy] = useState(false);
   const [virtualError, setVirtualError] = useState<string | null>(null);
   const [virtualMessage, setVirtualMessage] = useState<string | null>(null);
+  const [deviceName, setDeviceName] = useState('');
+  const [deviceCode, setDeviceCode] = useState('');
+  const [deviceErrors, setDeviceErrors] = useState<VirtualDeviceFieldErrors>({});
   const [deviceDetail, setDeviceDetail] = useState<DeviceDetail | null>(null);
   const [commands, setCommands] = useState<CommandDetail[]>([]);
   const [messages, setMessages] = useState<MessageItem[]>([]);
@@ -219,6 +231,45 @@ export function SimulatorPage() {
       setAssistantStatus(statusResponse);
       let next = storedResult.project;
       let recovery = storedResult.recovered;
+      if (requestedVirtualId) {
+        const requested = deviceResponse.items.find((item) => item.id === requestedVirtualId);
+        if (requested) {
+          const targetTemplate = templateResponse.items.find(
+            (item) =>
+              item.hardware === requested.hardware &&
+              item.firmware_version === requested.firmware_version,
+          );
+          if ((requested.language as string) !== 'c' || !targetTemplate) {
+            next = cleanProjectForTemplate(targetTemplate || templateResponse.items[0]);
+            setStorageNotice(
+              'Il virtual device richiesto usa un formato non più supportato: progetto rigenerato automaticamente dal template attivo.',
+            );
+            recovery = null;
+          } else {
+            const files = deriveProjectFiles(
+              requested.code,
+              requested.hardware,
+              requested.firmware_version,
+            );
+            next = {
+              name: requested.name,
+              hardware: requested.hardware,
+              firmwareVersion: requested.firmware_version,
+              language: 'c',
+              code: composeFirmwareSource(files),
+              files,
+              ...normalizeCircuitState({
+                components: requested.circuit?.components || [],
+                wires: requested.circuit?.wires || [],
+              }),
+              virtualDeviceId: requested.id,
+            };
+            recovery = null;
+          }
+        } else {
+          setVirtualError('Virtual device richiesto non trovato.');
+        }
+      }
       const matchingTemplate = next
         ? templateResponse.items.find(
             (item) =>
@@ -296,13 +347,21 @@ export function SimulatorPage() {
       };
       setActiveFile(DEFAULT_ACTIVE_FILE);
       setProject(next);
+      setDeviceErrors({});
+      if (next.virtualDeviceId) {
+        setDeviceName('');
+        setDeviceCode('');
+      } else {
+        setDeviceName(next.name || 'Progetto simulatore');
+        setDeviceCode(generateDeviceCodeSuggestion());
+      }
       setLoaded(true);
     } catch (err) {
       setError(apiErrorMessage(err, 'Errore nel caricamento del simulatore.'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [requestedVirtualId]);
 
   useEffect(() => {
     void loadData();
@@ -374,6 +433,7 @@ export function SimulatorPage() {
     if (!template) {
       return;
     }
+    const wasBound = Boolean(project.virtualDeviceId);
     setCompileResult(null);
     setCompileError(null);
     setActiveFile(DEFAULT_ACTIVE_FILE);
@@ -389,8 +449,18 @@ export function SimulatorPage() {
       language: template.language,
       code: composeFirmwareSource(files),
       files,
+      virtualDeviceId: wasBound ? null : previous.virtualDeviceId,
       components: syncBoardComponent(previous, template.hardware).components,
     }));
+    if (wasBound) {
+      setDeviceName(project.name || 'Progetto simulatore');
+      setDeviceCode(generateDeviceCodeSuggestion());
+      setDeviceErrors({});
+      setVirtualError(null);
+      setVirtualMessage(
+        'Template modificato: il progetto non è più collegato al dispositivo virtuale precedente. Crea un nuovo dispositivo virtuale per registrare le proprietà aggiornate.',
+      );
+    }
   }
 
   function handleFileChange(name: ProjectFileName, content: string) {
@@ -510,10 +580,15 @@ export function SimulatorPage() {
     setCompileError(null);
     setAssistantResult(null);
     setAssistantError(null);
+    setDeviceName(proposal.name);
+    setDeviceCode(generateDeviceCodeSuggestion());
+    setDeviceErrors({});
+    setVirtualError(null);
+    setVirtualMessage(null);
     setAssistantApplied(
       hadVirtualDevice
-        ? 'Proposta applicata al progetto. Il collegamento al virtual device precedente è stato rimosso: promuovi di nuovo il progetto aggiornato.'
-        : 'Proposta applicata al progetto. Rivedi circuito e firmware, poi compila o promuovi a virtual device.',
+        ? 'Proposta applicata al progetto. Il collegamento al dispositivo virtuale precedente è stato rimosso: crea un nuovo dispositivo virtuale con il progetto aggiornato.'
+        : 'Proposta applicata al progetto. Rivedi circuito e firmware, poi compila o crea il dispositivo virtuale.',
     );
   }
 
@@ -758,9 +833,10 @@ export function SimulatorPage() {
   }, []);
 
   const promoteProject = useCallback(
-    async (name: string): Promise<SimulatorDevice> => {
+    async (input: { name: string; hardware_uid: string }): Promise<SimulatorDevice> => {
       const created = await promoteSimulatorDevice({
-        name: name.trim() || project.name || 'Virtual device',
+        name: input.name.trim(),
+        hardware_uid: input.hardware_uid.trim(),
         hardware: project.hardware,
         firmware_version: project.firmwareVersion,
         language: project.language,
@@ -776,23 +852,73 @@ export function SimulatorPage() {
         name: created.name,
         virtualDeviceId: created.id,
       }));
+      setDeviceName(created.name);
+      setDeviceCode(created.hardware_uid);
+      setDeviceErrors({});
       return created;
     },
     [project],
   );
 
-  async function handlePromoteClick() {
+  async function handleCreateVirtualDevice() {
+    const errors = validateVirtualDeviceFields(deviceName, deviceCode);
+    setDeviceErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      setVirtualError(null);
+      return;
+    }
     setVirtualBusy(true);
     setVirtualError(null);
     setVirtualMessage(null);
     try {
-      const created = await promoteProject(project.name);
-      setVirtualMessage(`Virtual device creato: ${created.name} (${created.hardware_uid}).`);
+      const created = await promoteProject({ name: deviceName, hardware_uid: deviceCode });
+      setVirtualMessage(`Dispositivo virtuale creato: ${created.name} (${created.hardware_uid}).`);
     } catch (err) {
-      setVirtualError(apiErrorMessage(err, 'Promozione a virtual device non riuscita.'));
+      const message = apiErrorMessage(
+        err,
+        'Creazione del dispositivo virtuale non riuscita.',
+      );
+      if (
+        err instanceof ApiError &&
+        (err.code === 'device_code_conflict' || err.code === 'invalid_device_code')
+      ) {
+        setDeviceErrors({ code: message });
+      } else {
+        setVirtualError(message);
+      }
     } finally {
       setVirtualBusy(false);
     }
+  }
+
+  function handleUnbindVirtualDevice() {
+    const previous = activeSim;
+    setProject((prev) => ({ ...prev, virtualDeviceId: null }));
+    setDeviceDetail(null);
+    setCommands([]);
+    setMessages([]);
+    setDeviceName(project.name || 'Progetto simulatore');
+    setDeviceCode(generateDeviceCodeSuggestion());
+    setDeviceErrors({});
+    setVirtualError(null);
+    setVirtualMessage(
+      previous
+        ? `Dispositivo virtuale ${previous.name} sganciato dal progetto. Crea un nuovo dispositivo virtuale per registrare le proprietà aggiornate.`
+        : null,
+    );
+  }
+
+  function handleOpenFlash() {
+    if (!project.virtualDeviceId) {
+      if (!deviceName.trim()) {
+        setDeviceName(project.name || 'Progetto simulatore');
+      }
+      if (!deviceCode.trim()) {
+        setDeviceCode(generateDeviceCodeSuggestion());
+      }
+      setDeviceErrors({});
+    }
+    setFlashOpen(true);
   }
 
   const flashProject = useCallback(
@@ -812,53 +938,6 @@ export function SimulatorPage() {
     },
     [project.code, project.components, project.language, project.wires],
   );
-
-  function handleSelectVirtualDevice(id: string) {
-    setVirtualError(null);
-    setVirtualMessage(null);
-    if (!id) {
-      setProject((previous) => ({ ...previous, virtualDeviceId: null }));
-      return;
-    }
-    const found = simDevices.find((device) => device.id === id);
-    if (!found) {
-      return;
-    }
-    setCompileResult(null);
-    setCompileError(null);
-    if ((found.language as string) !== 'c') {
-      const target =
-        templates.find(
-          (item) =>
-            item.hardware === found.hardware &&
-            item.firmware_version === found.firmware_version,
-        ) || templates[0];
-      setProject(cleanProjectForTemplate(target));
-      setStorageNotice(
-        'Il virtual device selezionato usa un formato non più supportato: progetto rigenerato automaticamente dal template attivo.',
-      );
-      return;
-    }
-    setActiveFile(DEFAULT_ACTIVE_FILE);
-    const files = deriveProjectFiles(
-      found.code,
-      found.hardware,
-      found.firmware_version,
-    );
-    setProject({
-      name: found.name,
-      hardware: found.hardware,
-      firmwareVersion: found.firmware_version,
-      language: found.language,
-      code: composeFirmwareSource(files),
-      files,
-      ...normalizeCircuitState({
-        components: found.circuit?.components || [],
-        wires: found.circuit?.wires || [],
-      }),
-      virtualDeviceId: found.id,
-    });
-  }
 
   const loadVirtualState = useCallback(async () => {
     if (!activeSim) {
@@ -1040,7 +1119,7 @@ export function SimulatorPage() {
           <button
             type="button"
             className="primary"
-            onClick={() => setFlashOpen(true)}
+            onClick={handleOpenFlash}
             disabled={!project.code.trim() || templates.length === 0}
           >
             Flash
@@ -1594,24 +1673,11 @@ export function SimulatorPage() {
                 <div>
                   <h2 id="sim-device-heading">Virtual device</h2>
                   <p className="muted">
-                    Promuovi il circuito a dispositivo simulato e scambia messaggi con il backend.
+                    {activeSim
+                      ? 'Dispositivo virtuale collegato al progetto: scambia messaggi con il backend.'
+                      : 'Crea il dispositivo virtuale del progetto con le proprietà visibili in Dispositivi.'}
                   </p>
                 </div>
-              </div>
-              <div className="field">
-                <label htmlFor="sim-device-select">Virtual device del progetto</label>
-                <select
-                  id="sim-device-select"
-                  value={project.virtualDeviceId || ''}
-                  onChange={(event) => handleSelectVirtualDevice(event.target.value)}
-                >
-                  <option value="">Nessuno (nuovo progetto)</option>
-                  {simDevices.map((device) => (
-                    <option key={device.id} value={device.id}>
-                      {device.name} · {device.hardware} {device.firmware_version}
-                    </option>
-                  ))}
-                </select>
               </div>
 
               {virtualError && (
@@ -1628,18 +1694,38 @@ export function SimulatorPage() {
               {!activeSim ? (
                 <>
                   <p className="muted">
-                    Il progetto corrente non è ancora un virtual device. La promozione registra una
-                    board simulata con descriptor, token interno e stato online, visibile anche in
-                    Dispositivi.
+                    Compila nome, codice, hardware e firmware: il dispositivo virtuale viene
+                    registrato con queste proprietà ed è visibile anche in Dispositivi.
                   </p>
-                  <button
-                    type="button"
-                    className="primary"
-                    onClick={() => void handlePromoteClick()}
-                    disabled={virtualBusy || !project.code.trim()}
-                  >
-                    {virtualBusy ? 'Promozione...' : 'Promuovi a virtual device'}
-                  </button>
+                  <VirtualDeviceCreateForm
+                    idPrefix="sim-create"
+                    templates={templates}
+                    name={deviceName}
+                    code={deviceCode}
+                    hardware={project.hardware}
+                    firmwareVersion={project.firmwareVersion}
+                    fieldErrors={deviceErrors}
+                    disabled={virtualBusy}
+                    onNameChange={(value) => {
+                      setDeviceName(value);
+                      setDeviceErrors((previous) => ({ ...previous, name: undefined }));
+                    }}
+                    onCodeChange={(value) => {
+                      setDeviceCode(value);
+                      setDeviceErrors((previous) => ({ ...previous, code: undefined }));
+                    }}
+                    onTemplateChange={handleTemplateChange}
+                  />
+                  <div className="button-row sim-device-actions">
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => void handleCreateVirtualDevice()}
+                      disabled={virtualBusy || !project.code.trim()}
+                    >
+                      {virtualBusy ? 'Creazione...' : 'Crea dispositivo virtuale'}
+                    </button>
+                  </div>
                 </>
               ) : (
                 <>
@@ -1662,6 +1748,36 @@ export function SimulatorPage() {
                   )}
                   <dl className="summary-grid sim-device-summary">
                     <div>
+                      <dt>Nome dispositivo</dt>
+                      <dd>{activeSim.name}</dd>
+                    </div>
+                    <div>
+                      <dt>Codice dispositivo</dt>
+                      <dd>
+                        <code>{activeSim.hardware_uid}</code>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Tipo</dt>
+                      <dd>
+                        <span className="badge badge-virtual">Virtuale</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Hardware</dt>
+                      <dd>{hardwareLabel(activeSim.hardware)}</dd>
+                    </div>
+                    <div>
+                      <dt>Firmware</dt>
+                      <dd>{activeSim.firmware_version}</dd>
+                    </div>
+                    <div>
+                      <dt>Codice firmware</dt>
+                      <dd>
+                        {activeSim.firmware_code || selectedTemplate?.firmware_code || '—'}
+                      </dd>
+                    </div>
+                    <div>
                       <dt>Stato</dt>
                       <dd>
                         <span
@@ -1678,12 +1794,6 @@ export function SimulatorPage() {
                       </dd>
                     </div>
                     <div>
-                      <dt>Hardware UID</dt>
-                      <dd>
-                        <code>{activeSim.hardware_uid}</code>
-                      </dd>
-                    </div>
-                    <div>
                       <dt>Firmware flash</dt>
                       <dd>
                         {activeSim.flashed_at
@@ -1697,8 +1807,16 @@ export function SimulatorPage() {
                       className="button-link secondary"
                       to={`/devices/${activeSim.device_id}`}
                     >
-                      Apri nella console
+                      Apri in Dispositivi
                     </Link>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={handleUnbindVirtualDevice}
+                      disabled={virtualBusy || sessionActive}
+                    >
+                      Sgancia dal progetto
+                    </button>
                     <button
                       type="button"
                       className="secondary"
@@ -1713,7 +1831,6 @@ export function SimulatorPage() {
                       Invia heartbeat
                     </button>
                   </div>
-
                   <div className="sim-telemetry-box">
                     <h3>Dati in uscita</h3>
                     <div className="sim-telemetry-grid">
@@ -1868,11 +1985,23 @@ export function SimulatorPage() {
             open={flashOpen}
             project={project}
             templates={templates}
-            simDevices={simDevices}
+            boundDevice={activeSim}
+            createName={deviceName}
+            createCode={deviceCode}
+            createFieldErrors={deviceErrors}
             onClose={() => setFlashOpen(false)}
             onCompile={compileProject}
             onPromote={promoteProject}
             onFlash={flashProject}
+            onTemplateChange={handleTemplateChange}
+            onCreateNameChange={(value) => {
+              setDeviceName(value);
+              setDeviceErrors((previous) => ({ ...previous, name: undefined }));
+            }}
+            onCreateCodeChange={(value) => {
+              setDeviceCode(value);
+              setDeviceErrors((previous) => ({ ...previous, code: undefined }));
+            }}
           />
           <PlaybookPanel
             open={playbookOpen}

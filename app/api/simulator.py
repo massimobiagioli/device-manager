@@ -136,6 +136,7 @@ def post_simulator_device(
             session,
             settings,
             name=body.name,
+            hardware_uid=body.hardware_uid,
             hardware=body.hardware,
             firmware_version=body.firmware_version,
             language=body.language,

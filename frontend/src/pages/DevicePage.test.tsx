@@ -728,3 +728,113 @@ describe('DevicePage command availability gating', () => {
     expect(screen.queryByRole('button', { name: 'Prepara comando' })).not.toBeInTheDocument();
   });
 });
+
+
+describe('DevicePage anagrafica virtuale', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('mostra Tipo, Codice dispositivo, Codice firmware e collegamento al simulatore', async () => {
+    const simulatorId = '99999999-9999-4999-8999-999999999999';
+    const device = {
+      id: DEVICE_ID,
+      hardware_uid: 'virt-detail-01',
+      name: 'Serra virtuale',
+      hardware: 'MOCK',
+      firmware_version: '1.0.0',
+      is_virtual: true,
+      firmware_code: 'MOCK01',
+      simulator_device_id: simulatorId,
+      status: 'active',
+      compatible: true,
+      online: true,
+      state: 'online',
+      last_seen_at: SENT_AT,
+      last_heartbeat_at: SENT_AT,
+      enrolled_at: ISSUED_AT,
+      updated_at: SENT_AT,
+      active_descriptor_id: null,
+      descriptor_version: null,
+      active_descriptor: null,
+      last_command: null,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith(`/api/v1/devices/${DEVICE_ID}`)) {
+          return Promise.resolve(jsonResponse(device));
+        }
+        if (url.includes('/commands') || url.includes('/messages')) {
+          return Promise.resolve(jsonResponse({ items: [], total: 0, limit: 20, offset: 0 }));
+        }
+        return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={[`/devices/${DEVICE_ID}`]}>
+        <Routes>
+          <Route path="/devices/:id" element={<DevicePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Serra virtuale' })).toBeInTheDocument();
+    expect(screen.getAllByText('Virtuale').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('virt-detail-01').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Codice MOCK01/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Apri nel simulatore' })).toHaveAttribute(
+      'href',
+      `/simulator?virtual=${simulatorId}`,
+    );
+  });
+
+  it('non mostra il collegamento al simulatore per un dispositivo reale', async () => {
+    const device = {
+      id: DEVICE_ID,
+      hardware_uid: 'real-detail-01',
+      name: 'Serra reale',
+      hardware: 'ESP8266',
+      firmware_version: '1.0.0',
+      is_virtual: false,
+      firmware_code: 'ESP826',
+      simulator_device_id: null,
+      status: 'active',
+      compatible: true,
+      online: true,
+      state: 'online',
+      last_seen_at: SENT_AT,
+      last_heartbeat_at: SENT_AT,
+      enrolled_at: ISSUED_AT,
+      updated_at: SENT_AT,
+      active_descriptor_id: null,
+      descriptor_version: null,
+      active_descriptor: null,
+      last_command: null,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith(`/api/v1/devices/${DEVICE_ID}`)) {
+          return Promise.resolve(jsonResponse(device));
+        }
+        if (url.includes('/commands') || url.includes('/messages')) {
+          return Promise.resolve(jsonResponse({ items: [], total: 0, limit: 20, offset: 0 }));
+        }
+        return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={[`/devices/${DEVICE_ID}`]}>
+        <Routes>
+          <Route path="/devices/:id" element={<DevicePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Serra reale' })).toBeInTheDocument();
+    expect(screen.getAllByText('Reale').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('link', { name: 'Apri nel simulatore' })).not.toBeInTheDocument();
+  });
+});

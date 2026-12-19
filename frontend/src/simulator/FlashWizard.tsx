@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { apiErrorMessage } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import { ApiError, apiErrorMessage } from '../api';
 import type {
   SimulatorCompileResult,
   SimulatorDevice,
@@ -7,16 +7,27 @@ import type {
   SimulatorProject,
   SimulatorTemplate,
 } from './types';
+import { VirtualDeviceCreateForm } from './VirtualDeviceCreateForm';
+import {
+  validateVirtualDeviceFields,
+  type VirtualDeviceFieldErrors,
+} from './virtualDevice';
 
 interface FlashWizardProps {
   open: boolean;
   project: SimulatorProject;
   templates: SimulatorTemplate[];
-  simDevices: SimulatorDevice[];
+  boundDevice: SimulatorDevice | null;
+  createName: string;
+  createCode: string;
+  createFieldErrors: VirtualDeviceFieldErrors;
   onClose: () => void;
   onCompile: () => Promise<SimulatorCompileResult>;
-  onPromote: (name: string) => Promise<SimulatorDevice>;
+  onPromote: (input: { name: string; hardware_uid: string }) => Promise<SimulatorDevice>;
   onFlash: (simDeviceId: string) => Promise<SimulatorFlashResponse>;
+  onTemplateChange: (templateId: string) => void;
+  onCreateNameChange: (value: string) => void;
+  onCreateCodeChange: (value: string) => void;
 }
 
 const STEP_LABELS = ['Verifica', 'Compila', 'Destinazione', 'Flash'];
@@ -25,60 +36,51 @@ export function FlashWizard({
   open,
   project,
   templates,
-  simDevices,
+  boundDevice,
+  createName,
+  createCode,
+  createFieldErrors,
   onClose,
   onCompile,
   onPromote,
   onFlash,
+  onTemplateChange,
+  onCreateNameChange,
+  onCreateCodeChange,
 }: FlashWizardProps) {
   const [step, setStep] = useState(1);
-  const [targetMode, setTargetMode] = useState<'existing' | 'new'>('new');
-  const [existingId, setExistingId] = useState('');
-  const [newName, setNewName] = useState(project.name);
   const [compiling, setCompiling] = useState(false);
   const [compileResult, setCompileResult] = useState<SimulatorCompileResult | null>(null);
   const [targetDevice, setTargetDevice] = useState<SimulatorDevice | null>(null);
   const [flashing, setFlashing] = useState(false);
   const [flashResult, setFlashResult] = useState<SimulatorFlashResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [localErrors, setLocalErrors] = useState<VirtualDeviceFieldErrors>({});
   const busy = compiling || flashing;
   const headingRef = useRef<HTMLHeadingElement>(null);
 
-  const matchingDevices = useMemo(
-    () =>
-      simDevices.filter(
-        (device) =>
-          device.hardware === project.hardware &&
-          device.firmware_version === project.firmwareVersion,
-      ),
-    [project.firmwareVersion, project.hardware, simDevices],
-  );
   const template = templates.find(
     (item) =>
       item.hardware === project.hardware &&
       item.firmware_version === project.firmwareVersion,
   );
+  const mergedErrors = { ...createFieldErrors, ...localErrors };
+  const destination = targetDevice || boundDevice;
+  const destinationFirmwareCode =
+    destination?.firmware_code || template?.firmware_code || '—';
 
   useEffect(() => {
     if (!open) {
       return;
     }
-    const matching = simDevices.filter(
-      (device) =>
-        device.hardware === project.hardware &&
-        device.firmware_version === project.firmwareVersion,
-    );
-    const preferred = matching.find((device) => device.id === project.virtualDeviceId);
     setStep(1);
-    setTargetMode(preferred ? 'existing' : 'new');
-    setExistingId(preferred?.id || matching[0]?.id || '');
-    setNewName(project.name || 'Virtual device');
     setCompiling(false);
     setCompileResult(null);
-    setTargetDevice(preferred || null);
+    setTargetDevice(boundDevice);
     setFlashing(false);
     setFlashResult(null);
     setError(null);
+    setLocalErrors({});
     window.requestAnimationFrame(() => headingRef.current?.focus());
     // Reset only when the wizard opens.
   }, [open]);
@@ -115,45 +117,48 @@ export function FlashWizard({
 
   async function goToFlash() {
     setError(null);
-    if (targetMode === 'existing') {
-      const existing = matchingDevices.find((device) => device.id === existingId);
-      if (!existing) {
-        setError('Seleziona un virtual device compatibile.');
-        return;
-      }
-      setTargetDevice(existing);
+    if (boundDevice) {
+      setTargetDevice(boundDevice);
       setFlashResult(null);
       setStep(4);
       return;
     }
-    if (!newName.trim()) {
-      setError('Inserisci un nome per il nuovo virtual device.');
+    const errors = validateVirtualDeviceFields(createName, createCode);
+    setLocalErrors(errors);
+    if (Object.keys(errors).length > 0) {
       return;
     }
     setFlashing(true);
     try {
-      const created = await onPromote(newName.trim());
+      const created = await onPromote({ name: createName, hardware_uid: createCode });
       setTargetDevice(created);
-      setTargetMode('existing');
-      setExistingId(created.id);
+      setLocalErrors({});
       setFlashResult(null);
       setStep(4);
     } catch (err) {
-      setError(apiErrorMessage(err, 'Creazione del virtual device non riuscita.'));
+      const message = apiErrorMessage(err, 'Creazione del dispositivo virtuale non riuscita.');
+      if (
+        err instanceof ApiError &&
+        (err.code === 'device_code_conflict' || err.code === 'invalid_device_code')
+      ) {
+        setLocalErrors({ code: message });
+      } else {
+        setError(message);
+      }
     } finally {
       setFlashing(false);
     }
   }
 
   async function runFlash() {
-    if (!targetDevice) {
-      setError('Nessun virtual device selezionato.');
+    if (!destination) {
+      setError('Nessun dispositivo virtuale collegato al progetto.');
       return;
     }
     setFlashing(true);
     setError(null);
     try {
-      const result = await onFlash(targetDevice.id);
+      const result = await onFlash(destination.id);
       setFlashResult(result);
       setTargetDevice(result.device);
     } catch (err) {
@@ -309,59 +314,71 @@ export function FlashWizard({
           {step === 3 && (
             <section aria-labelledby="flash-step3-title" className="flash-section">
               <h3 id="flash-step3-title">Destinazione del Flash</h3>
-              {matchingDevices.length > 0 && (
-                <label className="flash-radio">
-                  <input
-                    type="radio"
-                    name="flash-target"
-                    checked={targetMode === 'existing'}
-                    onChange={() => {
-                      setTargetMode('existing');
-                      setError(null);
+              {boundDevice ? (
+                <>
+                  <p className="muted">
+                    Il Flash viene eseguito sul dispositivo virtuale collegato al progetto.
+                  </p>
+                  <dl className="summary-grid flash-destination-summary">
+                    <div>
+                      <dt>Nome dispositivo</dt>
+                      <dd>{boundDevice.name}</dd>
+                    </div>
+                    <div>
+                      <dt>Codice dispositivo</dt>
+                      <dd>
+                        <code>{boundDevice.hardware_uid}</code>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Tipo</dt>
+                      <dd>
+                        <span className="badge badge-virtual">Virtuale</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Hardware</dt>
+                      <dd>{boundDevice.hardware}</dd>
+                    </div>
+                    <div>
+                      <dt>Firmware</dt>
+                      <dd>{boundDevice.firmware_version}</dd>
+                    </div>
+                    <div>
+                      <dt>Codice firmware</dt>
+                      <dd>{destinationFirmwareCode}</dd>
+                    </div>
+                  </dl>
+                </>
+              ) : (
+                <>
+                  <p className="muted">
+                    Il progetto non è ancora collegato a un dispositivo virtuale: compila le
+                    proprietà e crealo per eseguire il Flash.
+                  </p>
+                  <VirtualDeviceCreateForm
+                    idPrefix="flash-create"
+                    templates={templates}
+                    name={createName}
+                    code={createCode}
+                    hardware={project.hardware}
+                    firmwareVersion={project.firmwareVersion}
+                    fieldErrors={mergedErrors}
+                    disabled={flashing}
+                    onNameChange={(value) => {
+                      setLocalErrors((previous) => ({ ...previous, name: undefined }));
+                      onCreateNameChange(value);
+                    }}
+                    onCodeChange={(value) => {
+                      setLocalErrors((previous) => ({ ...previous, code: undefined }));
+                      onCreateCodeChange(value);
+                    }}
+                    onTemplateChange={(templateId) => {
+                      setCompileResult(null);
+                      onTemplateChange(templateId);
                     }}
                   />
-                  <span>Usa un virtual device esistente</span>
-                </label>
-              )}
-              {targetMode === 'existing' && matchingDevices.length > 0 && (
-                <div className="field">
-                  <label htmlFor="flash-existing-device">Virtual device</label>
-                  <select
-                    id="flash-existing-device"
-                    value={existingId}
-                    onChange={(event) => setExistingId(event.target.value)}
-                  >
-                    {matchingDevices.map((device) => (
-                      <option key={device.id} value={device.id}>
-                        {device.name} · {device.hardware_uid}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <label className="flash-radio">
-                <input
-                  type="radio"
-                  name="flash-target"
-                  checked={targetMode === 'new'}
-                  onChange={() => {
-                    setTargetMode('new');
-                    setError(null);
-                  }}
-                />
-                <span>Crea un nuovo virtual device</span>
-              </label>
-              {targetMode === 'new' && (
-                <div className="field">
-                  <label htmlFor="flash-new-name">Nome virtual device</label>
-                  <input
-                    id="flash-new-name"
-                    value={newName}
-                    onChange={(event) => setNewName(event.target.value)}
-                    placeholder="Es. Serra virtuale"
-                    autoComplete="off"
-                  />
-                </div>
+                </>
               )}
             </section>
           )}
@@ -383,8 +400,8 @@ export function FlashWizard({
               ) : (
                 <>
                   <p className="muted">
-                    Destinazione: <strong>{targetDevice?.name}</strong>{' '}
-                    {targetDevice ? `(${targetDevice.hardware_uid})` : ''}.
+                    Destinazione: <strong>{destination?.name}</strong>{' '}
+                    {destination ? `(${destination.hardware_uid})` : ''}.
                   </p>
                   <button
                     type="button"
@@ -435,9 +452,9 @@ export function FlashWizard({
               type="button"
               className="primary"
               onClick={() => void goToFlash()}
-              disabled={flashing || (targetMode === 'existing' && !existingId)}
+              disabled={flashing}
             >
-              {flashing ? 'Preparazione...' : targetMode === 'new' ? 'Crea e continua' : 'Avanti'}
+              {flashing ? 'Preparazione...' : boundDevice ? 'Avanti' : 'Crea e continua'}
             </button>
           )}
           {step === 4 && flashResult && (

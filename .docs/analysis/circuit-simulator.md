@@ -490,3 +490,39 @@ On Simulator load (`SimulatorPage.loadData`):
   sostituito al caricamento con quello italiano aggiornato; un README modificato
   dall’utente viene conservato. Test in `frontend/src/simulator/files.test.ts`.
 - Suite **120 frontend in 11 file** e **219 Python** verdi.
+
+## Virtual device in anagrafica e creazione dal simulatore (2026-12-19)
+
+- **Anagrafica**: `devices.is_virtual` (booleano, default `false`, immutabile)
+  con migrazione `0012_device_is_virtual` (backfill dei soli dispositivi in
+  `simulator_devices`, indice, downgrade pulito). Lista e dettaglio dispositivo
+  espongono `is_virtual`, `firmware_code` (risolto dal catalogo) e, nel
+  dettaglio, `simulator_device_id`.
+- **API dispositivi**: filtro `is_virtual=true|false` (accetta anche `1`/`0`,
+  errore `invalid_query` per valori invalidi), combinabile con gli altri filtri;
+  `PATCH /api/v1/devices/{id}` rifiuta `is_virtual`.
+- **Creazione virtual device**: rimosso il dropdown `Virtual device del
+  progetto`. Il pannello mostra un modulo con Nome dispositivo, Codice
+  dispositivo (suggerimento modificabile `sim-<12 hex>`), Hardware, Firmware,
+  Codice firmware in sola lettura e Tipo `Virtuale`; `Crea dispositivo
+  virtuale` invia `hardware_uid` e registra il dispositivo. Dopo la creazione il
+  pannello mostra il riepilogo completo (Nome, Codice dispositivo, Tipo,
+  Hardware, Firmware, Codice firmware, Stato, Firmware flash), il link `Apri in
+  Dispositivi` e `Sgancia dal progetto`; un cambio template su un progetto
+  collegato lo sgancia chiedendo di creare un nuovo dispositivo.
+- **Promozione atomica**: `promote_device` crea in un'unica transazione
+  dispositivo (`is_virtual=true`), descriptor, credenziale, stato, messaggio di
+  enrollment e riga `simulator_devices`; codice duplicato → 409
+  `device_code_conflict`, formato invalido → 422 `invalid_device_code`,
+  qualsiasi errore rollback completo. Il codice omesso/vuoto genera ancora
+  `sim-<12 hex>`.
+- **Dispositivi**: badge `Reale`/`Virtuale`, chip `Codice dispositivo`, firmware
+  con `Codice firmware`, filtro `Tipo` (Tutti/Reali/Virtuali); il dettaglio
+  mostra Tipo, Codice dispositivo, Hardware, Firmware + Codice firmware e il
+  link `Apri nel simulatore` (`/simulator?virtual=<simulator_device_id>`).
+- **FlashWizard**: nessun dropdown globale dei virtual device; usa il
+  dispositivo collegato al progetto oppure lo stesso modulo di creazione del
+  pannello. Il simulatore carica il progetto da `/simulator?virtual=...`.
+- **Test**: 128 frontend in 11 file e 223 Python verdi; lint, typecheck, build e
+  build con `VITE_BASE_PATH=/device-manager/` puliti. Verifica live del bundle,
+  migrazione applicata, API e pagina Dispositivi.

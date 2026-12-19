@@ -22,6 +22,7 @@ const TEMPLATES = {
       id: 'ESP8266:1.0.0',
       hardware: 'ESP8266',
       firmware_version: '1.0.0',
+      firmware_code: 'ESP826',
       language: 'c',
       code: C_CODE,
       description: 'Template C bare-metal per ESP8266 1.0.0',
@@ -33,6 +34,7 @@ const TEMPLATES = {
       id: 'RPI_PICO:1.0.0',
       hardware: 'RPI_PICO',
       firmware_version: '1.0.0',
+      firmware_code: 'RPICO1',
       language: 'c',
       code: PICO_C_CODE,
       description: 'Template C bare-metal per RPI_PICO 1.0.0',
@@ -75,6 +77,8 @@ function simDevice(overrides: Record<string, unknown> = {}) {
     hardware_uid: 'sim-abc123',
     hardware: 'ESP8266',
     firmware_version: '1.0.0',
+    firmware_code: 'ESP826',
+    is_virtual: true,
     language: 'c',
     code: C_CODE,
     circuit: { components: [], wires: [] },
@@ -120,6 +124,7 @@ interface MockOptions {
   assistantResponse?: Record<string, unknown>;
   assistantFailure?: { status: number; code: string; detail: string };
   playbookFailure?: { status: number; code: string; detail: string };
+  promoteFailure?: { status: number; code: string; detail: string };
 }
 
 function assistantProposal(project: Record<string, unknown>) {
@@ -370,6 +375,9 @@ function makeFetch(options: MockOptions = {}) {
         ),
       );
     }
+    if (url.endsWith('/api/v1/simulator/devices') && method === 'GET') {
+      return Promise.resolve(jsonResponse({ items: simDevices, total: simDevices.length }));
+    }
     if (url.endsWith('/api/v1/simulator/playbook') && method === 'POST') {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
       playbookRequests.push(body);
@@ -392,8 +400,24 @@ function makeFetch(options: MockOptions = {}) {
       return Promise.resolve(jsonResponse({ items: simDevices, total: simDevices.length }));
     }
     if (url.endsWith('/api/v1/simulator/devices') && method === 'POST') {
-      const body = JSON.parse(String(init?.body)) as { name: string };
-      const created = simDevice({ name: body.name });
+      const body = JSON.parse(String(init?.body)) as { name: string; hardware_uid?: string };
+      if (options.promoteFailure) {
+        return Promise.resolve(
+          jsonResponse(
+            {
+              title: 'Creazione dispositivo virtuale non riuscita',
+              status: options.promoteFailure.status,
+              detail: options.promoteFailure.detail,
+              code: options.promoteFailure.code,
+            },
+            options.promoteFailure.status,
+          ),
+        );
+      }
+      const created = simDevice({
+        name: body.name,
+        hardware_uid: body.hardware_uid || 'sim-abc123',
+      });
       simDevices = [created, ...simDevices];
       return Promise.resolve(jsonResponse(created, 201));
     }
@@ -495,9 +519,9 @@ function makeFetch(options: MockOptions = {}) {
   return { fetchMock, ingestCalls, assistantRequests, playbookRequests };
 }
 
-function renderSimulator() {
+function renderSimulator(initialEntries: string[] = ['/simulator']) {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={initialEntries}>
       <SimulatorPage />
     </MemoryRouter>,
   );
@@ -521,7 +545,7 @@ describe('SimulatorPage workspace', () => {
     expect(
       await screen.findByRole('heading', { name: 'Simulatore di circuiti' }),
     ).toBeInTheDocument();
-    const codeEditor = screen.getByLabelText('Codice firmware') as HTMLTextAreaElement;
+    const codeEditor = screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement;
     expect(codeEditor.value).toContain('#include "robotfile.h"');
     expect(codeEditor.value).toContain('#include "broker_config.h"');
     expect(codeEditor.value).toContain('int main(void)');
@@ -601,7 +625,7 @@ describe('SimulatorPage workspace', () => {
     expect(
       screen.getByText(/rigenerato automaticamente dal template attivo ESP8266 1.0.0/),
     ).toBeInTheDocument();
-    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+    expect((screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement).value).toContain(
       'int main(void)',
     );
     expect((screen.getByLabelText('Nome progetto') as HTMLInputElement).value).toBe(
@@ -662,7 +686,7 @@ describe('SimulatorPage workspace', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByText(/non supportato/)).not.toBeInTheDocument();
     expect(screen.getByText(/rigenerato automaticamente dal template attivo/)).toBeInTheDocument();
-    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+    expect((screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement).value).toContain(
       'int main(void)',
     );
     expect(
@@ -702,7 +726,7 @@ describe('SimulatorPage workspace', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText(/non era valido/)).toBeInTheDocument();
     expect(screen.getByText(/rigenerato automaticamente dal template attivo/)).toBeInTheDocument();
-    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+    expect((screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement).value).toContain(
       'int main(void)',
     );
     expect(screen.getByRole('button', { name: 'Playbook' })).not.toBeDisabled();
@@ -755,10 +779,10 @@ describe('SimulatorPage workspace', () => {
     expect((screen.getByLabelText('Template firmware') as HTMLSelectElement).value).toBe(
       'RPI_PICO:1.0.0',
     );
-    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+    expect((screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement).value).toContain(
       '#include "robotfile.h"',
     );
-    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+    expect((screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement).value).toContain(
       'int main(void)',
     );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -784,7 +808,7 @@ describe('SimulatorPage workspace', () => {
     expect(screen.getByText(/simfw-c-abcdef123456/)).toBeInTheDocument();
     expect(screen.getByText(/RobotFile statico/)).toBeInTheDocument();
 
-    const editor = screen.getByLabelText('Codice firmware');
+    const editor = screen.getByLabelText('Contenuto file firmware');
     await user.clear(editor);
     await user.type(editor, '{{');
     const compileAgain = screen.getAllByRole('button', { name: 'Compila' });
@@ -793,7 +817,7 @@ describe('SimulatorPage workspace', () => {
     expect(screen.getByText(/Parentesi `\{` non chiusa/)).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText('Template firmware'), 'RPI_PICO:1.0.0');
-    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+    expect((screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement).value).toContain(
       'int main(void)',
     );
     expect(screen.getAllByText(/C bare-metal/).length).toBeGreaterThan(0);
@@ -840,8 +864,21 @@ describe('SimulatorPage virtual device', () => {
     renderSimulator();
     await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
     const devicePanel = screen.getByRole('heading', { name: 'Virtual device' }).closest('section') as HTMLElement;
+    expect(
+      within(devicePanel).queryByLabelText('Virtual device del progetto'),
+    ).not.toBeInTheDocument();
+    expect(within(devicePanel).getByLabelText('Hardware')).toHaveValue('ESP8266');
+    expect(within(devicePanel).getByLabelText('Firmware')).toHaveValue('1.0.0');
+    expect(within(devicePanel).getByLabelText('Codice firmware')).toHaveValue('ESP826');
+    expect(within(devicePanel).getByLabelText('Tipo')).toHaveValue('Virtuale');
+    const createName = within(devicePanel).getByLabelText('Nome dispositivo');
+    await user.clear(createName);
+    await user.type(createName, 'Banco prova virtuale');
+    const createCode = within(devicePanel).getByLabelText('Codice dispositivo');
+    await user.clear(createCode);
+    await user.type(createCode, 'sim-abc123');
     await user.click(
-      within(devicePanel).getByRole('button', { name: 'Promuovi a virtual device' }),
+      within(devicePanel).getByRole('button', { name: 'Crea dispositivo virtuale' }),
     );
     expect(await within(devicePanel).findByText('sim-abc123')).toBeInTheDocument();
     expect(
@@ -863,7 +900,8 @@ describe('SimulatorPage virtual device', () => {
     );
     expect(promoteCall).toBeDefined();
     expect(JSON.parse(String(promoteCall?.[1]?.body))).toMatchObject({
-      name: 'Progetto simulatore',
+      name: 'Banco prova virtuale',
+      hardware_uid: 'sim-abc123',
       hardware: 'ESP8266',
       firmware_version: '1.0.0',
       language: 'c',
@@ -1916,13 +1954,12 @@ describe('Pulsantiera RUN / STOP del simulatore', () => {
     const user = userEvent.setup();
     renderSimulator();
     await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
-    await user.selectOptions(
-      screen.getByLabelText('Virtual device del progetto'),
-      SIM_DEVICE_ID,
-    );
     const devicePanel = screen
       .getByRole('heading', { name: 'Virtual device' })
       .closest('section') as HTMLElement;
+    await user.click(
+      within(devicePanel).getByRole('button', { name: 'Crea dispositivo virtuale' }),
+    );
     expect(
       await within(devicePanel).findByText('Offline · premi RUN per interagire'),
     ).toBeInTheDocument();
@@ -1974,7 +2011,7 @@ describe('Feedback Pulsantiera, LED, broker e file progetto', () => {
     });
     const canvas = document.querySelector('.sim-canvas-surface') as HTMLElement;
     const hint = document.querySelector('.sim-canvas-hint') as HTMLElement;
-    const editor = screen.getByLabelText('Codice firmware') as HTMLTextAreaElement;
+    const editor = screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement;
     expect(panel.closest('.sim-canvas-column')).not.toBeNull();
     expect(
       canvas.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -1995,20 +2032,20 @@ describe('Feedback Pulsantiera, LED, broker e file progetto', () => {
       'true',
     );
     await user.click(screen.getByRole('tab', { name: 'robotfile.h' }));
-    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+    expect((screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement).value).toContain(
       'static const char ROBOTFILE_YAML[]',
     );
     await user.click(screen.getByRole('tab', { name: 'broker_config.h' }));
-    const brokerEditor = screen.getByLabelText('Codice firmware') as HTMLTextAreaElement;
+    const brokerEditor = screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement;
     expect(brokerEditor.value).toContain(
       '#define BROKER_TOPIC "magicbox/devices/serra-intelligente/events"',
     );
     expect(brokerEditor.value).toContain('#define BROKER_PORT 8883');
     expect(brokerEditor.value).toContain('led value changed: new value=%d');
     await user.click(screen.getByRole('tab', { name: 'bsp.h' }));
-    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).readOnly).toBe(true);
+    expect((screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement).readOnly).toBe(true);
     await user.click(screen.getByRole('tab', { name: 'README.md' }));
-    expect((screen.getByLabelText('Codice firmware') as HTMLTextAreaElement).value).toContain(
+    expect((screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement).value).toContain(
       'led value changed: new value=1',
     );
   });
@@ -2156,7 +2193,7 @@ describe('Feedback Pulsantiera, LED, broker e file progetto', () => {
     renderSimulator();
     await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
     await user.click(screen.getByRole('tab', { name: 'broker_config.h' }));
-    const editor = screen.getByLabelText('Codice firmware') as HTMLTextAreaElement;
+    const editor = screen.getByLabelText('Contenuto file firmware') as HTMLTextAreaElement;
     fireEvent.change(editor, {
       target: {
         value:
@@ -2562,5 +2599,185 @@ describe('Trascinamento breadboard con componenti solo collegati via filo', () =
         .querySelector('[data-component-id="breadboard-1"]')
         ?.getAttribute('transform'),
     ).toContain('translate(400 130)');
+  });
+});
+
+
+describe('SimulatorPage creazione virtual device da anagrafica', () => {
+  it('mostra i campi del dispositivo e crea con codice personalizzato aggiornando il riepilogo', async () => {
+    const { fetchMock } = makeFetch();
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const panel = screen
+      .getByRole('heading', { name: 'Virtual device' })
+      .closest('section') as HTMLElement;
+    expect(within(panel).queryByLabelText('Virtual device del progetto')).not.toBeInTheDocument();
+    expect(within(panel).getByLabelText('Nome dispositivo')).toHaveValue('Progetto simulatore');
+    expect(
+      (within(panel).getByLabelText('Codice dispositivo') as HTMLInputElement).value,
+    ).toMatch(/^sim-[0-9a-f]{12}$/);
+    expect(within(panel).getByLabelText('Hardware')).toHaveValue('ESP8266');
+    expect(within(panel).getByLabelText('Firmware')).toHaveValue('1.0.0');
+    expect(within(panel).getByLabelText('Codice firmware')).toHaveValue('ESP826');
+    expect(within(panel).getByLabelText('Tipo')).toHaveValue('Virtuale');
+
+    await user.clear(within(panel).getByLabelText('Nome dispositivo'));
+    await user.type(within(panel).getByLabelText('Nome dispositivo'), 'Serra virtuale');
+    const codeField = within(panel).getByLabelText('Codice dispositivo') as HTMLInputElement;
+    await user.clear(codeField);
+    await user.type(codeField, 'serra-virt-01');
+    await user.click(within(panel).getByRole('button', { name: 'Crea dispositivo virtuale' }));
+
+    expect(await within(panel).findByText('Codice dispositivo')).toBeInTheDocument();
+    expect(within(panel).getByText('serra-virt-01')).toBeInTheDocument();
+    expect(within(panel).getByText('Virtuale')).toBeInTheDocument();
+    expect(within(panel).getByText('ESP826')).toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: 'Apri in Dispositivi' })).toHaveAttribute(
+      'href',
+      `/devices/${DEVICE_ID}`,
+    );
+    const call = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).endsWith('/api/v1/simulator/devices') && init?.method === 'POST',
+    );
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
+      name: 'Serra virtuale',
+      hardware_uid: 'serra-virt-01',
+      hardware: 'ESP8266',
+      firmware_version: '1.0.0',
+    });
+  });
+
+  it('valida i campi inline e mostra il conflitto codice del server senza creare righe', async () => {
+    const { fetchMock } = makeFetch({
+      promoteFailure: {
+        status: 409,
+        code: 'device_code_conflict',
+        detail: 'Esiste già un dispositivo con questo codice.',
+      },
+    });
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const panel = screen
+      .getByRole('heading', { name: 'Virtual device' })
+      .closest('section') as HTMLElement;
+    const nameInput = within(panel).getByLabelText('Nome dispositivo');
+    await user.clear(nameInput);
+    const codeInput = within(panel).getByLabelText('Codice dispositivo');
+    await user.clear(codeInput);
+    await user.type(codeInput, 'short');
+    await user.click(within(panel).getByRole('button', { name: 'Crea dispositivo virtuale' }));
+    expect(
+      within(panel).getByText(
+        'Il codice dispositivo deve avere 8–64 caratteri tra lettere, numeri, - e _.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByText('Il nome dispositivo deve avere tra 1 e 128 caratteri.'),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith('/api/v1/simulator/devices') && init?.method === 'POST',
+      ),
+    ).toBe(false);
+
+    await user.type(nameInput, 'Serra');
+    await user.clear(codeInput);
+    await user.type(codeInput, 'codice-duplicato');
+    await user.click(within(panel).getByRole('button', { name: 'Crea dispositivo virtuale' }));
+    expect(
+      await within(panel).findByText('Esiste già un dispositivo con questo codice.'),
+    ).toBeInTheDocument();
+    expect(within(panel).getByLabelText('Codice dispositivo')).toBeInTheDocument();
+    expect(within(panel).queryByText('Codice dispositivo', { selector: 'dt' })).not.toBeInTheDocument();
+  });
+
+  it('carica il progetto da /simulator?virtual=..., sgancia e ricrea dopo cambio template', async () => {
+    makeFetch({ createDevice: true });
+    const user = userEvent.setup();
+    renderSimulator([`/simulator?virtual=${SIM_DEVICE_ID}`]);
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const panel = screen
+      .getByRole('heading', { name: 'Virtual device' })
+      .closest('section') as HTMLElement;
+    expect(await within(panel).findByText('sim-abc123')).toBeInTheDocument();
+    expect(within(panel).getByText('Nome dispositivo')).toBeInTheDocument();
+    expect(within(panel).getByText('ESP826')).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Crea dispositivo virtuale' })).not.toBeInTheDocument();
+
+    await user.click(within(panel).getByRole('button', { name: 'Sgancia dal progetto' }));
+    expect(
+      await within(panel).findByRole('button', { name: 'Crea dispositivo virtuale' }),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByText(/Sganciato|sganciato dal progetto/),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Template firmware'), 'RPI_PICO:1.0.0');
+    expect(within(panel).getByLabelText('Hardware')).toHaveValue('RPI_PICO');
+    expect(within(panel).getByLabelText('Codice firmware')).toHaveValue('RPICO1');
+  });
+
+  it('in FlashWizard senza dispositivo collegato usa il modulo di creazione, senza dropdown globale', async () => {
+    const { fetchMock } = makeFetch();
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    await user.click(screen.getByRole('button', { name: 'Flash' }));
+    const dialog = screen.getByRole('dialog', { name: 'Flash firmware' });
+    await user.click(within(dialog).getByRole('button', { name: 'Avanti' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Compila firmware' }));
+    await within(dialog).findByText('Compilazione riuscita.');
+    await user.click(within(dialog).getByRole('button', { name: 'Avanti' }));
+    expect(within(dialog).queryByLabelText('Virtual device')).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Usa un virtual device esistente')).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Nome dispositivo')).toHaveValue('Progetto simulatore');
+    expect(
+      (within(dialog).getByLabelText('Codice dispositivo') as HTMLInputElement).value,
+    ).toMatch(/^sim-[0-9a-f]{12}$/);
+    expect(within(dialog).getByLabelText('Hardware')).toHaveValue('ESP8266');
+    expect(within(dialog).getByLabelText('Firmware')).toHaveValue('1.0.0');
+    expect(within(dialog).getByLabelText('Codice firmware')).toHaveValue('ESP826');
+    expect(within(dialog).getByLabelText('Tipo')).toHaveValue('Virtuale');
+    await user.click(within(dialog).getByRole('button', { name: 'Crea e continua' }));
+    expect(
+      await within(dialog).findByRole('heading', { name: 'Flash sul virtual device' }),
+    ).toBeInTheDocument();
+    const post = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).endsWith('/api/v1/simulator/devices') && init?.method === 'POST',
+    );
+    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+      name: 'Progetto simulatore',
+      hardware_uid: expect.stringMatching(/^sim-[0-9a-f]{12}$/),
+    });
+  });
+
+  it('in FlashWizard con dispositivo collegato mostra il riepilogo e non un dropdown', async () => {
+    makeFetch();
+    const user = userEvent.setup();
+    renderSimulator();
+    await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
+    const panel = screen
+      .getByRole('heading', { name: 'Virtual device' })
+      .closest('section') as HTMLElement;
+    await user.click(within(panel).getByRole('button', { name: 'Crea dispositivo virtuale' }));
+    expect(await within(panel).findByText(/^sim-[0-9a-f]{12}$/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Flash' }));
+    const dialog = screen.getByRole('dialog', { name: 'Flash firmware' });
+    await user.click(within(dialog).getByRole('button', { name: 'Avanti' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Compila firmware' }));
+    await within(dialog).findByText('Compilazione riuscita.');
+    await user.click(within(dialog).getByRole('button', { name: 'Avanti' }));
+    expect(within(dialog).getByText(/^sim-[0-9a-f]{12}$/)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Virtual device')).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Nome dispositivo')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Avanti' }));
+    expect(
+      within(dialog).getByRole('heading', { name: 'Flash sul virtual device' }),
+    ).toBeInTheDocument();
   });
 });

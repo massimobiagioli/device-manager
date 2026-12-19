@@ -10,7 +10,7 @@ import {
   robotfileDownloadUrl,
 } from '../api';
 import { CommandForm } from '../components/CommandForm';
-import { CommandStatusBadge, DeviceStatusBadge } from '../components/Badges';
+import { CommandStatusBadge, DeviceStatusBadge, DeviceTypeBadge } from '../components/Badges';
 import { MessageDetails } from '../components/MessageDetails';
 import { commandBlockMessage, deviceCommandBlockReason } from '../lib/deviceCommands';
 import { ChevronRightIcon, DownloadIcon } from '../components/Icons';
@@ -273,9 +273,19 @@ export function DevicePage() {
           <p className="muted">
             <code>{device.hardware_uid}</code> · {hardwareLabel(device.hardware)} · firmware{' '}
             {device.firmware_version}
+            {device.firmware_code ? ` · codice ${device.firmware_code}` : ''}
           </p>
         </div>
         <div className="button-row page-actions">
+          <DeviceTypeBadge isVirtual={Boolean(device.is_virtual)} />
+          {device.is_virtual && device.simulator_device_id ? (
+            <Link
+              className="button-link secondary"
+              to={`/simulator?virtual=${device.simulator_device_id}`}
+            >
+              Apri nel simulatore
+            </Link>
+          ) : null}
           <DeviceStatusBadge device={device} />
           <button
             type="button"
@@ -376,6 +386,29 @@ export function DevicePage() {
           <div>
             <dt>Stato registry</dt>
             <dd>{statusLabel(device.status)}</dd>
+          </div>
+          <div>
+            <dt>Tipo</dt>
+            <dd>
+              <DeviceTypeBadge isVirtual={Boolean(device.is_virtual)} />
+            </dd>
+          </div>
+          <div>
+            <dt>Codice dispositivo</dt>
+            <dd>
+              <code>{device.hardware_uid}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>Hardware</dt>
+            <dd>{hardwareLabel(device.hardware)}</dd>
+          </div>
+          <div>
+            <dt>Firmware</dt>
+            <dd>
+              {device.firmware_version}
+              {device.firmware_code ? ` · Codice ${device.firmware_code}` : ''}
+            </dd>
           </div>
           <div>
             <dt>Online</dt>

@@ -85,6 +85,9 @@ const ITALIAN_ERROR_MESSAGES: Record<string, string> = {
   template_unavailable: 'Template firmware non disponibile: hardware o firmware non sono attivi.',
   compile_failed: 'Compilazione firmware fallita: correggi gli errori indicati.',
   simulator_device_not_found: 'Virtual device non trovato.',
+  device_code_conflict: 'Esiste già un dispositivo con questo codice.',
+  invalid_device_code:
+    'Il codice dispositivo deve avere 8–64 caratteri tra lettere, numeri, - e _.',
   invalid_name: 'Nome dispositivo non valido.',
   invalid_circuit: 'Circuito non valido o troppo grande.',
   invalid_language: 'Linguaggio firmware non supportato.',
@@ -197,6 +200,7 @@ export function listDevices(
     online?: boolean;
     hardware?: string;
     firmware_version?: string;
+    is_virtual?: boolean;
     compatible?: boolean;
     sort?: DeviceSortField;
     order?: SortOrder;
@@ -464,6 +468,7 @@ export function listSimulatorDevices(): Promise<SimulatorDeviceListResponse> {
 
 export function promoteSimulatorDevice(payload: {
   name: string;
+  hardware_uid?: string;
   hardware: string;
   firmware_version: string;
   language: string;

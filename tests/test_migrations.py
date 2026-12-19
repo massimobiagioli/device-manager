@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-from sqlalchemy import inspect, select
+from alembic import command
+from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session
 
 from app.catalog.service import robotfile_compatibility_error
 from app.config import Settings
 from app.descriptor.parser import parse_robotfile_yaml
 from app.persistence import create_db_engine
-from app.persistence.migrations import run_migrations
+from app.persistence.migrations import build_alembic_config, run_migrations
 from app.persistence.models import Device, DeviceState, Firmware, Hardware, RobotFileVersion
 from app.simulator.compiler import compile_firmware
 from app.simulator.templates import build_template
@@ -234,5 +235,82 @@ def test_alembic_seeds_reliable_catalog_fixtures(tmp_path) -> None:
             )
             assert compiled.success is True
             assert compiled.diagnostics == []
+    finally:
+        engine.dispose()
+
+
+def test_migration_0012_backfills_is_virtual_and_downgrades(tmp_path) -> None:
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{tmp_path / 'virtual.db'}",
+        run_migrations_on_startup=False,
+    )
+    config = build_alembic_config(settings)
+    command.upgrade(config, "0011_mock_test_fixture")
+    engine = create_db_engine(settings)
+    virtual_device_id = "66666666-6666-4666-8666-666666666601"
+    virtual_sim_id = "77777777-7777-4777-8777-777777777701"
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO devices (id, hardware_uid, name, hardware, firmware_version, "
+                    "status, active_descriptor_id, enrolled_at, last_seen_at, "
+                    "compatibility_disabled, created_at, updated_at) VALUES "
+                    "(:id, :uid, :name, :hardware, :version, :status, NULL, "
+                    "CURRENT_TIMESTAMP, NULL, :disabled, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+                ),
+                {
+                    "id": virtual_device_id.replace("-", ""),
+                    "uid": "legacy-sim-01",
+                    "name": "Legacy simulator",
+                    "hardware": "MOCK",
+                    "version": "1.0.0",
+                    "status": "active",
+                    "disabled": 0,
+                },
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO simulator_devices (id, device_id, hardware, "
+                    "firmware_version, language, code, circuit, compiled_checksum, "
+                    "compiled_size_bytes, flashed_checksum, flashed_at, created_at, "
+                    "updated_at) VALUES (:id, :device_id, :hardware, :version, 'c', "
+                    "'int main(void){return 0;}', '{}', NULL, NULL, NULL, NULL, "
+                    "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+                ),
+                {
+                    "id": virtual_sim_id.replace("-", ""),
+                    "device_id": virtual_device_id.replace("-", ""),
+                    "hardware": "MOCK",
+                    "version": "1.0.0",
+                },
+            )
+
+        command.upgrade(config, "head")
+        with engine.connect() as connection:
+            rows = dict(
+                connection.execute(text("SELECT hardware_uid, is_virtual FROM devices")).all()
+            )
+            assert rows["legacy-sim-01"] in (True, 1)
+            assert rows["mock-test-001"] in (False, 0)
+        columns = {column["name"] for column in inspect(engine).get_columns("devices")}
+        assert "is_virtual" in columns
+        indexes = {index["name"] for index in inspect(engine).get_indexes("devices")}
+        assert "ix_devices_is_virtual" in indexes
+
+        command.downgrade(config, "0011_mock_test_fixture")
+        columns = {column["name"] for column in inspect(engine).get_columns("devices")}
+        assert "is_virtual" not in columns
+        indexes = {index["name"] for index in inspect(engine).get_indexes("devices")}
+        assert "ix_devices_is_virtual" not in indexes
+
+        command.upgrade(config, "head")
+        with engine.connect() as connection:
+            rows = dict(
+                connection.execute(text("SELECT hardware_uid, is_virtual FROM devices")).all()
+            )
+            assert rows["legacy-sim-01"] in (True, 1)
+            assert rows["mock-test-001"] in (False, 0)
     finally:
         engine.dispose()

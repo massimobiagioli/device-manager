@@ -37,3 +37,11 @@ export function CommandStatusBadge({ status }: { status: string }) {
           : 'badge-neutral';
   return <span className={`badge ${tone}`}>{statusLabel(status)}</span>;
 }
+
+export function DeviceTypeBadge({ isVirtual }: { isVirtual: boolean }) {
+  return (
+    <span className={`badge ${isVirtual ? 'badge-virtual' : 'badge-real'}`}>
+      {isVirtual ? 'Virtuale' : 'Reale'}
+    </span>
+  );
+}

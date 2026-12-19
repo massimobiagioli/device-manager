@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiErrorMessage, listDevices, listHardware } from '../api';
-import { DeviceStatusBadge } from '../components/Badges';
+import { DeviceStatusBadge, DeviceTypeBadge } from '../components/Badges';
 import { DataTable, type DataTableColumn } from '../components/DataTable';
 import { RefreshIcon } from '../components/Icons';
 import { formatDate, formatTime, hardwareLabel } from '../lib/format';
@@ -21,6 +21,7 @@ export function DevicesPage() {
   const [firmware, setFirmware] = useState('');
   const [debouncedFirmware, setDebouncedFirmware] = useState('');
   const [compatibility, setCompatibility] = useState('');
+  const [isVirtual, setIsVirtual] = useState('');
   const [hardwareOptions, setHardwareOptions] = useState<string[]>([]);
   const [offset, setOffset] = useState(0);
   const [sort, setSort] = useState<{ key: DeviceSortField; direction: SortOrder }>({
@@ -57,6 +58,7 @@ export function DevicesPage() {
         online: online === '' ? undefined : online === 'true',
         hardware: hardware || undefined,
         firmware_version: debouncedFirmware || undefined,
+        is_virtual: isVirtual === '' ? undefined : isVirtual === 'true',
         compatible: compatibility === '' ? undefined : compatibility === 'true',
         sort: sort.key,
         order: sort.direction,
@@ -89,7 +91,7 @@ export function DevicesPage() {
         setRefreshing(false);
       }
     }
-  }, [status, online, hardware, debouncedFirmware, compatibility, sort, offset]);
+  }, [status, online, hardware, debouncedFirmware, compatibility, isVirtual, sort, offset]);
 
   useEffect(() => {
     void load();
@@ -131,7 +133,7 @@ export function DevicesPage() {
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
-  const activeFilterCount = [status, online, hardware, firmware.trim(), compatibility].filter(Boolean).length;
+  const activeFilterCount = [status, online, hardware, firmware.trim(), compatibility, isVirtual].filter(Boolean).length;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const currentPage = Math.min(pageCount, Math.floor(offset / PAGE_SIZE) + 1);
 
@@ -163,6 +165,7 @@ export function DevicesPage() {
     setFirmware('');
     setDebouncedFirmware('');
     setCompatibility('');
+    setIsVirtual('');
     setOffset(0);
   }
 
@@ -178,8 +181,16 @@ export function DevicesPage() {
           <Link className="entity-link" to={`/devices/${device.id}`}>
             {device.name}
           </Link>
+          <div className="cell-badges">
+            <DeviceTypeBadge isVirtual={Boolean(device.is_virtual)} />
+          </div>
           <div>
-            <span className="uid-chip mono">{device.hardware_uid}</span>
+            <span
+              className="uid-chip mono"
+              aria-label={`Codice dispositivo ${device.hardware_uid}`}
+            >
+              {device.hardware_uid}
+            </span>
           </div>
         </>
       ),
@@ -199,8 +210,8 @@ export function DevicesPage() {
       render: (device) => (
         <>
           <span className="fw-version">{device.firmware_version}</span>
-          {device.descriptor_version ? (
-            <div className="cell-meta muted">descriptor v{device.descriptor_version}</div>
+          {device.firmware_code ? (
+            <div className="cell-meta muted">Codice firmware {device.firmware_code}</div>
           ) : null}
         </>
       ),
@@ -300,6 +311,21 @@ export function DevicesPage() {
             </select>
           </div>
           <div className="field">
+            <label htmlFor="filter-type">Tipo</label>
+            <select
+              id="filter-type"
+              value={isVirtual}
+              onChange={(event) => {
+                setIsVirtual(event.target.value);
+                setOffset(0);
+              }}
+            >
+              <option value="">Tutti</option>
+              <option value="false">Reali</option>
+              <option value="true">Virtuali</option>
+            </select>
+          </div>
+           <div className="field">
             <label htmlFor="filter-online">Connessione</label>
             <select
               id="filter-online"

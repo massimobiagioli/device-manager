@@ -4461,3 +4461,46 @@ button.secondary-danger:hover:not(:disabled) {
     justify-content: flex-start;
   }
 }
+
+/* Virtual device classification, creation form and simulator identity card */
+.badge-real {
+  background: #eef2f7;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+.badge-virtual {
+  background: #e0e7ff;
+  color: #3730a3;
+  border-color: #c7d2fe;
+}
+
+.cell-badges {
+  margin-top: 0.3rem;
+}
+
+.sim-device-create-form {
+  margin-top: 0.65rem;
+}
+
+.sim-device-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.sim-device-form-grid .field-help,
+.sim-device-form-grid .field-error {
+  margin: 0;
+}
+
+.sim-readonly-input {
+  background: var(--surface-soft);
+  color: var(--muted);
+  cursor: default;
+}
+
+.flash-destination-summary {
+  margin: 0.75rem 0;
+}

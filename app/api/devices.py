@@ -25,7 +25,7 @@ from app.api.schemas import (
     MessageListResponse,
     TokenRotateResponse,
 )
-from app.catalog.service import active_compatibility_map, is_compatible
+from app.catalog.service import active_compatibility_map, firmware_code_map, is_compatible
 from app.clock import Clock, ensure_utc
 from app.commands.service import CommandError, set_device_status
 from app.config import Settings
@@ -45,6 +45,7 @@ from app.persistence.models import (
     Hardware,
     Message,
     RobotFileVersion,
+    SimulatorDevice,
 )
 from app.registry.service import rotate_device_token
 from app.state.service import compute_online, heartbeat_interval_for
@@ -154,6 +155,7 @@ def _device_item(
     now: datetime,
     *,
     compatibility: dict[str, set[str]] | None = None,
+    firmware_codes: dict[tuple[str, str], str] | None = None,
 ) -> DeviceListItem:
     active = (
         session.get(RobotFileVersion, device.active_descriptor_id)
@@ -171,12 +173,15 @@ def _device_item(
     )
     descriptor_version = active.version if active else None
     compat_map = compatibility if compatibility is not None else active_compatibility_map(session)
+    codes = firmware_codes if firmware_codes is not None else firmware_code_map(session)
     return DeviceListItem(
         id=device.id,
         hardware_uid=device.hardware_uid,
         name=device.name,
         hardware=device.hardware,
         firmware_version=device.firmware_version,
+        is_virtual=device.is_virtual,
+        firmware_code=codes.get((device.hardware, device.firmware_version)),
         status=device.status,
         compatible=is_compatible(device.hardware, device.firmware_version, compat_map),
         online=online,
@@ -200,6 +205,7 @@ def list_devices(
     online: bool | None = None,
     hardware: str | None = None,
     firmware_version: str | None = None,
+    is_virtual: str | None = None,
     compatible: bool | None = None,
     sort: str | None = None,
     order: str = "asc",
@@ -254,6 +260,20 @@ def list_devices(
             "firmware_version must be a non-empty string of at most 64 characters.",
             "invalid_query",
         )
+    virtual_filter: bool | None = None
+    if is_virtual is not None:
+        normalized_virtual = is_virtual.strip().lower()
+        if normalized_virtual in ("true", "1"):
+            virtual_filter = True
+        elif normalized_virtual in ("false", "0"):
+            virtual_filter = False
+        else:
+            raise ProblemException(
+                422,
+                "Invalid filter",
+                "is_virtual must be one of: true, false, 1, 0.",
+                "invalid_query",
+            )
     now = ensure_utc(clock())
     assert now is not None
 
@@ -264,14 +284,25 @@ def list_devices(
         statement = statement.where(Device.hardware == hardware)
     if firmware_version is not None:
         statement = statement.where(Device.firmware_version == firmware_version)
+    if virtual_filter is not None:
+        statement = statement.where(Device.is_virtual.is_(virtual_filter))
     statement = statement.order_by(Device.enrolled_at.desc(), Device.hardware_uid.asc())
     devices = session.scalars(statement).all()
 
     compatibility = active_compatibility_map(session)
+    firmware_codes = firmware_code_map(session)
     items: list[DeviceListItem] = []
     for device in devices:
         state = session.get(DeviceState, device.id)
-        item = _device_item(session, device, state, settings, now, compatibility=compatibility)
+        item = _device_item(
+            session,
+            device,
+            state,
+            settings,
+            now,
+            compatibility=compatibility,
+            firmware_codes=firmware_codes,
+        )
         if online is not None and item.online != online:
             continue
         if compatible is not None and item.compatible != compatible:
@@ -307,7 +338,14 @@ def _device_detail(
     now: datetime,
 ) -> DeviceDetail:
     state = session.get(DeviceState, device.id)
-    base = _device_item(session, device, state, settings, now)
+    base = _device_item(
+        session,
+        device,
+        state,
+        settings,
+        now,
+        firmware_codes=firmware_code_map(session),
+    )
     active = (
         session.get(RobotFileVersion, device.active_descriptor_id)
         if device.active_descriptor_id
@@ -328,10 +366,14 @@ def _device_detail(
         .limit(1)
     )
     last_command = CommandSummary.model_validate(last_command_row) if last_command_row else None
+    simulator_device_id = session.scalar(
+        select(SimulatorDevice.id).where(SimulatorDevice.device_id == device.id)
+    )
     return DeviceDetail(
         **base.model_dump(),
         active_descriptor=active_detail,
         last_command=last_command,
+        simulator_device_id=simulator_device_id,
     )
 
 

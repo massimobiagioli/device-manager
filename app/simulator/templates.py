@@ -27,8 +27,9 @@ class FirmwareTemplate:
     robotfile_name: str
     hardware_description: str = ""
     firmware_description: str = ""
+    firmware_code: str = ""
 
-    def to_dict(self) -> dict[str, str]:
+    def to_dict(self) -> dict[str, str | None]:
         return {
             "id": self.id,
             "hardware": self.hardware,
@@ -39,6 +40,7 @@ class FirmwareTemplate:
             "robotfile_name": self.robotfile_name,
             "hardware_description": self.hardware_description,
             "firmware_description": self.firmware_description,
+            "firmware_code": self.firmware_code or None,
         }
 
 
@@ -152,6 +154,7 @@ def build_template(
     *,
     hardware_description: str = "",
     firmware_description: str = "",
+    catalog_code: str = "",
 ) -> FirmwareTemplate:
     language = language_for_hardware(hardware_code)
     code = firmware_code(hardware_code, firmware_version)
@@ -166,6 +169,7 @@ def build_template(
         robotfile_name=static_robotfile.name,
         hardware_description=hardware_description,
         firmware_description=firmware_description,
+        firmware_code=catalog_code,
     )
 
 
@@ -182,6 +186,7 @@ def list_templates(session: Session) -> list[FirmwareTemplate]:
             firmware.version,
             hardware_description=hardware.description,
             firmware_description=firmware.description,
+            catalog_code=firmware.code,
         )
         for hardware, firmware in rows
     ]
@@ -208,6 +213,7 @@ def template_for_hardware(
         firmware.version,
         hardware_description=hardware.description,
         firmware_description=firmware.description,
+        catalog_code=firmware.code,
     )
 
 

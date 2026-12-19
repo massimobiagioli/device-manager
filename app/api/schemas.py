@@ -107,6 +107,8 @@ class DeviceListItem(BaseModel):
     name: str
     hardware: str
     firmware_version: str
+    is_virtual: bool
+    firmware_code: str | None
     status: str
     compatible: bool = True
     online: bool
@@ -122,6 +124,7 @@ class DeviceListItem(BaseModel):
 class DeviceDetail(DeviceListItem):
     active_descriptor: DescriptorDetail | None
     last_command: CommandSummary | None
+    simulator_device_id: uuid.UUID | None
 
 
 class DeviceListResponse(BaseModel):
@@ -224,6 +227,7 @@ class SimulatorTemplateItem(BaseModel):
     robotfile_name: str
     hardware_description: str = ""
     firmware_description: str = ""
+    firmware_code: str | None = None
 
 
 class SimulatorTemplateListResponse(BaseModel):
@@ -264,6 +268,7 @@ class SimulatorPromoteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
+    hardware_uid: str | None = None
     hardware: str
     firmware_version: str
     language: str | None = None
@@ -311,6 +316,8 @@ class SimulatorDeviceItem(BaseModel):
     hardware_uid: str
     hardware: str
     firmware_version: str
+    firmware_code: str | None = None
+    is_virtual: bool = True
     language: str
     code: str
     circuit: dict[str, Any]

@@ -57,7 +57,7 @@ export function SimulatorCodeEditor({
       <textarea
         ref={textareaRef}
         className="sim-code-textarea"
-        aria-label="Codice firmware"
+        aria-label="Contenuto file firmware"
         aria-describedby="sim-code-hint"
         spellCheck={false}
         wrap="off"

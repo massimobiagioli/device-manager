@@ -453,3 +453,87 @@ describe('DevicesPage hardware filter options', () => {
     });
   });
 });
+
+
+describe('DevicesPage tipo dispositivo, codice e codice firmware', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('mostra Reale/Virtuale, codice dispositivo e codice firmware e filtra per tipo', async () => {
+    const virtual = {
+      id: '11111111-1111-4111-8111-111111111111',
+      hardware_uid: 'virt-code-01',
+      name: 'Serra virtuale',
+      hardware: 'MOCK',
+      firmware_version: '1.0.0',
+      is_virtual: true,
+      firmware_code: 'MOCK01',
+      status: 'active',
+      compatible: true,
+      online: true,
+      state: 'online',
+      last_seen_at: '2026-12-17T12:00:00Z',
+      last_heartbeat_at: '2026-12-17T12:00:00Z',
+      enrolled_at: '2026-12-17T11:00:00Z',
+      updated_at: '2026-12-17T12:00:00Z',
+      active_descriptor_id: null,
+      descriptor_version: 1,
+    };
+    const real = {
+      ...virtual,
+      id: '22222222-2222-4222-8222-222222222222',
+      hardware_uid: 'real-code-01',
+      name: 'Serra reale',
+      hardware: 'ESP8266',
+      firmware_code: 'ESP826',
+      is_virtual: false,
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/hardware')) {
+        return Promise.resolve(jsonResponse({ items: [], total: 0 }));
+      }
+      return Promise.resolve(
+        jsonResponse({ items: [virtual, real], total: 2, limit: 10, offset: 0 }),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <DevicesPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Serra virtuale')).toBeInTheDocument();
+    const virtualRow = screen.getByRole('row', { name: /Serra virtuale/ });
+    expect(within(virtualRow).getByText('Virtuale')).toBeInTheDocument();
+    expect(within(virtualRow).getByText('virt-code-01')).toHaveAttribute(
+      'aria-label',
+      'Codice dispositivo virt-code-01',
+    );
+    expect(within(virtualRow).getByText('Codice firmware MOCK01')).toBeInTheDocument();
+    const realRow = screen.getByRole('row', { name: /Serra reale/ });
+    expect(within(realRow).getByText('Reale')).toBeInTheDocument();
+    expect(within(realRow).getByText('Codice firmware ESP826')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Tipo'), 'true');
+    await waitFor(() => {
+      const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+      expect(urls.some((url) => url.includes('is_virtual=true'))).toBe(true);
+    });
+    await user.selectOptions(screen.getByLabelText('Tipo'), 'false');
+    await waitFor(() => {
+      const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+      expect(urls.some((url) => url.includes('is_virtual=false'))).toBe(true);
+    });
+    expect(screen.getByText(/1 filtro attivo/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Azzera filtri' }));
+    await waitFor(() => {
+      const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+      const latest = urls[urls.length - 1];
+      expect(latest).not.toContain('is_virtual=');
+    });
+  });
+});
