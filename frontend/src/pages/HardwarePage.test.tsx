@@ -374,6 +374,11 @@ describe('HardwarePage full CRUD', () => {
     ]);
     const trigger = screen.getByRole('button', { name: 'Azioni hardware ESP8266' });
     expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    // Row trigger is a gear icon only: the column header already says "Azioni".
+    expect(trigger).toHaveTextContent('');
+    expect(trigger).toHaveClass('is-icon');
+    expect(trigger.querySelector('.action-menu-gear')).not.toBeNull();
+    expect(trigger).toHaveAttribute('title', 'Azioni');
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('button', { name: /Modifica hardware/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Elimina hardware/ })).not.toBeInTheDocument();

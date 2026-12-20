@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { ChevronDownIcon } from './Icons';
+import { ChevronDownIcon, GearIcon } from './Icons';
 
 export interface ActionMenuItem {
   id: string;
@@ -33,6 +33,12 @@ interface ActionMenuProps {
   ariaLabel: string;
   menuAriaLabel?: string;
   triggerData?: Record<string, string | undefined>;
+  /**
+   * `labeled` shows the label and a chevron (page headers, panels).
+   * `icon` shows only a gear, for table rows where the column header already
+   * names the actions; the accessible name still comes from `ariaLabel`.
+   */
+  variant?: 'labeled' | 'icon';
 }
 
 function enabledItems(menu: HTMLElement | null): HTMLElement[] {
@@ -52,7 +58,9 @@ export function ActionMenu({
   ariaLabel,
   menuAriaLabel,
   triggerData,
+  variant = 'labeled',
 }: ActionMenuProps) {
+  const iconOnly = variant === 'icon';
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<CSSProperties>({});
   const triggerId = useId();
@@ -141,17 +149,27 @@ export function ActionMenu({
       }
     };
     const onResize = () => setOpen(false);
+    // The popover is position: fixed; keep it attached to the trigger when the
+    // page or a scrollable table moves underneath it.
+    const onScroll = (event: Event) => {
+      if (menuRef.current && event.target instanceof Node && menuRef.current.contains(event.target)) {
+        return;
+      }
+      updatePosition();
+    };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('mousedown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('mousedown', onPointerDown, true);
       document.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll, true);
     };
-  }, [closeMenu, open]);
+  }, [closeMenu, open, updatePosition]);
 
   function handleTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -206,7 +224,10 @@ export function ActionMenu({
         type="button"
         id={triggerId}
         ref={triggerRef}
-        className={`secondary action-menu-trigger${open ? ' is-open' : ''}`}
+        className={`secondary action-menu-trigger${iconOnly ? ' is-icon' : ''}${
+          open ? ' is-open' : ''
+        }`}
+        title={iconOnly ? label : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -218,8 +239,14 @@ export function ActionMenu({
         }}
         onKeyDown={handleTriggerKeyDown}
       >
-        <span>{label}</span>
-        <ChevronDownIcon className="action-menu-chevron" />
+        {iconOnly ? (
+          <GearIcon className="action-menu-gear" />
+        ) : (
+          <>
+            <span>{label}</span>
+            <ChevronDownIcon className="action-menu-chevron" />
+          </>
+        )}
       </button>
       {open &&
         createPortal(

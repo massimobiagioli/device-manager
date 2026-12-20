@@ -365,7 +365,7 @@ export function HardwarePage() {
     {
       key: 'description',
       label: 'Descrizione',
-      width: '40%',
+      width: '48%',
       render: (item) => (
         <span className="catalog-description" title={item.description || undefined}>
           {item.description || '—'}
@@ -401,13 +401,14 @@ export function HardwarePage() {
     {
       key: 'actions',
       label: 'Azioni',
-      width: '18%',
+      width: '10%',
       className: 'col-actions',
       sortable: false,
       render: (item) => {
         const editing = editingId === item.id;
         return (
           <ActionMenu
+            variant="icon"
             triggerData={{ 'data-hardware-actions': item.id }}
             ariaLabel={`Azioni hardware ${item.code}`}
             menuAriaLabel={`Azioni per hardware ${item.code}`}

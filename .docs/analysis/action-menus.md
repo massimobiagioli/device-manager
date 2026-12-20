@@ -77,3 +77,30 @@ contiene `.action-menu-popover`, `.action-menu-trigger`,
 `.action-menu-item.is-danger` e `position:fixed` per il portal. Anteprima
 visiva locale del menu Firmware verificata a 1265×715: colonna Azioni con un
 solo pulsante `Azioni`, popover bianco allineato a destra senza clipping.
+
+## Update 2026-12-20: gear trigger in table rows
+
+Owner feedback (seq6122, Hardware screenshot): the "Azioni" column header and
+the "Azioni" button in every row are redundant and the layout looks poor.
+
+- `ActionMenu` gets `variant: 'labeled' | 'icon'` (default `labeled`). `icon`
+  renders a 40×40 px (44×44 px under 760 px) square trigger with only a gear
+  (`GearIcon` in `Icons.tsx`), `title="Azioni"`, no chevron; the row-specific
+  `aria-label` is unchanged, so screen readers and tests still get
+  "Azioni hardware <CODE>" / "Azioni firmware <CODE> <VERSION> per <HW>".
+  The gear turns 45° on hover/open (disabled with `prefers-reduced-motion`).
+- Hardware and Firmware rows use `variant="icon"`; the column is centred and
+  narrowed (Hardware 10%, Firmware 8%); Description gets the space back
+  (48% / 38%). `.firmware-catalog-table` min-width drops from 1120 px to 940 px,
+  so the Firmware table no longer scrolls horizontally at a 1265 px viewport
+  (before, the Attivo column slid under the sticky actions column).
+- Device detail and simulator virtual-device menus keep the labelled
+  `Azioni ▾` trigger: they are page/panel actions with no column header.
+- Fix: the fixed-position popover now follows its trigger on any scroll
+  (window or scrollable container, capture listener); before, scrolling with a
+  menu open left it detached from the row.
+- Verified locally in a real browser at 1265×715 against a local backend:
+  gear 40×40 centred in the cell, Firmware table width 955/955 (no scroll),
+  menu items Modifica / Scarica Boilerplate / Elimina, menu 4 px below the
+  trigger before and after a 75 px page scroll. Mobile not checked in a
+  browser.

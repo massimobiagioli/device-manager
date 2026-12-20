@@ -572,6 +572,10 @@ describe('FirmwarePage full CRUD and boilerplate download', () => {
       name: 'Azioni firmware ESP826 1.0.0 per ESP8266',
     });
     expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    // Row trigger is a gear icon only: the column header already says "Azioni".
+    expect(trigger).toHaveTextContent('');
+    expect(trigger).toHaveClass('is-icon');
+    expect(trigger.querySelector('.action-menu-gear')).not.toBeNull();
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(
       screen.queryByRole('button', { name: /Scarica Boilerplate firmware/ }),

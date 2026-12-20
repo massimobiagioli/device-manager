@@ -85,4 +85,64 @@ describe('ActionMenu', () => {
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
+
+  it('renders an icon-only gear trigger that keeps its accessible name', async () => {
+    const user = userEvent.setup();
+    render(
+      <ActionMenu
+        variant="icon"
+        ariaLabel="Azioni riga uno"
+        items={[{ id: 'edit', label: 'Modifica', onSelect: vi.fn() }]}
+      />,
+    );
+    const trigger = screen.getByRole('button', { name: 'Azioni riga uno' });
+    expect(trigger).toHaveTextContent('');
+    expect(trigger).toHaveClass('action-menu-trigger', 'is-icon');
+    expect(trigger).toHaveAttribute('title', 'Azioni');
+    expect(trigger.querySelector('.action-menu-gear')).not.toBeNull();
+    expect(trigger.querySelector('.action-menu-chevron')).toBeNull();
+    await user.click(trigger);
+    expect(screen.getByRole('menuitem', { name: 'Modifica' })).toHaveFocus();
+  });
+
+  it('keeps the labelled trigger by default', () => {
+    render(<ActionMenu ariaLabel="Azioni pagina" items={[{ id: 'a', label: 'A' }]} />);
+    const trigger = screen.getByRole('button', { name: 'Azioni pagina' });
+    expect(trigger).toHaveTextContent('Azioni');
+    expect(trigger).not.toHaveClass('is-icon');
+  });
+
+  it('follows its trigger when the page or a table scrolls while open', async () => {
+    const user = userEvent.setup();
+    render(
+      <ActionMenu
+        variant="icon"
+        ariaLabel="Azioni scorrimento"
+        items={[{ id: 'edit', label: 'Modifica', onSelect: vi.fn() }]}
+      />,
+    );
+    const trigger = screen.getByRole('button', { name: 'Azioni scorrimento' });
+    let bottom = 300;
+    vi.spyOn(trigger, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          top: bottom - 40,
+          bottom,
+          left: 900,
+          right: 940,
+          width: 40,
+          height: 40,
+          x: 900,
+          y: bottom - 40,
+          toJSON: () => ({}),
+        }) as DOMRect,
+    );
+    await user.click(trigger);
+    const menu = screen.getByRole('menu');
+    await waitFor(() => expect(menu.style.top).toBe('304px'));
+    bottom = 200;
+    fireEvent.scroll(window);
+    await waitFor(() => expect(menu.style.top).toBe('204px'));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
 });

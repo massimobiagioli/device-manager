@@ -462,7 +462,7 @@ export function FirmwarePage() {
     {
       key: 'description',
       label: 'Descrizione',
-      width: '30%',
+      width: '38%',
       render: (item) => (
         <span className="catalog-description" title={item.description || undefined}>
           {item.description || '—'}
@@ -498,7 +498,7 @@ export function FirmwarePage() {
     {
       key: 'actions',
       label: 'Azioni',
-      width: '16%',
+      width: '8%',
       className: 'col-actions',
       sortable: false,
       render: (item) => {
@@ -506,6 +506,7 @@ export function FirmwarePage() {
         const downloading = downloadId === item.id;
         return (
           <ActionMenu
+            variant="icon"
             triggerData={{ 'data-firmware-actions': item.id }}
             ariaLabel={`Azioni firmware ${item.code} ${item.version} per ${item.hardware_code}`}
             menuAriaLabel={`Azioni per firmware ${item.code} ${item.version}`}

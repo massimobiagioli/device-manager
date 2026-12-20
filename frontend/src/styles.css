@@ -4159,7 +4159,8 @@ button.secondary-danger:hover:not(:disabled) {
 }
 
 .firmware-catalog-table {
-  min-width: 1120px;
+  /* Row actions are a single gear trigger, so the table fits a laptop width. */
+  min-width: 940px;
 }
 
 .table-head-label {
@@ -5494,9 +5495,36 @@ button.secondary-danger:hover:not(:disabled) {
   font-size: 0.8rem;
   font-weight: 750;
 }
+.catalog-table .col-actions {
+  text-align: center;
+}
+.action-menu-trigger.is-icon,
+.catalog-table .col-actions .action-menu-trigger.is-icon {
+  justify-content: center;
+  width: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 10px;
+}
+.action-menu-gear {
+  width: 18px;
+  height: 18px;
+  transition: transform 0.2s ease;
+}
+.action-menu-trigger.is-icon:hover .action-menu-gear,
+.action-menu-trigger.is-icon.is-open .action-menu-gear {
+  transform: rotate(45deg);
+}
 @media (max-width: 760px) {
   .action-menu-trigger,
   .action-menu-item {
+    min-height: 44px;
+  }
+  .action-menu-trigger.is-icon,
+  .catalog-table .col-actions .action-menu-trigger.is-icon {
+    width: 44px;
+    min-width: 44px;
     min-height: 44px;
   }
   .action-menu-popover {
@@ -5504,7 +5532,12 @@ button.secondary-danger:hover:not(:disabled) {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .action-menu-chevron {
+  .action-menu-chevron,
+  .action-menu-gear {
     transition: none;
+  }
+  .action-menu-trigger.is-icon:hover .action-menu-gear,
+  .action-menu-trigger.is-icon.is-open .action-menu-gear {
+    transform: none;
   }
 }
