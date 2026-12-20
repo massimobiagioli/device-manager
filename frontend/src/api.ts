@@ -203,6 +203,7 @@ export function listDevices(
     firmware_version?: string;
     is_virtual?: boolean;
     compatible?: boolean;
+    q?: string;
     sort?: DeviceSortField;
     order?: SortOrder;
     limit?: number;

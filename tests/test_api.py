@@ -281,6 +281,48 @@ def test_device_filters_pagination_and_validation(
     _assert_problem(client.get("/api/v1/devices", params={"status": "weird"}), 422, "invalid_query")
 
 
+def test_device_search_matches_name_or_device_code(
+    client, settings, session_factory, robotfile, clock
+) -> None:
+    device_a, _, _ = _seed_enroll(
+        session_factory, settings, robotfile, clock, hardware_uid="sim-f1a6f4bcaf27"
+    )
+    device_b, _, _ = _seed_enroll(
+        session_factory, settings, robotfile, clock, hardware_uid="esp32-api-000002"
+    )
+    with session_factory() as session:
+        row_a = session.get(Device, device_a)
+        row_b = session.get(Device, device_b)
+        assert row_a is not None and row_b is not None
+        row_a.name = "Banco prova C bare-metal"
+        row_b.name = "Serra 100% reale"
+        session.commit()
+
+    def ids(query: str) -> list[str]:
+        response = client.get("/api/v1/devices", params={"q": query})
+        assert response.status_code == 200, response.text
+        return sorted(item["id"] for item in response.json()["items"])
+
+    # Device code, partial and case-insensitive.
+    assert ids("F1A6F4") == [str(device_a)]
+    assert ids("sim-") == [str(device_a)]
+    # Name, partial and case-insensitive.
+    assert ids("banco prova") == [str(device_a)]
+    assert ids("serra") == [str(device_b)]
+    # LIKE wildcards are literal characters, not patterns.
+    assert ids("100%") == [str(device_b)]
+    assert ids("%") == [str(device_b)]
+    assert ids("_") == []
+    # Blank search is ignored; no match returns an empty page.
+    assert ids("   ") == sorted([str(device_a), str(device_b)])
+    assert ids("nessuno") == []
+    # Combines with the other filters.
+    response = client.get("/api/v1/devices", params={"q": "sim-", "status": "disabled"})
+    assert response.json()["total"] == 0
+
+    _assert_problem(client.get("/api/v1/devices", params={"q": "x" * 65}), 422, "invalid_query")
+
+
 def test_device_sorting_and_validation(client, settings, session_factory, robotfile, clock) -> None:
     device_a, _, _ = _seed_enroll(
         session_factory, settings, robotfile, clock, hardware_uid="esp32-api-000001"

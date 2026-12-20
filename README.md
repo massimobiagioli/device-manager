@@ -211,7 +211,9 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   `.docs/analysis/circuit-simulator.md` and `.docs/analysis/simulator-compatibility-robotfile.md`.
 - `GET /api/v1/devices` — filters `status`, `online`, `hardware` (catalog code
   or hardware code observed on a device), `firmware_version`, `compatible`
-  (`true`/`false`); sorting `sort` (`name`,
+  (`true`/`false`), `is_virtual`, and `q` (free-text search, max 64 chars:
+  case-insensitive substring of the device name or device code `hardware_uid`;
+  `%` and `_` are literal); sorting `sort` (`name`,
   `hardware`, `firmware_version`, `status`, `last_seen_at`) and `order`
   (`asc`, `desc`); pagination `limit` (default 20, max 100), `offset`.
   Each item includes computed read-only `compatible`. Enrollment and

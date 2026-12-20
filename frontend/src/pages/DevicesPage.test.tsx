@@ -537,3 +537,76 @@ describe('DevicesPage tipo dispositivo, codice e codice firmware', () => {
     });
   });
 });
+
+describe('DevicesPage ricerca per nome o codice dispositivo', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('spiega il codice dispositivo e cerca per nome o codice con debounce', async () => {
+    const device = {
+      id: '33333333-3333-4333-8333-333333333333',
+      hardware_uid: 'sim-f1a6f4bcaf27',
+      name: 'Banco prova C bare-metal',
+      hardware: 'ESP8266',
+      firmware_version: '1.0.0',
+      is_virtual: true,
+      firmware_code: 'ESP826',
+      status: 'active',
+      compatible: true,
+      online: false,
+      state: 'offline',
+      last_seen_at: null,
+      last_heartbeat_at: null,
+      enrolled_at: '2026-12-17T11:00:00Z',
+      updated_at: '2026-12-17T12:00:00Z',
+      active_descriptor_id: null,
+      descriptor_version: 1,
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/hardware')) {
+        return Promise.resolve(jsonResponse({ items: [], total: 0 }));
+      }
+      return Promise.resolve(jsonResponse({ items: [device], total: 1, limit: 10, offset: 0 }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <DevicesPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Banco prova C bare-metal')).toBeInTheDocument();
+    const row = screen.getByRole('row', { name: /Banco prova C bare-metal/ });
+    const chip = within(row).getByText('sim-f1a6f4bcaf27');
+    expect(chip).toHaveAttribute('aria-label', 'Codice dispositivo sim-f1a6f4bcaf27');
+    expect(within(row).getByText('Codice')).toBeInTheDocument();
+    const help = chip.closest('.uid-row');
+    expect(help?.getAttribute('title')).toMatch(/genera sim-/);
+    expect(help?.getAttribute('title')).toMatch(/Non sta nel RobotFile/);
+
+    const searchBox = screen.getByLabelText('Cerca');
+    expect(searchBox).toHaveAttribute('placeholder', 'Nome o codice dispositivo');
+    fireEvent.change(searchBox, { target: { value: '  sim-f1a6 ' } });
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('q='))).toBe(false);
+    await waitFor(
+      () => {
+        const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+        expect(urls.some((url) => url.includes('q=sim-f1a6&') || url.endsWith('q=sim-f1a6'))).toBe(
+          true,
+        );
+      },
+      { timeout: 1500 },
+    );
+    expect(screen.getByText(/1 filtro attivo/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Azzera filtri' }));
+    expect(screen.getByLabelText('Cerca')).toHaveValue('');
+    await waitFor(() => {
+      const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+      expect(urls[urls.length - 1]).not.toContain('q=');
+    });
+  });
+});

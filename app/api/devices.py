@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ProblemException
@@ -195,6 +195,9 @@ def _device_item(
     )
 
 
+DEVICE_SEARCH_MAX_LENGTH = 64
+
+
 @router.get("/devices", response_model=DeviceListResponse)
 def list_devices(
     request: Request,
@@ -207,6 +210,7 @@ def list_devices(
     firmware_version: str | None = None,
     is_virtual: str | None = None,
     compatible: bool | None = None,
+    q: str | None = None,
     sort: str | None = None,
     order: str = "asc",
     limit: Annotated[int | None, Query(ge=1)] = None,
@@ -274,10 +278,27 @@ def list_devices(
                 "is_virtual must be one of: true, false, 1, 0.",
                 "invalid_query",
             )
+    search = q.strip().lower() if q is not None else ""
+    if len(search) > DEVICE_SEARCH_MAX_LENGTH:
+        raise ProblemException(
+            422,
+            "Invalid filter",
+            f"q must be at most {DEVICE_SEARCH_MAX_LENGTH} characters.",
+            "invalid_query",
+        )
     now = ensure_utc(clock())
     assert now is not None
 
     statement = select(Device)
+    if search:
+        # Case-insensitive substring match on the display name or the device
+        # code (hardware_uid); LIKE wildcards in the input stay literal.
+        statement = statement.where(
+            or_(
+                func.lower(Device.name).contains(search, autoescape=True),
+                func.lower(Device.hardware_uid).contains(search, autoescape=True),
+            )
+        )
     if status is not None:
         statement = statement.where(Device.status == status)
     if hardware is not None:

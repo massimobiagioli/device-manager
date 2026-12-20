@@ -15,7 +15,14 @@ import type {
 
 const PAGE_SIZE = 10;
 
+const DEVICE_CODE_HELP =
+  'Codice dispositivo: identificativo unico della scheda, usato per enrollment e MQTT. ' +
+  'Virtuale: lo scegli alla creazione nel Simulatore, se lo lasci vuoto il server genera sim-… ' +
+  'Reale: lo invia il firmware al primo collegamento. Non sta nel RobotFile.';
+
 export function DevicesPage() {
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [status, setStatus] = useState('');
   const [online, setOnline] = useState('');
   const [hardware, setHardware] = useState('');
@@ -45,6 +52,13 @@ export function DevicesPage() {
     return () => window.clearTimeout(timer);
   }, [firmware]);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
   const load = useCallback(async () => {
     const requestId = ++requestIdRef.current;
     const firstLoad = !hasLoadedRef.current;
@@ -62,6 +76,7 @@ export function DevicesPage() {
         firmware_version: debouncedFirmware || undefined,
         is_virtual: isVirtual === '' ? undefined : isVirtual === 'true',
         compatible: compatibility === '' ? undefined : compatibility === 'true',
+        q: debouncedSearch || undefined,
         sort: sort.key,
         order: sort.direction,
         limit: PAGE_SIZE,
@@ -93,7 +108,17 @@ export function DevicesPage() {
         setRefreshing(false);
       }
     }
-  }, [status, online, hardware, debouncedFirmware, compatibility, isVirtual, sort, offset]);
+  }, [
+    status,
+    online,
+    hardware,
+    debouncedFirmware,
+    compatibility,
+    isVirtual,
+    debouncedSearch,
+    sort,
+    offset,
+  ]);
 
   useEffect(() => {
     void load();
@@ -143,6 +168,8 @@ export function DevicesPage() {
     debouncedFirmware,
     compatibility,
     isVirtual,
+    search,
+    debouncedSearch,
     sort.key,
     sort.direction,
     offset,
@@ -160,7 +187,15 @@ export function DevicesPage() {
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
-  const activeFilterCount = [status, online, hardware, firmware.trim(), compatibility, isVirtual].filter(Boolean).length;
+  const activeFilterCount = [
+    search.trim(),
+    status,
+    online,
+    hardware,
+    firmware.trim(),
+    compatibility,
+    isVirtual,
+  ].filter(Boolean).length;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const currentPage = Math.min(pageCount, Math.floor(offset / PAGE_SIZE) + 1);
 
@@ -186,6 +221,8 @@ export function DevicesPage() {
   }
 
   function clearFilters() {
+    setSearch('');
+    setDebouncedSearch('');
     setStatus('');
     setOnline('');
     setHardware('');
@@ -211,7 +248,10 @@ export function DevicesPage() {
           <div className="cell-badges">
             <DeviceTypeBadge isVirtual={Boolean(device.is_virtual)} />
           </div>
-          <div>
+          <div className="uid-row" title={DEVICE_CODE_HELP}>
+            <span className="uid-label" aria-hidden="true">
+              Codice
+            </span>
             <span
               className="uid-chip mono"
               aria-label={`Codice dispositivo ${device.hardware_uid}`}
@@ -343,6 +383,23 @@ export function DevicesPage() {
           )}
         </div>
         <div className="filters-grid">
+          <div className="field field-search">
+            <label htmlFor="filter-search">Cerca</label>
+            <input
+              id="filter-search"
+              type="search"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setOffset(0);
+              }}
+              placeholder="Nome o codice dispositivo"
+              maxLength={64}
+              autoComplete="off"
+              spellCheck={false}
+              title="Cerca per nome o codice dispositivo (anche parziale, es. sim-f1a6)"
+            />
+          </div>
           <div className="field">
             <label htmlFor="filter-status">Stato</label>
             <select
