@@ -690,16 +690,39 @@ button.sort-button.is-sorted .sort-icon.sort-desc .sort-arrow-down {
   opacity: 1;
 }
 
+/* Device cell: type badge and device code on one line. */
+.device-meta-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  margin-top: 0.35rem;
+}
+
+.device-meta-row > .badge {
+  flex: none;
+}
+
 .uid-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 0.35rem;
-  margin-top: 0.3rem;
+  min-width: 0;
   cursor: help;
 }
 
+.device-meta-row .uid-chip {
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .uid-label {
+  flex: none;
   color: var(--muted);
   font-size: 0.68rem;
   font-weight: 600;
@@ -4500,10 +4523,6 @@ button.secondary-danger:hover:not(:disabled) {
   background: #e0e7ff;
   color: #3730a3;
   border-color: #c7d2fe;
-}
-
-.cell-badges {
-  margin-top: 0.3rem;
 }
 
 .sim-device-create-form {

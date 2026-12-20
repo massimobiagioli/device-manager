@@ -586,6 +586,11 @@ describe('DevicesPage ricerca per nome o codice dispositivo', () => {
     const help = chip.closest('.uid-row');
     expect(help?.getAttribute('title')).toMatch(/genera sim-/);
     expect(help?.getAttribute('title')).toMatch(/Non sta nel RobotFile/);
+    // Type badge and device code share one line.
+    const metaRow = chip.closest('.device-meta-row');
+    expect(metaRow).not.toBeNull();
+    expect(within(metaRow as HTMLElement).getByText('Virtuale')).toBeInTheDocument();
+    expect(chip).toHaveAttribute('title', 'sim-f1a6f4bcaf27');
 
     const searchBox = screen.getByLabelText('Cerca');
     expect(searchBox).toHaveAttribute('placeholder', 'Nome o codice dispositivo');

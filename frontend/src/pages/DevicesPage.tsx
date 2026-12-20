@@ -245,19 +245,20 @@ export function DevicesPage() {
           <Link className="entity-link" to={`/devices/${device.id}`}>
             {device.name}
           </Link>
-          <div className="cell-badges">
+          <div className="device-meta-row">
             <DeviceTypeBadge isVirtual={Boolean(device.is_virtual)} />
-          </div>
-          <div className="uid-row" title={DEVICE_CODE_HELP}>
-            <span className="uid-label" aria-hidden="true">
-              Codice
-            </span>
-            <span
-              className="uid-chip mono"
-              aria-label={`Codice dispositivo ${device.hardware_uid}`}
-            >
-              {device.hardware_uid}
-            </span>
+            <div className="uid-row" title={DEVICE_CODE_HELP}>
+              <span className="uid-label" aria-hidden="true">
+                Codice
+              </span>
+              <span
+                className="uid-chip mono"
+                title={device.hardware_uid}
+                aria-label={`Codice dispositivo ${device.hardware_uid}`}
+              >
+                {device.hardware_uid}
+              </span>
+            </div>
           </div>
           <button
             type="button"
