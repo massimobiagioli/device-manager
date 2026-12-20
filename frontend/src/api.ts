@@ -417,15 +417,17 @@ function attachmentFilename(header: string | null, fallback: string): string {
   return fallback;
 }
 
-export async function downloadFirmwareBoilerplate(
-  id: string,
+async function downloadZip(
+  path: string,
+  init: RequestInit,
   fallbackFilename: string,
+  failureDetail: string,
 ): Promise<{ blob: Blob; filename: string }> {
   let response: Response;
   try {
-    response = await fetch(apiUrl(`/api/v1/firmware/${encodeURIComponent(id)}/boilerplate`), {
+    response = await fetch(apiUrl(path), {
       credentials: 'same-origin',
-      headers: { Accept: 'application/zip' },
+      ...init,
     });
   } catch {
     throw new ApiError(0, {
@@ -447,7 +449,7 @@ export async function downloadFirmwareBoilerplate(
     if (!problem.code && !problem.detail) {
       problem = {
         title: 'Errore download',
-        detail: 'Errore nel download del Boilerplate firmware. Riprova.',
+        detail: failureDetail,
         code: `http_${response.status}`,
       };
     }
@@ -456,11 +458,55 @@ export async function downloadFirmwareBoilerplate(
   const blob = await response.blob();
   const filename = attachmentFilename(
     response.headers.get('Content-Disposition'),
-    safeFilename(fallbackFilename, 'boilerplate.zip'),
+    safeFilename(fallbackFilename, 'progetto.zip'),
   );
   return { blob, filename };
 }
 
+export function downloadFirmwareBoilerplate(
+  id: string,
+  fallbackFilename: string,
+): Promise<{ blob: Blob; filename: string }> {
+  return downloadZip(
+    `/api/v1/firmware/${encodeURIComponent(id)}/boilerplate`,
+    { headers: { Accept: 'application/zip' } },
+    fallbackFilename,
+    'Errore nel download del Boilerplate firmware. Riprova.',
+  );
+}
+
+export interface SimulatorProjectPackagePayload {
+  name: string;
+  hardware: string;
+  firmware_version: string;
+  language: 'c';
+  virtual_device_id: string | null;
+  components: unknown[];
+  wires: unknown[];
+  files: Record<string, string>;
+  robotfile_yaml: string;
+}
+
+/** Same package as the firmware boilerplate, built server-side from the simulator project. */
+export function downloadSimulatorProjectPackage(
+  payload: SimulatorProjectPackagePayload,
+  fallbackFilename: string,
+): Promise<{ blob: Blob; filename: string }> {
+  return downloadZip(
+    '/api/v1/simulator/project-package',
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/zip',
+        'Content-Type': 'application/json',
+        'X-Device-Manager-CSRF': '1',
+      },
+      body: JSON.stringify(payload),
+    },
+    fallbackFilename,
+    'Errore nella creazione del pacchetto progetto. Riprova.',
+  );
+}
 
 export function getSimulatorTemplates(): Promise<SimulatorTemplateListResponse> {
   return request<SimulatorTemplateListResponse>('/api/v1/simulator/templates');

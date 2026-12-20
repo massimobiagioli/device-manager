@@ -296,15 +296,15 @@ Implementata la specifica UI/UX `ui-ux-catalog-admin.md` e l'ADR-0011.
   `description`/`active`; codice, hardware e versione restano immutabili.
 - **Boilerplate ZIP**: `GET /api/v1/firmware/{id}/boilerplate` genera al volo
   `application/zip`, `Content-Disposition: attachment;
-  filename="boilerplate-<CODICE>-<versione>.zip"`, `Cache-Control: no-store`,
-  dal template versionato `templates/firmware-boilerplate/` (copiato anche
-  nell'immagine Docker). Contenuto: `AGENTS.md`, skill `.agents/skills/`,
-  documenti `.docs/`, `Makefile` (`help` default, `build`/`flash`/`clean` con
-  rami `ESP8266` esptool, `RPI_PICO` arm-none-eabi + picotool/elf2uf2,
-  `MOCK` host), sorgenti C11 `src/` (`main.c`, `robotfile.h` con
-  `ROBOTFILE_YAML` statico già compilato, `mqtt_client.c`, `telemetry.c`,
-  `commands.c`, `bsp.c`), header `include/` (`bsp.h`, `firmware_config.h`,
-  `mqtt_client.h`, `telemetry.h`, `commands.h`) e `README.md`; nessun segreto,
+  filename="boilerplate-<CODICE>-<versione>.zip"`, `Cache-Control: no-store`.
+  Dal 2026-12-20 (ADR-0012) è lo stesso pacchetto di **Esporta progetto** del
+  simulatore, generato da `app/firmware_package.py` con il template
+  `templates/firmware-project/` (copiato anche nell'immagine Docker): `AGENTS.md`,
+  `README.md`, `Makefile` (`help` default, `doctor`/`build`/`flash`/`run`/`clean`,
+  `HW=ESP8266|RPI_PICO|MOCK`), `project.json`, `robotfile.yaml`, `.docs/`,
+  `.agents/skills/`, `.vscode/`, `src/main.c`, `src/robotfile.h`, `src/bsp.c`,
+  `include/bsp.h`, `include/broker_config.h`. I file di progetto sono quelli di
+  un nuovo progetto simulatore per la scheda del firmware; nessun segreto,
   nessun IP fisso, placeholders tutti risolti. Errore template mancante: `500
   boilerplate_template_unavailable`.
 - **Frontend**: entrambe le pagine hanno CRUD inline completo (creazione,

@@ -4,7 +4,9 @@
 - **Deciders:** Owner, Rep (Lead Dev), Michels (AI Engineer)
 
 ## Status
-Accepted
+Accepted; amended by [ADR-0012](adr-0012-single-firmware-project-package.md)
+(one package for the boilerplate and the simulator export; template moved to
+`templates/firmware-project/`).
 
 ## Context
 The Firmware catalog page needs a "Download boilerplate" action that gives the

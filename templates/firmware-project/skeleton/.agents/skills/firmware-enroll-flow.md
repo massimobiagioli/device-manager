@@ -3,6 +3,16 @@
 Implement the device's first-contact enrollment and the steady-state message
 loop over MQTT/TLS.
 
+## Where the code goes
+
+`include/bsp.h` is the read-only contract shared with the simulator and has no
+enroll call: in the simulator, enrollment of a virtual device is done by the
+platform. For a physical board, implement the transport inside `src/bsp.c`:
+connect and enroll in `bsp_init()` (include `robotfile.h` there to send
+`ROBOTFILE_YAML`), then map `bsp_telemetry_send`,
+`bsp_transport_poll_command`, `bsp_transport_command_ack` and
+`bsp_transport_command_result` to the topics below. `src/main.c` does not change.
+
 ## Steps
 
 1. Connect to `magicbox.local:8883` over TLS with the enrollment credential.

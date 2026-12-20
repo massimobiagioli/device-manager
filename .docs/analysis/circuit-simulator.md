@@ -627,6 +627,15 @@ Feedback owner seq5859 (screenshot: pulsante `Flash` blu primario evidenziato):
   disabilitato senza firmware/template. L’unico pulsante primario della zona
   simulazione resta `RUN` nella pulsantiera. Nessun cambio di comportamento al
   wizard di Flash virtuale.
+- **Esporta progetto (aggiornato 2026-12-20, ADR-0012)**: il pulsante invia i
+  file del progetto, il RobotFile YAML e il circuito a
+  `POST /api/v1/simulator/project-package` e scarica `progetto-<slug>.zip`: lo
+  stesso pacchetto di **Scarica Boilerplate** (stessa struttura, harness
+  `AGENTS.md`/`.docs`/`.agents`, `Makefile`, `.vscode`, `src/`, `include/`).
+  Feedback `Progetto esportato: <filename> · stesso pacchetto del Boilerplate
+  firmware · apri la cartella in VS Code ed esegui make flash`. L’import legge
+  il nuovo layout e accetta ancora i vecchi ZIP piatti. La descrizione seguente
+  del vecchio ZIP piatto resta come storico.
 - **Esporta progetto**: nuovo pulsante secondario `Esporta progetto` (disabilitato
   durante RUN/import) che genera e scarica `progetto-<slug>.zip` con:
   - `project.json`: `format: device-manager-simulator-project`, `version: 1`,

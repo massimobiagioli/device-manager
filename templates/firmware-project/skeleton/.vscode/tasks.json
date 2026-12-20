@@ -1,0 +1,52 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Firmware: flash",
+      "type": "shell",
+      "command": "make flash HW=${input:board} PORT=${input:port}",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Firmware: build",
+      "type": "shell",
+      "command": "make build HW=${input:board}",
+      "group": "build",
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Firmware: run on this computer (MOCK)",
+      "type": "shell",
+      "command": "make run HW=MOCK",
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Firmware: check toolchain",
+      "type": "shell",
+      "command": "make doctor HW=${input:board}",
+      "problemMatcher": []
+    },
+    {
+      "label": "Firmware: clean",
+      "type": "shell",
+      "command": "make clean",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "board",
+      "type": "pickString",
+      "description": "Target board",
+      "options": {{BOARD_OPTIONS_JSON}},
+      "default": "{{HARDWARE_CODE}}"
+    },
+    {
+      "id": "port",
+      "type": "promptString",
+      "description": "Serial port of the board (ignored by MOCK and RPI_PICO)",
+      "default": "/dev/ttyUSB0"
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import {
   ApiError,
   apiErrorMessage,
   compileSimulatorFirmware,
+  downloadSimulatorProjectPackage,
   flashSimulatorDevice,
   getDevice,
   getSimulatorAssistantStatus,
@@ -28,7 +29,7 @@ import { SimRunPanel, type SimulationSessionState } from '../simulator/SimRunPan
 import { RobotFileYamlEditor } from '../simulator/RobotFileYamlEditor';
 import {
   MAX_PROJECT_BUNDLE_BYTES,
-  buildProjectBundle,
+  buildProjectPackageRequest,
   importProjectBundle,
 } from '../simulator/projectBundle';
 import { SimulatorCodeEditor } from '../simulator/SimulatorCodeEditor';
@@ -179,6 +180,7 @@ export function SimulatorPage() {
   const [flashOpen, setFlashOpen] = useState(false);
   const [playbookOpen, setPlaybookOpen] = useState(false);
   const [bundleBusy, setBundleBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
   const [bundleNotice, setBundleNotice] = useState<{
     kind: 'success' | 'error';
     text: string;
@@ -1027,8 +1029,8 @@ export function SimulatorPage() {
     );
   }
 
-  function handleExportProject() {
-    if (sessionActive || bundleBusy) {
+  async function handleExportProject() {
+    if (sessionActive || bundleBusy || exportBusy) {
       return;
     }
     if (yamlError) {
@@ -1038,17 +1040,22 @@ export function SimulatorPage() {
       });
       return;
     }
+    setExportBusy(true);
+    setBundleNotice(null);
     try {
-      const bundle = buildProjectBundle({
+      const request = buildProjectPackageRequest({
         ...project,
         files: projectFiles,
       });
-      const blob = new Blob([bundle.bytes as BlobPart], { type: 'application/zip' });
+      const { blob, filename } = await downloadSimulatorProjectPackage(
+        request.payload,
+        request.filename,
+      );
       const canObjectUrl = typeof URL.createObjectURL === 'function';
       const url = canObjectUrl ? URL.createObjectURL(blob) : '';
       const anchor = document.createElement('a');
       anchor.href = url || 'data:application/zip;base64,';
-      anchor.download = bundle.filename;
+      anchor.download = filename;
       anchor.rel = 'noopener';
       document.body.appendChild(anchor);
       anchor.click();
@@ -1058,14 +1065,16 @@ export function SimulatorPage() {
       }
       setBundleNotice({
         kind: 'success',
-        text: `Progetto esportato: ${bundle.filename} · ${PROJECT_FILE_NAMES.length + 2} file · apri in VS Code`,
+        text: `Progetto esportato: ${filename} · stesso pacchetto del Boilerplate firmware · apri la cartella in VS Code ed esegui make flash`,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Errore sconosciuto.';
+      const fallback = err instanceof Error && err.message ? err.message : 'Errore sconosciuto.';
       setBundleNotice({
         kind: 'error',
-        text: `Esporta progetto non riuscito: ${message}`,
+        text: `Esporta progetto non riuscito: ${apiErrorMessage(err, fallback)}`,
       });
+    } finally {
+      setExportBusy(false);
     }
   }
 
@@ -1392,11 +1401,11 @@ export function SimulatorPage() {
           <button
             type="button"
             className="secondary"
-            onClick={handleExportProject}
-            disabled={bundleBusy || sessionActive}
-            title="Esporta il progetto firmware (.zip con main.c, robotfile.h, robotfile.yaml, broker_config.h, bsp.h, README.md e project.json) per VS Code"
+            onClick={() => void handleExportProject()}
+            disabled={bundleBusy || exportBusy || sessionActive}
+            title="Esporta il progetto firmware per VS Code: stesso pacchetto del Boilerplate firmware (Makefile, AGENTS.md, .docs, src/, include/, robotfile.yaml, project.json). Apri la cartella ed esegui make flash."
           >
-            Esporta progetto
+            {exportBusy ? 'Esportazione...' : 'Esporta progetto'}
           </button>
           <button
             type="button"

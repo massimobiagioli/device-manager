@@ -4,7 +4,9 @@ import { createDefaultProject, defaultStarterCircuit } from './circuit';
 import { composeFirmwareSource, deriveProjectFiles } from './files';
 import {
   PROJECT_BUNDLE_FORMAT,
-  buildProjectBundle,
+  PROJECT_PACKAGE_LAYOUT,
+  buildProjectPackageRequest,
+  buildStoredZip,
   importProjectBundle,
   projectBundleFilename,
 } from './projectBundle';
@@ -47,29 +49,74 @@ function makeProject(): SimulatorProject {
   };
 }
 
+/**
+ * Builds a ZIP with the same layout as the server-side package
+ * (app/firmware_package.py): a root folder, harness files, src/ and include/.
+ * `flat: true` reproduces the legacy export (files at the archive root).
+ */
+function packageZip(project: SimulatorProject, options: { flat?: boolean } = {}): Uint8Array {
+  const request = buildProjectPackageRequest(project);
+  const root = options.flat ? '' : `${request.filename.replace(/\.zip$/, '')}/`;
+  const manifest = {
+    format: PROJECT_BUNDLE_FORMAT,
+    version: 1,
+    generator: 'test',
+    source: 'simulator',
+    project: {
+      name: request.payload.name,
+      hardware: request.payload.hardware,
+      firmwareVersion: request.payload.firmware_version,
+      firmwareCode: 'SIM',
+      language: 'c',
+      virtualDeviceId: request.payload.virtual_device_id,
+      components: request.payload.components,
+      wires: request.payload.wires,
+    },
+    files: request.payload.files,
+    layout: PROJECT_PACKAGE_LAYOUT,
+  };
+  const enc = new TextEncoder();
+  const entries: Array<[string, string]> = [
+    ['AGENTS.md', '# Agents\n'],
+    ['Makefile', 'help:\n\t@echo help\n'],
+    ['.docs/project-package.md', '# Package\n'],
+    ['.vscode/tasks.json', '{}\n'],
+    ['src/bsp.c', '/* bsp */\n'],
+    ['project.json', `${JSON.stringify(manifest, null, 2)}\n`],
+    ['robotfile.yaml', request.payload.robotfile_yaml],
+    ...Object.entries(request.payload.files).map(([name, text]): [string, string] => [
+      options.flat ? name : PROJECT_PACKAGE_LAYOUT[name as keyof typeof PROJECT_PACKAGE_LAYOUT],
+      text,
+    ]),
+  ];
+  return buildStoredZip(
+    entries.map(([name, text]) => ({ name: `${root}${name}`, data: enc.encode(text) })),
+  );
+}
+
 describe('project ZIP export/import', () => {
-  it('builds a deterministic slug filename and round-trips the whole project', async () => {
+  it('builds the server request with a deterministic slug filename and round-trips the package', async () => {
     const project = makeProject();
     expect(projectBundleFilename('Serra intelligente!')).toBe(
       'progetto-serra-intelligente.zip',
     );
     expect(projectBundleFilename('Città calda')).toBe('progetto-citta-calda.zip');
-    const bundle = buildProjectBundle(project);
-    expect(bundle.filename).toBe('progetto-serra-intelligente.zip');
-    expect(Array.from(bundle.bytes.slice(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
-    const raw = new TextDecoder().decode(bundle.bytes);
-    for (const name of [
-      'project.json',
-      'main.c',
-      'robotfile.h',
-      'broker_config.h',
-      'bsp.h',
-      'README.md',
-      'robotfile.yaml',
-    ]) {
-      expect(raw).toContain(name);
-    }
-    const imported = await importProjectBundle(bundle.bytes, makeProject());
+    const request = buildProjectPackageRequest(project);
+    expect(request.filename).toBe('progetto-serra-intelligente.zip');
+    expect(Object.keys(request.payload.files).sort()).toEqual(
+      ['README.md', 'broker_config.h', 'bsp.h', 'main.c', 'robotfile.h'],
+    );
+    expect(request.payload.robotfile_yaml).toContain('name: sim-esp8266');
+    expect(request.payload).toMatchObject({
+      name: 'Serra intelligente',
+      hardware: 'ESP8266',
+      firmware_version: '1.0.0',
+      language: 'c',
+      virtual_device_id: null,
+    });
+    const zip = packageZip(project);
+    expect(Array.from(zip.slice(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    const imported = await importProjectBundle(zip, makeProject());
     expect(imported.name).toBe('Serra intelligente');
     expect(imported.hardware).toBe('ESP8266');
     expect(imported.files?.['main.c']).toBe(project.files?.['main.c']);
@@ -93,8 +140,7 @@ describe('project ZIP export/import', () => {
         'README.md': '# Note modificate in VS Code\n',
       },
     };
-    const bundle = buildProjectBundle(editedProject);
-    const imported = await importProjectBundle(bundle.bytes, project);
+    const imported = await importProjectBundle(packageZip(editedProject), project);
     expect(imported.files?.['main.c']).toContain('modificato in VS Code');
     expect(imported.files?.['README.md']).toBe('# Note modificate in VS Code\n');
     expect(imported.files?.['robotfile.h']).toContain('name: da-vscode');
@@ -234,9 +280,19 @@ describe('project ZIP export/import', () => {
     expect(imported.files?.['main.c']).toBe(project.files?.['main.c']);
   });
 
+  it('still imports legacy flat exports (files at the archive root)', async () => {
+    const project = makeProject();
+    const edited: SimulatorProject = {
+      ...project,
+      files: { ...project.files, 'main.c': `${project.files?.['main.c']}\n/* legacy */\n` },
+    };
+    const imported = await importProjectBundle(packageZip(edited, { flat: true }), project);
+    expect(imported.files?.['main.c']).toContain('/* legacy */');
+  });
+
   it('rejects oversize projects and export blocks invalid project shape', () => {
     const project = makeProject();
     const bad = { ...project, language: 'cpp' as unknown as 'c' };
-    expect(() => buildProjectBundle(bad)).toThrow(/non è valido/);
+    expect(() => buildProjectPackageRequest(bad)).toThrow(/non è valido/);
   });
 });

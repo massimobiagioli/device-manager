@@ -46,13 +46,36 @@ interface BundleManifest {
   files: Record<string, string>;
 }
 
-export interface BuiltProjectBundle {
+/**
+ * Where each simulator file lives inside the exported package. Mirrors
+ * PROJECT_FILE_PATHS in app/firmware_package.py (the package is built server-side,
+ * so the firmware boilerplate download and the simulator export are identical).
+ */
+export const PROJECT_PACKAGE_LAYOUT: Record<ProjectFileName, string> = {
+  'main.c': 'src/main.c',
+  'robotfile.h': 'src/robotfile.h',
+  'broker_config.h': 'include/broker_config.h',
+  'bsp.h': 'include/bsp.h',
+  'README.md': 'README.md',
+};
+
+export interface ProjectPackageRequest {
   filename: string;
-  bytes: Uint8Array;
   files: SimulatorFiles;
+  payload: {
+    name: string;
+    hardware: string;
+    firmware_version: string;
+    language: 'c';
+    virtual_device_id: string | null;
+    components: unknown[];
+    wires: unknown[];
+    files: Record<string, string>;
+    robotfile_yaml: string;
+  };
 }
 
-interface ZipEntry {
+export interface ZipEntry {
   name: string;
   data: Uint8Array;
 }
@@ -108,7 +131,7 @@ function concatBytes(parts: Uint8Array[]): Uint8Array {
   return output;
 }
 
-function buildStoredZip(entries: ZipEntry[]): Uint8Array {
+export function buildStoredZip(entries: ZipEntry[]): Uint8Array {
   const encoder = new TextEncoder();
   const localParts: Uint8Array[] = [];
   const centralParts: Uint8Array[] = [];
@@ -325,25 +348,7 @@ export function projectBundleFilename(name: string): string {
   return `progetto-${slugifyProjectName(name || 'progetto-simulatore')}.zip`;
 }
 
-function buildManifest(project: SimulatorProject, files: SimulatorFiles): BundleManifest {
-  return {
-    format: PROJECT_BUNDLE_FORMAT,
-    version: PROJECT_BUNDLE_VERSION,
-    generator: 'Device Manager · Simulatore di circuiti',
-    project: {
-      name: project.name || 'Progetto simulatore',
-      hardware: project.hardware,
-      firmwareVersion: project.firmwareVersion,
-      language: 'c',
-      virtualDeviceId: project.virtualDeviceId ?? null,
-      components: project.components,
-      wires: project.wires,
-    },
-    files: Object.fromEntries(PROJECT_FILE_NAMES.map((name) => [name, files[name] ?? ''])),
-  };
-}
-
-export function buildProjectBundle(project: SimulatorProject): BuiltProjectBundle {
+export function buildProjectPackageRequest(project: SimulatorProject): ProjectPackageRequest {
   if (!validateProjectShape(project)) {
     throw new Error('Il progetto corrente non è valido e non può essere esportato.');
   }
@@ -359,28 +364,21 @@ export function buildProjectBundle(project: SimulatorProject): BuiltProjectBundl
       `RobotFile non valido (riga ${yamlState.error.line}, colonna ${yamlState.error.column}): ${yamlState.error.message}`,
     );
   }
-  const manifest = buildManifest(project, files);
-  const encoder = new TextEncoder();
-  const entries: ZipEntry[] = [
-    {
-      name: PROJECT_BUNDLE_MANIFEST,
-      data: encoder.encode(`${JSON.stringify(manifest, null, 2)}\n`),
-    },
-    ...PROJECT_FILE_NAMES.map((name) => ({
-      name,
-      data: encoder.encode(files[name] ?? ''),
-    })),
-    {
-      name: PROJECT_BUNDLE_ROBOTFILE_YAML,
-      data: encoder.encode(
-        yamlState.yaml.endsWith('\n') ? yamlState.yaml : `${yamlState.yaml}\n`,
-      ),
-    },
-  ];
+  const name = project.name || 'Progetto simulatore';
   return {
-    filename: projectBundleFilename(project.name || 'progetto-simulatore'),
-    bytes: buildStoredZip(entries),
+    filename: projectBundleFilename(name),
     files,
+    payload: {
+      name,
+      hardware: project.hardware,
+      firmware_version: project.firmwareVersion,
+      language: 'c',
+      virtual_device_id: project.virtualDeviceId ?? null,
+      components: project.components,
+      wires: project.wires,
+      files: Object.fromEntries(PROJECT_FILE_NAMES.map((file) => [file, files[file] ?? ''])),
+      robotfile_yaml: yamlState.yaml.endsWith('\n') ? yamlState.yaml : `${yamlState.yaml}\n`,
+    },
   };
 }
 
@@ -575,7 +573,7 @@ export async function importProjectBundle(
   const files: Record<string, string> = { ...baseFiles };
   if (zipEntries) {
     for (const name of PROJECT_FILE_NAMES) {
-      const entry = readEntry(name);
+      const entry = readEntry(PROJECT_PACKAGE_LAYOUT[name]) ?? readEntry(name);
       if (entry) {
         files[name] = decodeUtf8(entry, name);
       }

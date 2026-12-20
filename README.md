@@ -151,18 +151,22 @@ Errors use RFC 7807 `application/problem+json` with `type`, `title`, `status`,
   responses include `hardware_code` and natural version order; unique per
   hardware/version and unique code. DELETE returns `204` for unreferenced rows
   and `409 firmware_in_use` when devices/descriptors use that version.
-- `GET /api/v1/firmware/{id}/boilerplate` — downloads the AI-ready bare-metal
-  C11 firmware boilerplate ZIP for that catalog row as
-  `application/zip` (`Content-Disposition: attachment; filename="boilerplate-
-  <CODICE>-<versione>.zip"`, `Cache-Control: no-store`). The ZIP is rendered
-  from the versioned `templates/firmware-boilerplate/` directory with the row's
-  hardware code, firmware code and version substituted: `AGENTS.md`, two
-  skills under `.agents/skills/`, `.docs/` (MQTT topics, bare-metal C,
-  hardware compatibility), `Makefile` (`help` default, `build`/`flash` per
-  `HW=ESP8266`, `RPI_PICO` or `MOCK`, `clean`), and C11 `src/`/`include/`
-  firmware with the static `ROBOTFILE_YAML` pre-generated in `src/robotfile.h`
-  and a portable BSP boundary (`include/bsp.h`, `src/bsp.c`). No secrets or
-  fixed IPs are included.
+- `GET /api/v1/firmware/{id}/boilerplate` and
+  `POST /api/v1/simulator/project-package` — the two entry points of one
+  firmware project package (ADR-0012), built by `app/firmware_package.py` from
+  `templates/firmware-project/`. Both return `application/zip`
+  (`Cache-Control: no-store`) with the same layout: `AGENTS.md`, `README.md`,
+  `Makefile` (`help` default; `doctor`, `build`, `flash`, `run`, `clean`;
+  `HW=ESP8266`, `RPI_PICO` or `MOCK`), `project.json`, `robotfile.yaml`,
+  `.docs/`, `.agents/skills/`, `.vscode/` (tasks: `Firmware: flash` is the
+  default build task), `src/main.c`, `src/robotfile.h` (static
+  `ROBOTFILE_YAML`), `src/bsp.c`, `include/bsp.h` (the simulator's read-only
+  BSP contract) and `include/broker_config.h`. The boilerplate
+  (`boilerplate-<CODE>-<version>.zip`) holds the files of a new simulator
+  project for the row's board; the simulator export (`progetto-<slug>.zip`)
+  holds the project as edited, plus its circuit. `make flash HW=MOCK` and
+  `make run HW=MOCK` work with any host C compiler; physical boards need their
+  toolchain and a real BSP. No secrets or fixed IPs are included.
 - `GET /api/v1/simulator/assistant/status`,
   `POST /api/v1/simulator/assistant/propose` — embedded AI circuit assistant
   (PydanticAI, DeepSeek-only provider). Model and base URL come from

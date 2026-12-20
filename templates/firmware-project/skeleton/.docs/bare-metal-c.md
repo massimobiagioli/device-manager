@@ -4,30 +4,25 @@ The device firmware is plain C (C11). No Arduino, no C++, no MicroPython.
 Use only the board SDK where the hardware requires it (for example ESP-IDF for
 ESP32, RP2040 SDK for the Pico), and keep application code in standard C.
 
-## Project layout (example)
+## Project layout
 
 ```
 .
 ├── AGENTS.md
+├── README.md
 ├── Makefile
+├── project.json          # simulator round-trip (circuit + files)
+├── robotfile.yaml        # editable RobotFile
 ├── .docs/
-│   ├── mqtt-topics.md
-│   ├── bare-metal-c.md
-│   └── hardware-compatibility.md
 ├── .agents/skills/
+├── .vscode/              # build/flash tasks, IntelliSense
 ├── src/
-│   ├── main.c            # entry point, init, main loop
-│   ├── mqtt_client.c     # TLS MQTT enroll/heartbeat/command wrapper
+│   ├── main.c            # application: init, superloop, GPIO, telemetry, commands
 │   ├── robotfile.h       # the static ROBOTFILE_YAML constant
-│   ├── telemetry.c       # channel data collection
-│   ├── commands.c        # command dispatch (ack/result)
-│   └── bsp.c             # BSP boundary + portable MOCK implementation
+│   └── bsp.c             # BSP implementation (host MOCK + board stubs)
 └── include/
-    ├── bsp.h
-    ├── firmware_config.h
-    ├── mqtt_client.h
-    ├── telemetry.h
-    └── commands.h
+    ├── bsp.h             # read-only BSP contract, same as the simulator
+    └── broker_config.h   # MQTT broker host/port/topic
 ```
 
 ## The static RobotFile

@@ -12,11 +12,13 @@ describe('testi italiani dei file di progetto', () => {
   it('genera README e descrizioni interamente in italiano', () => {
     const readme = readmeForProject('ESP8266', '1.0.0');
     expect(readme).toContain(
-      "- `main.c`: avvio, ciclo principale, logica GPIO e pubblicazione degli eventi.",
+      "- `src/main.c`: avvio, ciclo principale, logica GPIO e pubblicazione degli eventi.",
     );
     expect(readme).toContain(
-      "- `broker_config.h`: configurazione del server MQTT simulato (indirizzo, argomento e formato del messaggio).",
+      "- `include/broker_config.h`: configurazione del server MQTT simulato (indirizzo, argomento e formato del messaggio).",
     );
+    expect(readme).toContain('`make flash` (scheda ESP8266)');
+    expect(readme).toContain('`make flash HW=MOCK`');
     expect(readme).toContain(
       "Firmware C11 per esecuzione diretta sull'hardware, senza sistema operativo",
     );

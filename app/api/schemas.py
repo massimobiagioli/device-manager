@@ -360,6 +360,34 @@ class SimulatorPlaybookRequest(BaseModel):
     simulator_device_id: uuid.UUID | None = None
 
 
+class SimulatorProjectPackageRequest(BaseModel):
+    """Simulator project to export as the shared firmware project package."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    name: str = Field(min_length=1, max_length=120)
+    hardware: str = Field(min_length=1, max_length=64)
+    firmware_version: str = Field(
+        min_length=1,
+        max_length=32,
+        validation_alias=AliasChoices("firmware_version", "firmwareVersion"),
+    )
+    language: Literal["c"] = "c"
+    virtual_device_id: str | None = Field(
+        default=None,
+        max_length=64,
+        validation_alias=AliasChoices("virtual_device_id", "virtualDeviceId"),
+    )
+    components: list[dict[str, Any]] = Field(default_factory=list, max_length=500)
+    wires: list[dict[str, Any]] = Field(default_factory=list, max_length=500)
+    files: dict[str, str] = Field(default_factory=dict, max_length=16)
+    robotfile_yaml: str | None = Field(
+        default=None,
+        max_length=64 * 1024,
+        validation_alias=AliasChoices("robotfile_yaml", "robotfileYaml"),
+    )
+
+
 class SimulatorPlaybookResponse(BaseModel):
     playbook_id: str
     project_key: str

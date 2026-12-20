@@ -18,4 +18,5 @@ Decision, Alternatives and Consequences, then list it here and in the root
 | [ADR-0008](adr-0008-m3-auth-device-identity.md) | Console authentication ban (no HTTP Basic) and per-device token verification | Accepted (amended 2026-12-18) |
 | [ADR-0009](adr-0009-m3-rollups-retention-jobs.md) | In-process rollup, fleet-sample and retention jobs | Accepted |
 | [ADR-0010](adr-0010-ai-circuit-assistant.md) | Embedded AI circuit assistant (PydanticAI + DeepSeek) | Accepted |
-| [ADR-0011](adr-0011-firmware-boilerplate.md) | Firmware boilerplate download (AI-ready device firmware kit) | Accepted |
+| [ADR-0011](adr-0011-firmware-boilerplate.md) | Firmware boilerplate download (AI-ready device firmware kit) | Accepted (amended by ADR-0012) |
+| [ADR-0012](adr-0012-single-firmware-project-package.md) | One firmware project package for the boilerplate and the simulator export | Accepted |

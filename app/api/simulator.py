@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.errors import ProblemException
@@ -18,12 +18,20 @@ from app.api.schemas import (
     SimulatorFlashResponse,
     SimulatorIngestRequest,
     SimulatorIngestResponse,
+    SimulatorProjectPackageRequest,
     SimulatorPromoteRequest,
     SimulatorTemplateItem,
     SimulatorTemplateListResponse,
 )
 from app.clock import Clock, ensure_utc
 from app.config import Settings
+from app.firmware_package import (
+    FirmwarePackageTemplateError,
+    InvalidProjectPackage,
+    PackageProject,
+    build_project_package,
+    export_root_name,
+)
 from app.identity import operator_identity
 from app.simulator.compiler import CompileResult
 from app.simulator.service import (
@@ -37,6 +45,7 @@ from app.simulator.service import (
     list_simulator_templates,
     promote_device,
 )
+from app.simulator.templates import template_for_hardware
 
 router = APIRouter(prefix="/api/v1", tags=["simulator"])
 
@@ -233,4 +242,63 @@ def post_simulator_flash(
     return SimulatorFlashResponse(
         device=SimulatorDeviceItem(**view),
         compile=_compile_response(compiled),
+    )
+
+
+@router.post("/simulator/project-package")
+def post_simulator_project_package(
+    body: SimulatorProjectPackageRequest,
+    session: SessionDep,
+) -> Response:
+    """Export the simulator project as the shared firmware project package.
+
+    Same ZIP layout and harness as the Firmware catalog "Scarica Boilerplate";
+    see ``app.firmware_package``.
+    """
+    hardware = body.hardware.strip()
+    firmware_version = body.firmware_version.strip()
+    template = template_for_hardware(session, hardware, firmware_version)
+    if template is None or not template.firmware_code:
+        raise ProblemException(
+            422,
+            "Template firmware non disponibile",
+            f"Nessun firmware attivo nel catalogo per {hardware} {firmware_version}: "
+            "impossibile esportare il progetto.",
+            "project_template_unavailable",
+        )
+    name = body.name.strip() or "Progetto simulatore"
+    root = export_root_name(name)
+    project = PackageProject(
+        name=name,
+        hardware=hardware,
+        firmware_version=firmware_version,
+        firmware_code=template.firmware_code,
+        virtual_device_id=(body.virtual_device_id or "").strip() or None,
+        components=body.components,
+        wires=body.wires,
+    )
+    try:
+        archive = build_project_package(
+            project,
+            files=body.files,
+            robotfile_yaml=body.robotfile_yaml,
+            root=root,
+            source="simulator",
+        )
+    except InvalidProjectPackage as exc:
+        raise ProblemException(422, "Progetto non esportabile", exc.message, exc.code) from exc
+    except FirmwarePackageTemplateError as exc:
+        raise ProblemException(
+            500,
+            "Template progetto non disponibile",
+            "Il template del pacchetto firmware non è disponibile sul server.",
+            "project_package_template_unavailable",
+        ) from exc
+    return Response(
+        content=archive,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{root}.zip"',
+            "Cache-Control": "no-store",
+        },
     )

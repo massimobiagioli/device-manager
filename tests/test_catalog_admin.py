@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import io
+import json
 import uuid
 import zipfile
 
-import app.catalog.boilerplate as boilerplate_module
+import app.firmware_package as package_module
 from app.persistence.models import Device
 from app.simulator.robotfile import extract_static_robotfile
 
@@ -137,19 +138,25 @@ def test_firmware_boilerplate_download_contains_firmware_and_ai_harness(client) 
             "AGENTS.md",
             "Makefile",
             "README.md",
+            "project.json",
+            "robotfile.yaml",
+            ".gitignore",
             ".agents/skills/firmware-enroll-flow.md",
             ".agents/skills/robotfile-static-embed.md",
             ".docs/mqtt-topics.md",
             ".docs/bare-metal-c.md",
             ".docs/hardware-compatibility.md",
+            ".docs/project-package.md",
+            ".docs/toolchains.md",
+            ".vscode/tasks.json",
+            ".vscode/extensions.json",
+            ".vscode/c_cpp_properties.json",
+            ".vscode/settings.json",
             "src/main.c",
             "src/robotfile.h",
-            "src/mqtt_client.c",
-            "src/telemetry.c",
-            "src/commands.c",
             "src/bsp.c",
             "include/bsp.h",
-            "include/firmware_config.h",
+            "include/broker_config.h",
         }
         assert required <= relative
 
@@ -158,17 +165,29 @@ def test_firmware_boilerplate_download_contains_firmware_and_ai_harness(client) 
         assert extracted.robotfile.hardware == "BOIL_BOARD"
         assert extracted.robotfile.firmware_version == "1.2.3"
 
-        config = archive.read(f"{root}/include/firmware_config.h").decode("utf-8")
-        assert '#define FIRMWARE_CODE "BOIL01"' in config
-        assert '#define FIRMWARE_HARDWARE "BOIL_BOARD"' in config
-        assert '#define FIRMWARE_VERSION "1.2.3"' in config
+        main = archive.read(f"{root}/src/main.c").decode("utf-8")
+        assert '#include "robotfile.h"' in main
+        assert '#include "broker_config.h"' in main
+        assert "ROBOTFILE_YAML[] =" not in main
+
+        manifest = json.loads(archive.read(f"{root}/project.json"))
+        assert manifest["format"] == "device-manager-simulator-project"
+        assert manifest["source"] == "boilerplate"
+        assert manifest["project"]["firmwareCode"] == "BOIL01"
+        assert manifest["project"]["hardware"] == "BOIL_BOARD"
+        assert manifest["project"]["firmwareVersion"] == "1.2.3"
+        assert manifest["layout"]["main.c"] == "src/main.c"
 
         makefile = archive.read(f"{root}/Makefile").decode("utf-8")
         assert ".DEFAULT_GOAL := help" in makefile
-        assert "HW      ?= BOIL_BOARD" in makefile
+        assert "HW        ?= BOIL_BOARD" in makefile
         assert "write_flash" in makefile
         assert "RPI_PICO" in makefile
         assert "flash: build" in makefile
+
+        tasks = json.loads(archive.read(f"{root}/.vscode/tasks.json"))
+        flash_task = next(t for t in tasks["tasks"] if t["label"] == "Firmware: flash")
+        assert flash_task["group"] == {"kind": "build", "isDefault": True}
 
         text = "\n".join(archive.read(name).decode("utf-8") for name in names)
         assert "{{" not in text
@@ -186,7 +205,7 @@ def test_firmware_boilerplate_missing_template_and_missing_firmware(
     assert missing.status_code == 404
     assert missing.json()["code"] == "firmware_not_found"
 
-    monkeypatch.setattr(boilerplate_module, "TEMPLATE_DIR", tmp_path / "absent")
+    monkeypatch.setattr(package_module, "SKELETON_DIR", tmp_path / "absent")
     unavailable = client.get(f"/api/v1/firmware/{firmware['id']}/boilerplate")
     assert unavailable.status_code == 500
     assert unavailable.json()["code"] == "boilerplate_template_unavailable"

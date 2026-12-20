@@ -1,0 +1,10 @@
+{
+  "files.associations": {
+    "*.h": "c",
+    "robotfile.yaml": "yaml"
+  },
+  "files.exclude": {
+    "out": true
+  },
+  "makefile.configureOnOpen": false
+}

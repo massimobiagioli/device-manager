@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SimulatorPage } from './SimulatorPage';
-import { buildProjectBundle } from '../simulator/projectBundle';
+import {
+  PROJECT_BUNDLE_FORMAT,
+  PROJECT_PACKAGE_LAYOUT,
+  buildProjectPackageRequest,
+  buildStoredZip,
+} from '../simulator/projectBundle';
 import type { SimulatorProject } from '../simulator/types';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -348,6 +353,7 @@ function makeFetch(options: MockOptions = {}) {
   const ingestCalls: Array<Record<string, unknown>> = [];
   const assistantRequests: FormData[] = [];
   const playbookRequests: Array<Record<string, unknown>> = [];
+  const projectPackageRequests: Array<{ body: Record<string, unknown>; headers: Headers }> = [];
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method || 'GET';
@@ -543,10 +549,27 @@ function makeFetch(options: MockOptions = {}) {
         }),
       );
     }
+    if (url.endsWith('/api/v1/simulator/project-package') && method === 'POST') {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      projectPackageRequests.push({ body, headers: new Headers(init?.headers) });
+      const slug = String(body.name || 'progetto')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+      return Promise.resolve(
+        new Response(new Uint8Array([0x50, 0x4b, 0x05, 0x06]), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/zip',
+            'Content-Disposition': `attachment; filename="progetto-${slug}.zip"`,
+          },
+        }),
+      );
+    }
     return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
   });
   vi.stubGlobal('fetch', fetchMock);
-  return { fetchMock, ingestCalls, assistantRequests, playbookRequests };
+  return { fetchMock, ingestCalls, assistantRequests, playbookRequests, projectPackageRequests };
 }
 
 async function openVirtualActions(
@@ -3220,7 +3243,7 @@ describe('Componenti innestati nella breadboard', () => {
 
 describe('Flash secondario, export/import progetto per VS Code', () => {
   it('mostra Flash secondario e gestisce export ZIP e import progetto modificato', async () => {
-    makeFetch();
+    const { projectPackageRequests } = makeFetch();
     const user = userEvent.setup();
     renderSimulator();
     await screen.findByRole('heading', { name: 'Simulatore di circuiti' });
@@ -3277,13 +3300,26 @@ describe('Flash secondario, export/import progetto per VS Code', () => {
         downloadedAnchors.push(this);
       });
     await user.click(exportButton);
-    expect(createObjectURL).toHaveBeenCalled();
-    expect(downloadedAnchors[0].download).toBe('progetto-progetto-simulatore.zip');
     expect(
       await screen.findByText(
-        'Progetto esportato: progetto-progetto-simulatore.zip · 7 file · apri in VS Code',
+        'Progetto esportato: progetto-progetto-simulatore.zip · stesso pacchetto del Boilerplate firmware · apri la cartella in VS Code ed esegui make flash',
       ),
     ).toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalled();
+    expect(downloadedAnchors[0].download).toBe('progetto-progetto-simulatore.zip');
+    expect(projectPackageRequests).toHaveLength(1);
+    const packageRequest = projectPackageRequests[0];
+    expect(packageRequest.headers.get('X-Device-Manager-CSRF')).toBe('1');
+    expect(packageRequest.body).toMatchObject({
+      name: 'Progetto simulatore',
+      hardware: stored.hardware,
+      firmware_version: stored.firmwareVersion,
+      language: 'c',
+    });
+    expect((packageRequest.body.files as Record<string, string>)['main.c']).toBe(
+      stored.files['main.c'],
+    );
+    expect(String(packageRequest.body.robotfile_yaml)).toContain('robotfile:');
     const exportedBlob = createObjectURL.mock.calls[0][0];
     expect(exportedBlob.type).toBe('application/zip');
     clickSpy.mockRestore();
@@ -3297,11 +3333,44 @@ describe('Flash secondario, export/import progetto per VS Code', () => {
         'README.md': '# Note da VS Code\n',
       },
     };
-    const bundle = buildProjectBundle(editedProject as unknown as SimulatorProject);
+    // Same layout as the server package: root folder, harness, src/ and include/.
+    const editedRequest = buildProjectPackageRequest(
+      editedProject as unknown as SimulatorProject,
+    );
+    const encoder = new TextEncoder();
+    const root = 'progetto-progetto-da-vs-code/';
+    const manifest = {
+      format: PROJECT_BUNDLE_FORMAT,
+      version: 1,
+      generator: 'Device Manager',
+      source: 'simulator',
+      project: {
+        name: editedRequest.payload.name,
+        hardware: editedRequest.payload.hardware,
+        firmwareVersion: editedRequest.payload.firmware_version,
+        language: 'c',
+        virtualDeviceId: null,
+        components: editedRequest.payload.components,
+        wires: editedRequest.payload.wires,
+      },
+      files: editedRequest.payload.files,
+      layout: PROJECT_PACKAGE_LAYOUT,
+    };
+    const packageBytes = buildStoredZip([
+      { name: `${root}AGENTS.md`, data: encoder.encode('# Agents\n') },
+      { name: `${root}Makefile`, data: encoder.encode('help:\n') },
+      { name: `${root}.docs/project-package.md`, data: encoder.encode('# Package\n') },
+      { name: `${root}project.json`, data: encoder.encode(JSON.stringify(manifest)) },
+      { name: `${root}robotfile.yaml`, data: encoder.encode(editedRequest.payload.robotfile_yaml) },
+      ...Object.entries(editedRequest.payload.files).map(([name, text]) => ({
+        name: `${root}${PROJECT_PACKAGE_LAYOUT[name as keyof typeof PROJECT_PACKAGE_LAYOUT]}`,
+        data: encoder.encode(text),
+      })),
+    ]);
     const input = screen.getByLabelText('Scegli file progetto da importare');
     await user.upload(
       input,
-      new File([new Uint8Array(bundle.bytes)], 'progetto-vscode.zip', {
+      new File([new Uint8Array(packageBytes)], 'progetto-vscode.zip', {
         type: 'application/zip',
       }),
     );
