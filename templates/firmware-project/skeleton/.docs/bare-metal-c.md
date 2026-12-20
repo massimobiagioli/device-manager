@@ -14,7 +14,7 @@ ESP32, RP2040 SDK for the Pico), and keep application code in standard C.
 ├── project.json          # simulator round-trip (circuit + files)
 ├── robotfile.yaml        # editable RobotFile
 ├── .docs/
-├── .agents/skills/
+├── .agents/skills/       # <name>/SKILL.md agent skills
 ├── .vscode/              # build/flash tasks, IntelliSense
 ├── src/
 │   ├── main.c            # application: init, superloop, GPIO, telemetry, commands

@@ -1,3 +1,8 @@
+---
+name: robotfile-static-embed
+description: Keep the RobotFile a single static ROBOTFILE_YAML constant in src/robotfile.h, valid YAML v1 and in sync with robotfile.yaml, hardware and firmware version. Use whenever the RobotFile, its channels or the firmware version change.
+---
+
 # Static RobotFile embedding
 
 Keep the RobotFile a single static top-level constant in the firmware.

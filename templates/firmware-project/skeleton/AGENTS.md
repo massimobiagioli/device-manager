@@ -23,6 +23,25 @@ This exact package comes from two places and is always the same layout:
 `project.json` lets **Importa progetto** in the simulator load it back. See
 [.docs/project-package.md](.docs/project-package.md).
 
+## The AI harness (hidden folders)
+
+The harness is this file plus three folders whose names start with a dot:
+
+| Folder | Content |
+|---|---|
+| `.docs/` | Project documents: package layout, toolchains, MQTT topics, bare-metal C, hardware compatibility |
+| `.agents/skills/` | Agent skills: enrollment flow, static RobotFile |
+| `.vscode/` | Build and flash tasks, IntelliSense, recommended extensions |
+
+File managers hide names that start with a dot, so after unzipping you may see
+only `AGENTS.md`. The folders are there:
+
+- **VS Code**: open the folder; the Explorer shows them.
+- **macOS Finder**: press `Cmd+Shift+.` to show hidden files.
+- **Windows Explorer**: View → Show → Hidden items.
+- **Linux file manager**: `Ctrl+H`.
+- **Terminal**: `ls -a`.
+
 ## Quick start
 
 ```sh
@@ -62,9 +81,14 @@ In VS Code: **Terminal → Run Build Task** runs `Firmware: flash`.
 
 ## Skills
 
-- `.agents/skills/firmware-enroll-flow.md` — implement enrollment and the
+Agent skills follow the standard layout `.agents/skills/<name>/SKILL.md` (YAML
+front matter with `name` and `description`), so coding agents that read
+`.agents/skills/` load them automatically.
+
+- `.agents/skills/firmware-enroll-flow/SKILL.md` — implement enrollment and the
   message loop behind the BSP transport.
-- `.agents/skills/robotfile-static-embed.md` — keep the static RobotFile correct.
+- `.agents/skills/robotfile-static-embed/SKILL.md` — keep the static RobotFile
+  correct.
 
 ## Source layout
 

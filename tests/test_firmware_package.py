@@ -133,6 +133,43 @@ def test_boilerplate_and_export_ship_the_same_package(client) -> None:
     assert "{{" not in "\n".join(export_files.values())
 
 
+HARNESS_SKILLS = ("firmware-enroll-flow", "robotfile-static-embed")
+FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
+
+
+def _harness_entries() -> dict[str, str]:
+    project = PackageProject(
+        name="Harness check",
+        hardware="MOCK",
+        firmware_version="1.0.0",
+        firmware_code="MOCK01",
+    )
+    _, entries = _entries(build_project_package(project, root="harness", source="boilerplate"))
+    return entries
+
+
+def test_harness_skills_use_the_agent_skill_layout() -> None:
+    entries = _harness_entries()
+    skill_files = sorted(name for name in entries if name.startswith(".agents/"))
+    assert skill_files == [f".agents/skills/{name}/SKILL.md" for name in HARNESS_SKILLS]
+    for name in HARNESS_SKILLS:
+        text = entries[f".agents/skills/{name}/SKILL.md"]
+        match = FRONTMATTER_RE.match(text)
+        assert match, f"{name}: SKILL.md must start with YAML front matter"
+        fields = dict(line.split(":", 1) for line in match.group(1).splitlines() if ":" in line)
+        assert fields["name"].strip() == name
+        assert len(fields["description"].strip()) > 40
+        assert f".agents/skills/{name}/SKILL.md" in entries["AGENTS.md"]
+
+
+def test_agents_md_explains_the_hidden_harness_folders() -> None:
+    agents = _harness_entries()["AGENTS.md"]
+    for folder in (".docs/", ".agents/", ".vscode/"):
+        assert folder in agents
+    assert "Cmd+Shift+." in agents
+    assert "ls -a" in agents
+
+
 def test_export_keeps_editor_yaml_and_rejects_invalid_projects(client) -> None:
     template = _catalog_template(client)
     files = default_project_files(template["hardware"], template["firmware_version"])

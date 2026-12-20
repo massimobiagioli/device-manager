@@ -1,3 +1,8 @@
+---
+name: firmware-enroll-flow
+description: Implement or change the device's MQTT/TLS enrollment and the steady-state message loop (heartbeat, telemetry, commands) inside the BSP transport in src/bsp.c. Use when the firmware must enroll with Device Manager at magicbox.local or exchange messages on the dm/v1 topics.
+---
+
 # Firmware enrollment flow
 
 Implement the device's first-contact enrollment and the steady-state message
